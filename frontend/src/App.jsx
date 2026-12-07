@@ -8,7 +8,7 @@ import AppLayout from './components/layout/AppLayout'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 
 // Public pages
-import StoriesInMotionHero from './components/StoriesInMotionHero'
+import LandingPage from './views/LandingPage'
 import LoginPage from './views/auth/LoginPage'
 import SignupPage from './views/auth/SignupPage'
 import ForgotPasswordPage from './views/auth/ForgotPasswordPage'
@@ -44,7 +44,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         {/* Public landing & auth flows */}
-        <Route path="/" element={<StoriesInMotionHero />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />

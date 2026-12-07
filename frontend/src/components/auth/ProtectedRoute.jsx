@@ -1,6 +1,6 @@
-import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import FeedSkeleton from '../discover/FeedSkeleton';
 
 /**
  * Guard for routes that strictly require authenticated access (e.g. Activity, Messages, Library, Admin).
@@ -12,11 +12,9 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f7f7f8] flex items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-3 border-[#3f5ce8] border-t-transparent rounded-full animate-spin" />
-          <span className="text-[11px] font-bold text-[#737b8d] tracking-wider uppercase">Checking Session...</span>
-        </div>
+      <div className="lantern-feed mx-auto py-8 px-4">
+        <div className="mb-8 h-9 w-40 rounded-xl lantern-skeleton" />
+        <FeedSkeleton count={2} />
       </div>
     );
   }

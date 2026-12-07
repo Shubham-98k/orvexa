@@ -2,6 +2,8 @@ import { User } from '../models/User.js';
 import { Post } from '../models/Post.js';
 import { Discussion } from '../models/Discussion.js';
 import { KnowledgeArticle } from '../models/KnowledgeArticle.js';
+import { PostReply } from '../models/PostReply.js';
+import { DiscussionContribution } from '../models/DiscussionContribution.js';
 import { getCircleContentFilter } from '../services/circleAccessService.js';
 
 /**
@@ -64,6 +66,79 @@ export async function getUserByUsername(req, res) {
         .lean(),
     ]);
 
+    const postIds = posts.map((p) => p._id);
+    const discIds = discussions.map((d) => d._id);
+    const [replyCounts, contribCounts] = await Promise.all([
+      postIds.length > 0
+        ? PostReply.aggregate([
+            { $match: { postId: { $in: postIds } } },
+            { $group: { _id: '$postId', count: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+      discIds.length > 0
+        ? DiscussionContribution.aggregate([
+            { $match: { discussionId: { $in: discIds }, status: 'active' } },
+            { $group: { _id: '$discussionId', count: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+    ]);
+    const replyMap = new Map(replyCounts.map((r) => [r._id.toString(), r.count]));
+    const contribMap = new Map(contribCounts.map((c) => [c._id.toString(), c.count]));
+
+    const enrichedPosts = posts.map((p) => {
+      const realReplies = replyMap.get(p._id.toString()) ?? 0;
+      const hasLiked = req.user
+        ? Boolean(p.likes?.some((l) => l.toString() === req.user._id.toString()))
+        : false;
+      return {
+        ...p,
+        authorAvatar: user.avatar || '',
+        authorUsername: user.username || '',
+        hasLiked,
+        isLiked: hasLiked,
+        likeCount: Math.max(p.likeCount || 0, Array.isArray(p.likes) ? p.likes.length : 0),
+        commentCount: realReplies,
+        commentsCount: realReplies,
+      };
+    });
+
+    const enrichedDiscussions = discussions.map((d) => {
+      const realContribs = contribMap.get(d._id.toString()) ?? 0;
+      const votes = Math.max(d.votes || 0, Array.isArray(d.voters) ? d.voters.length : 0);
+      const hasUpvoted = req.user
+        ? Boolean(d.voters?.some((v) => v.toString() === req.user._id.toString()))
+        : false;
+      return {
+        ...d,
+        authorAvatar: user.avatar || '',
+        authorUsername: user.username || '',
+        votes,
+        voteCount: votes,
+        hasUpvoted,
+        contributionCount: realContribs,
+        commentsCount: realContribs,
+      };
+    });
+
+    const enrichedKnowledge = knowledge.map((k) => {
+      const helpful = Math.max(
+        k.helpfulCount || 0,
+        k.helpfulVotes || 0,
+        Array.isArray(k.helpfulVoters) ? k.helpfulVoters.length : 0
+      );
+      const hasVotedHelpful = req.user
+        ? Boolean(k.helpfulVoters?.some((v) => v.toString() === req.user._id.toString()))
+        : false;
+      return {
+        ...k,
+        authorAvatar: user.avatar || '',
+        authorUsername: user.username || '',
+        helpfulCount: helpful,
+        helpfulVotes: helpful,
+        hasVotedHelpful,
+      };
+    });
+
     const isFollowing = req.user
       ? user.followers?.some((f) => f.toString() === req.user._id.toString())
       : false;
@@ -86,9 +161,9 @@ export async function getUserByUsername(req, res) {
         isFollowing,
         isSelf: req.user ? req.user._id.toString() === user._id.toString() : false,
       },
-      posts,
-      discussions,
-      knowledge,
+      posts: enrichedPosts,
+      discussions: enrichedDiscussions,
+      knowledge: enrichedKnowledge,
     });
   } catch (err) {
     res.status(500).json({ error: 'Server error', details: err.message });

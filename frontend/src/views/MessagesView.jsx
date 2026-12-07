@@ -431,7 +431,17 @@ export default function MessagesView() {
 
           <div className="flex-1 overflow-y-auto space-y-1">
             {loading ? (
-              <div className="p-4 text-center text-xs text-[#8b92a1] dark:text-slate-400">Loading chats...</div>
+              <div className="p-3 space-y-3" aria-busy="true" aria-label="Loading conversations">
+                {[1, 2, 3, 4].map((idx) => (
+                  <div key={idx} className="flex items-center gap-3 p-2 rounded-xl">
+                    <div className="lantern-skeleton w-10 h-10 rounded-full shrink-0" />
+                    <div className="space-y-2 flex-1 min-w-0">
+                      <div className="lantern-skeleton h-3.5 w-28 rounded-full" />
+                      <div className="lantern-skeleton h-3 w-40 rounded-full" />
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : conversations.length === 0 ? (
               <div className="p-6 text-center text-xs text-[#8b92a1] dark:text-slate-400 space-y-2">
                 <MessageSquare className="w-6 h-6 mx-auto text-[#8b92a1] dark:text-slate-500 opacity-50" />

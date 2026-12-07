@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { apiGet, apiPatch, apiDelete } from '../api/client';
-import PostDetailModal from '../components/discover/PostDetailModal';
+import PostCard from '../components/discover/PostCard';
+import { FeedSkeleton } from '../components/discover/FeedSkeleton';
 import ReportModerationCard from '../components/common/ReportModerationCard';
 import {
   ShieldAlert,
@@ -278,7 +279,27 @@ export default function AdminView() {
       </div>
 
       {/* Tab 1: Overview */}
-      {activeTab === 'overview' && overview && (
+      {activeTab === 'overview' && loading && (
+        <div className="space-y-6" aria-busy="true" aria-label="Loading admin overview">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[1, 2, 3, 4, 5, 6].map((idx) => (
+              <div key={idx} className="p-4 rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+                <div className="lantern-skeleton h-3 w-20 rounded-full" />
+                <div className="lantern-skeleton h-7 w-12 rounded-lg" />
+              </div>
+            ))}
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl p-4 space-y-3">
+            {[1, 2, 3].map((idx) => (
+              <div key={idx} className="flex items-center justify-between gap-4 py-1">
+                <div className="lantern-skeleton h-3.5 w-2/3 rounded-full" />
+                <div className="lantern-skeleton h-3 w-20 rounded-full" />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {activeTab === 'overview' && !loading && overview && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {[
@@ -344,7 +365,17 @@ export default function AdminView() {
           </div>
 
           {loadingUsers ? (
-            <div className="py-12 text-center text-xs text-[#8b92a1]">Loading users...</div>
+            <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl divide-y divide-[#f0f0f4] dark:divide-slate-800">
+              {[1, 2, 3, 4].map((idx) => (
+                <div key={idx} className="p-4 flex items-center justify-between gap-3">
+                  <div className="space-y-2 flex-1">
+                    <div className="lantern-skeleton h-3.5 w-44 rounded-full" />
+                    <div className="lantern-skeleton h-3 w-32 rounded-full" />
+                  </div>
+                  <div className="lantern-skeleton h-7 w-20 rounded-xl" />
+                </div>
+              ))}
+            </div>
           ) : adminUsers.length === 0 ? (
             <div className="py-12 text-center text-xs text-[#8b92a1] bg-white dark:bg-slate-900 border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
               No users found matching your search.
@@ -423,6 +454,28 @@ export default function AdminView() {
       {/* Tab 3: Moderation Reports */}
       {activeTab === 'reports' && (
         <div className="space-y-4">
+          {activeInspectedPost && !inspectingUser && (
+            <div className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[#e66c68]">Reported post preview</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveInspectedPost(null)}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="max-w-[596px]">
+                <PostCard
+                  post={activeInspectedPost}
+                  initialCommentsOpen={true}
+                  onPostUpdated={setActiveInspectedPost}
+                  onPostDeleted={() => setActiveInspectedPost(null)}
+                />
+              </div>
+            </div>
+          )}
           {reports.length === 0 ? (
             <div className="py-16 text-center text-xs text-[#8b92a1] bg-white dark:bg-slate-900 border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
               ✓ All clear! No moderation reports in the queue.
@@ -469,7 +522,9 @@ export default function AdminView() {
             </div>
 
             {loadingInspect ? (
-              <div className="py-16 text-center text-xs text-slate-400">Loading user content...</div>
+              <div className="py-4">
+                <FeedSkeleton count={2} />
+              </div>
             ) : !inspectingData ? (
               <div className="py-12 text-center text-xs text-slate-400">Unable to load content</div>
             ) : (
@@ -497,6 +552,31 @@ export default function AdminView() {
 
                 {/* Content List */}
                 <div className="space-y-2.5 max-h-[50vh] overflow-y-auto pr-1">
+                  {inspectActiveTab === 'posts' && activeInspectedPost && (
+                    <div className="p-4 rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 mb-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#e66c68]">Post details</span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveInspectedPost(null)}
+                          className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 cursor-pointer"
+                        >
+                          Back to list
+                        </button>
+                      </div>
+                      <PostCard
+                        post={activeInspectedPost}
+                        initialCommentsOpen={true}
+                        onPostUpdated={setActiveInspectedPost}
+                        onPostDeleted={(id) => {
+                          setActiveInspectedPost(null);
+                          setInspectingData((prev) =>
+                            prev ? { ...prev, posts: (prev.posts || []).filter((p) => p._id !== id) } : prev
+                          );
+                        }}
+                      />
+                    </div>
+                  )}
                   {inspectActiveTab === 'posts' && (
                     inspectingData.posts?.length === 0 ? (
                       <p className="text-xs text-slate-400 py-8 text-center">No posts found for this user.</p>
@@ -703,22 +783,6 @@ export default function AdminView() {
             </div>
           </div>
         </div>
-      )}
-      {/* Inspected Post Detail Modal */}
-      {activeInspectedPost && (
-        <PostDetailModal
-          post={activeInspectedPost}
-          onClose={() => setActiveInspectedPost(null)}
-          onOpenDiscussion={(disc) => {
-            setActiveInspectedPost(null);
-            const discId = typeof disc === 'string' ? disc : disc?._id;
-            if (discId) navigate(`/discussions/${discId}`);
-          }}
-          onOpenKnowledgeDraft={(kData) => {
-            setActiveInspectedPost(null);
-            navigate('/knowledge-studio', { state: { draft: kData } });
-          }}
-        />
       )}
     </div>
   );

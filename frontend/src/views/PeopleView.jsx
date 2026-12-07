@@ -82,8 +82,25 @@ export default function PeopleView() {
 
       {/* Content Feed */}
       {loading ? (
-        <div className="flex items-center justify-center min-h-[300px]">
-          <div className="w-8 h-8 border-3 border-[#3f5ce8] border-t-transparent rounded-full animate-spin" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4" aria-busy="true" aria-label="Loading people">
+          {[1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="lantern-skeleton w-12 h-12 rounded-full" />
+                  <div className="space-y-2">
+                    <div className="lantern-skeleton h-3.5 w-32 rounded-full" />
+                    <div className="lantern-skeleton h-3 w-20 rounded-full" />
+                  </div>
+                </div>
+                <div className="lantern-skeleton h-7 w-18 rounded-full" />
+              </div>
+              <div className="space-y-2">
+                <div className="lantern-skeleton h-3 w-full rounded-full" />
+                <div className="lantern-skeleton h-3 w-3/4 rounded-full" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : error ? (
         <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-red-500">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X, Bot, Send, Pencil, Trash2, Flag, Check, XCircle } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../api/client';
@@ -173,9 +173,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
 
     return (
       <div style={{ marginLeft: depth > 0 ? `${Math.min(depth, 3) * 18}px` : 0 }} className="space-y-2">
-        <div className="border border-[#e9e9ed] rounded-xl p-3.5 bg-[#fcfcfd] space-y-1.5">
+        <div className="border border-[#e9e9ed] dark:border-slate-700 rounded-xl p-3.5 bg-[#fcfcfd] dark:bg-slate-800/70 space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 font-bold text-[#17213f]">
+            <div className="flex items-center gap-2 font-bold text-[#17213f] dark:text-white">
               <Avatar
                 initials={contribution.authorInitials || contribution.authorName?.slice(0, 2).toUpperCase() || 'OP'}
                 color={contribution.authorColor || 'blue'}
@@ -183,7 +183,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               />
               <span>{contribution.authorName}</span>
             </div>
-            <span className="text-[10px] text-[#9298a7]">
+            <span className="text-[10px] text-[#9298a7] dark:text-slate-400">
               {new Date(contribution.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
@@ -195,7 +195,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                   setEditingContributionId(contribution._id);
                   setEditBody(contribution.body);
                 }}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] hover:text-[#3f5ce8]"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] dark:text-slate-400 hover:text-[#3f5ce8] dark:hover:text-indigo-400"
                 aria-label="Edit contribution"
               >
                 <Pencil className="h-3 w-3" /> Edit
@@ -204,7 +204,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                 type="button"
                 onClick={() => handleDeleteContribution(contribution._id)}
                 disabled={deletingContributionId === contribution._id}
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#c65d59] hover:text-red-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#c65d59] dark:text-red-400 hover:text-red-700 disabled:opacity-50"
                 aria-label="Delete contribution"
               >
                 <Trash2 className="h-3 w-3" />
@@ -217,7 +217,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                 <button
                   type="button"
                   onClick={() => setReportingContributionId(contribution._id)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] hover:text-[#c65d59]"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] dark:text-slate-400 hover:text-[#c65d59] dark:hover:text-red-400"
                   aria-label="Report contribution"
                 >
                   <Flag className="h-3 w-3" /> Report
@@ -233,7 +233,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                 rows={3}
                 required
                 autoFocus
-                className="w-full px-3 py-2 rounded-lg border border-[#e9e9ed] text-xs focus:outline-none focus:border-[#3f5ce8]"
+                className="w-full px-3 py-2 rounded-lg border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white focus:outline-none focus:border-[#3f5ce8]"
               />
               <div className="flex justify-end gap-2">
                 <button
@@ -242,7 +242,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                     setEditingContributionId(null);
                     setEditBody('');
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold text-[#737b8d] hover:bg-[#f0f0f4]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-bold text-[#737b8d] dark:text-slate-400 hover:bg-[#f0f0f4] dark:hover:bg-slate-700"
                 >
                   <XCircle className="h-3 w-3" /> Cancel
                 </button>
@@ -256,7 +256,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               </div>
             </form>
           ) : (
-            <p className="text-xs text-[#38425b] leading-relaxed whitespace-pre-line">{contribution.body}</p>
+            <p className="text-xs text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line">{contribution.body}</p>
           )}
           <button
             type="button"
@@ -265,7 +265,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               setInputBody('');
               requestAnimationFrame(() => contributionInputRef.current?.focus());
             }}
-            className="text-[10.5px] font-bold text-[#3f5ce8] hover:text-[#324ecc]"
+            className="text-[10.5px] font-bold text-[#3f5ce8] dark:text-indigo-400 hover:text-[#324ecc]"
           >
             Reply
           </button>
@@ -282,27 +282,27 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 bg-[#17213f]/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200 font-sans"
     >
-      <div className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-2xl max-h-[88vh] overflow-y-auto shadow-2xl border border-[#e9e9ed] space-y-5">
-        <div className="flex items-start justify-between gap-4 pb-2 border-b border-[#f0f0f2]">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-7 w-full max-w-2xl max-h-[88vh] overflow-y-auto shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-5">
+        <div className="flex items-start justify-between gap-4 pb-2 border-b border-[#f0f0f2] dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <span className="bg-[#fff0ee] text-[#bd625e] px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase">
+            <span className="bg-[#fff0ee] dark:bg-red-950/40 text-[#bd625e] dark:text-red-300 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase">
               {discussionData.category || 'General'}
             </span>
-            <span className="text-xs text-[#8b92a1]">● {discussionData.status || 'open'}</span>
+            <span className="text-xs text-[#8b92a1] dark:text-slate-400">● {discussionData.status || 'open'}</span>
           </div>
           <div className="flex items-center gap-2">
             {user && !isSameUser(discussionData.authorId, user) && (
               <button
                 type="button"
                 onClick={() => setReportingDiscussion(true)}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-red-600 hover:bg-red-50"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
                 aria-label="Report discussion"
               >
                 <Flag className="h-3 w-3" />
                 Report
               </button>
             )}
-            <button onClick={onClose} className="text-[#8b92a1] hover:text-[#17213f] p-1 rounded-lg" aria-label="Close discussion">
+            <button onClick={onClose} className="text-[#8b92a1] dark:text-slate-400 hover:text-[#17213f] dark:hover:text-white p-1 rounded-lg" aria-label="Close discussion">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -310,12 +310,12 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
 
         {/* Origin Post Banner if converted from a post */}
         {discussionData.originPostId && (
-          <div className="bg-[#fff8f2] border border-[#fde4cb] p-3.5 rounded-2xl flex items-center justify-between text-xs text-[#9d501b]">
+          <div className="bg-[#fff8f2] dark:bg-amber-950/30 border border-[#fde4cb] dark:border-amber-900/50 p-3.5 rounded-2xl flex items-center justify-between text-xs text-[#9d501b] dark:text-amber-200">
             <div className="flex items-center gap-2">
               <span className="text-base">↗</span>
               <div>
                 <span className="font-bold">Graduated from a community Post</span>
-                <span className="text-[11px] text-[#b46c3b] block">
+                <span className="text-[11px] text-[#b46c3b] dark:text-amber-300 block">
                   Originally posted by {discussionData.originMetadata?.authorName || discussionData.authorName}. Initial replies were carried over as contributions.
                 </span>
               </div>
@@ -324,25 +324,25 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
         )}
 
         <div>
-          <h2 className="text-xl sm:text-2xl font-black text-[#17213f] leading-snug">{discussionData.title}</h2>
+          <h2 className="text-xl sm:text-2xl font-black text-[#17213f] dark:text-white leading-snug">{discussionData.title}</h2>
           <div className="flex items-center gap-2.5 mt-3 pt-2">
             <Avatar
               initials={discussionData.authorInitials || 'OP'}
               color={discussionData.authorColor || 'purple'}
               size="w-7 h-7 text-[10px]"
             />
-            <span className="text-xs font-bold text-[#17213f]">{discussionData.authorName}</span>
+            <span className="text-xs font-bold text-[#17213f] dark:text-white">{discussionData.authorName}</span>
           </div>
-          <p className="text-xs sm:text-sm text-[#4a5265] mt-3 leading-relaxed whitespace-pre-line bg-[#fafafb] p-4 rounded-2xl border border-[#f0f0f2]">
+          <p className="text-xs sm:text-sm text-[#4a5265] dark:text-slate-300 mt-3 leading-relaxed whitespace-pre-line bg-[#fafafb] dark:bg-slate-800/70 p-4 rounded-2xl border border-[#f0f0f2] dark:border-slate-800">
             {discussionData.body}
           </p>
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#f0f0f2]">
+        <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#f0f0f2] dark:border-slate-800">
           <button
             onClick={handleUpvote}
             className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              voted ? 'bg-[#fddedb] text-[#c65d59]' : 'bg-[#fff0ee] hover:bg-[#fddedb] text-[#c65d59]'
+              voted ? 'bg-[#fddedb] dark:bg-red-950/60 text-[#c65d59] dark:text-red-300' : 'bg-[#fff0ee] dark:bg-red-950/40 hover:bg-[#fddedb] dark:hover:bg-red-950/60 text-[#c65d59] dark:text-red-300'
             }`}
           >
             <span>↑ Upvote</span>
@@ -362,20 +362,20 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
         </div>
 
         {/* Contributions Thread */}
-        <div className="space-y-3 pt-3 border-t border-[#f0f0f2]">
+        <div className="space-y-3 pt-3 border-t border-[#f0f0f2] dark:border-slate-800">
           <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold text-[#17213f] uppercase tracking-wider">
+            <h4 className="text-xs font-bold text-[#17213f] dark:text-white uppercase tracking-wider">
               Contributions ({totalContributions})
             </h4>
-            <span className="text-[11px] text-[#737b8d]">
+            <span className="text-[11px] text-[#737b8d] dark:text-slate-400">
               {totalContributors} {totalContributors === 1 ? 'contributor' : 'contributors'}
             </span>
           </div>
 
           {loading ? (
-            <div className="py-4 text-center text-xs text-[#8b92a1]">Loading contributions...</div>
+            <div className="py-4 text-center text-xs text-[#8b92a1] dark:text-slate-400">Loading contributions...</div>
           ) : contributions.length === 0 ? (
-            <div className="py-6 text-center text-xs text-[#8b92a1] border border-dashed border-[#e9e9ed] rounded-xl">
+            <div className="py-6 text-center text-xs text-[#8b92a1] dark:text-slate-400 border border-dashed border-[#e9e9ed] dark:border-slate-700 rounded-xl">
               No contributions yet. Be the first to share a perspective!
             </div>
           ) : (
@@ -389,9 +389,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           )}
 
           {replyingToContribution && (
-            <div className="flex items-center justify-between rounded-lg bg-[#f7f7f8] px-3 py-2 text-[10.5px] text-[#737b8d]">
-              <span>Replying to <b className="text-[#17213f]">{replyingToContribution.authorName}</b></span>
-              <button type="button" onClick={() => setReplyingToContribution(null)} className="text-[#737b8d] hover:text-[#17213f]">
+            <div className="flex items-center justify-between rounded-lg bg-[#f7f7f8] dark:bg-slate-800 px-3 py-2 text-[10.5px] text-[#737b8d] dark:text-slate-300">
+              <span>Replying to <b className="text-[#17213f] dark:text-white">{replyingToContribution.authorName}</b></span>
+              <button type="button" onClick={() => setReplyingToContribution(null)} className="text-[#737b8d] dark:text-slate-400 hover:text-[#17213f] dark:hover:text-white">
                 Cancel
               </button>
             </div>
@@ -406,7 +406,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               value={inputBody}
               onChange={(e) => setInputBody(e.target.value)}
               placeholder="Add your perspective to this discussion..."
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] text-xs focus:outline-none focus:border-[#3f5ce8]"
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#3f5ce8]"
             />
             <button
               type="submit"

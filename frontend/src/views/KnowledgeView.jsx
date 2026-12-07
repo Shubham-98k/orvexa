@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, PenLine, BookOpen, Layers, ChevronRight, Trash2, X, Plus } from 'lucide-react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
+import { Search, PenLine, BookOpen, Layers, ChevronRight, Trash2, X, Plus, LayoutGrid, Rows3 } from 'lucide-react';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
+import FeedSkeleton from '../components/discover/FeedSkeleton';
 import { apiGet, apiPost, apiDelete } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
@@ -15,6 +16,7 @@ const SORTS = [
 
 export default function KnowledgeView() {
   const navigate = useNavigate();
+  const { feedLayout = 'single', toggleFeedLayout } = useOutletContext?.() || {};
   const { user } = useAuth();
 
   const [articles, setArticles] = useState([]);
@@ -128,7 +130,7 @@ export default function KnowledgeView() {
   const featuredArticle = articles.length > 0 ? articles[0] : null;
 
   return (
-    <div className="space-y-6 font-sans">
+    <div className={`${feedLayout === 'grid' ? 'w-full' : 'max-w-[596px] mx-auto w-full'} space-y-6 font-sans`}>
       {/* Topline Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#f0f0f2] dark:border-slate-800">
         <div>
@@ -226,6 +228,21 @@ export default function KnowledgeView() {
                 </option>
               ))}
             </select>
+            {toggleFeedLayout && (
+              <button
+                type="button"
+                onClick={toggleFeedLayout}
+                className="lantern-icon-btn cursor-pointer border border-[#e9e9ed] dark:border-slate-700"
+                aria-label={feedLayout === 'grid' ? 'Switch to single column view' : 'Switch to multi-column grid view'}
+                title={feedLayout === 'grid' ? 'Single column view' : 'Multi-column grid view'}
+              >
+                {feedLayout === 'grid' ? (
+                  <Rows3 className="w-4 h-4" strokeWidth={1.8} />
+                ) : (
+                  <LayoutGrid className="w-4 h-4" strokeWidth={1.8} />
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -273,11 +290,11 @@ export default function KnowledgeView() {
         </div>
       </div>
 
-      {/* Article Grid / List */}
-      <div className="space-y-3">
+      {/* Article List */}
+      <div className="w-full">
         {loading ? (
-          <div className="py-16 text-center text-xs text-[#8b92a1] dark:text-slate-400">
-            Loading knowledge articles...
+          <div className={feedLayout === 'grid' ? 'lantern-grid' : ''}>
+            <FeedSkeleton count={feedLayout === 'grid' ? 6 : 3} />
           </div>
         ) : articles.length === 0 ? (
           <div className="py-16 text-center text-xs text-[#8b92a1] dark:text-slate-400 border border-dashed border-[#e9e9ed] dark:border-slate-700 rounded-3xl space-y-2 bg-white dark:bg-slate-900">
@@ -298,13 +315,15 @@ export default function KnowledgeView() {
             </button>
           </div>
         ) : (
-          articles.map((item) => (
-            <KnowledgeCard
-              key={item._id}
-              article={item}
-              onOpenReader={(art) => navigate(`/knowledge/${art._id}`)}
-            />
-          ))
+          <div className={feedLayout === 'grid' ? 'lantern-grid' : ''}>
+            {articles.map((item) => (
+              <KnowledgeCard
+                key={item._id}
+                article={item}
+                onOpenReader={(art) => navigate(`/knowledge/${art._id}`)}
+              />
+            ))}
+          </div>
         )}
       </div>
 
@@ -358,7 +377,11 @@ export default function KnowledgeView() {
             </div>
 
             {loadingDrafts ? (
-              <div className="py-12 text-center text-xs text-[#8b92a1] dark:text-slate-400">Loading drafts...</div>
+              <div className="space-y-2.5 py-2">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="h-14 rounded-xl lantern-skeleton" />
+                ))}
+              </div>
             ) : draftsList.length === 0 ? (
               <div className="py-10 text-center space-y-3">
                 <p className="text-xs text-[#8b92a1] dark:text-slate-400">You have no active drafts.</p>

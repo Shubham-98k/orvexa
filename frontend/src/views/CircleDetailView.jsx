@@ -4,7 +4,8 @@ import { ArrowLeft, Copy, Link2, MessageCircle, Plus, Users } from 'lucide-react
 import { io } from 'socket.io-client';
 import { apiDelete, apiGet, apiPatch, apiPost, getAuthToken, getSocketUrl } from '../api/client';
 import ReportModerationCard from '../components/common/ReportModerationCard';
-import PostDetailModal from '../components/discover/PostDetailModal';
+import PostCard from '../components/discover/PostCard';
+import { FeedSkeleton } from '../components/discover/FeedSkeleton';
 import { useAuth } from '../hooks/useAuth';
 import { compressImageFile } from '../utils/imageUpload';
 
@@ -25,7 +26,7 @@ export default function CircleDetailView() {
   const inviteToken = searchParams.get('invite');
   const [circleState, setCircleState] = useState({ circleId: null, circle: null, error: '' });
   const [tab, setTab] = useState('Home');
-  const [activePost, setActivePost] = useState(null);
+  const [reportedPost, setReportedPost] = useState(null);
   const [tabState, setTabState] = useState({ circleId: null, tab: null, data: null, error: '' });
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
@@ -574,14 +575,28 @@ export default function CircleDetailView() {
     try {
       const response = await apiGet(`/posts/${report.targetId}`);
       if (!response?.post) throw new Error('The original post is no longer available.');
-      setActivePost(response.post);
+      setReportedPost(response.post);
     } catch (requestError) {
       showToast(requestError.message || 'Unable to open the reported post.');
     }
   };
 
   if (circleLoading) {
-    return <div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Loading Circle…</div>;
+    return (
+      <div className="space-y-5" aria-busy="true" aria-label="Loading Circle">
+        <div className="lantern-skeleton h-4 w-24 rounded-full" />
+        <div className="overflow-hidden rounded-3xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div className="lantern-skeleton h-36 sm:h-48 w-full" />
+          <div className="px-5 pb-5 pt-10 sm:px-7 space-y-3">
+            <div className="lantern-skeleton h-6 w-48 rounded-lg" />
+            <div className="lantern-skeleton h-3 w-40 rounded-full" />
+            <div className="lantern-skeleton h-3.5 w-full max-w-xl rounded-full" />
+            <div className="lantern-skeleton h-3.5 w-2/3 rounded-full" />
+          </div>
+        </div>
+        <FeedSkeleton count={2} />
+      </div>
+    );
   }
   if (!circle) {
     return (
@@ -701,7 +716,7 @@ export default function CircleDetailView() {
       </nav>
 
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
-      {tabLoading ? <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">Loading {tab.toLowerCase()}…</div> : (
+      {tabLoading ? <div className="py-4"><FeedSkeleton count={2} /></div> : (
         <section className="space-y-4">
           {circle.joined && ['Posts', 'Discussions', 'Knowledge'].includes(tab) && (
             <div className="flex flex-wrap gap-2">
@@ -759,13 +774,13 @@ export default function CircleDetailView() {
                   </div>}
                 </article>
               ))}
-              <ContentList title="Recent posts" items={data?.posts} type="post" onOpenPost={setActivePost} onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />
+              <ContentList title="Recent posts" items={data?.posts} type="post" onPostUpdated={handlePostUpdated} onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />
               <ContentList title="Recent discussions" items={data?.discussions} type="discussion" onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />
               <ContentList title="Recent knowledge" items={data?.knowledge} type="knowledge" onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />
               {circle.rules?.length > 0 && <div className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 p-4"><h2 className="text-sm font-bold text-[#17213f] dark:text-white">Circle rules</h2><ol className="mt-2 list-decimal pl-5 text-xs text-slate-600 dark:text-slate-300">{circle.rules.map((rule) => <li key={rule}>{rule}</li>)}</ol></div>}
             </>
           )}
-          {tab === 'Posts' && <ContentList items={posts} type="post" onOpenPost={setActivePost} onFeature={isManager(circle.role) ? handleFeature : null} onReport={circle.joined ? handleReportContent : null} onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />}
+          {tab === 'Posts' && <ContentList items={posts} type="post" onPostUpdated={handlePostUpdated} onFeature={isManager(circle.role) ? handleFeature : null} onReport={circle.joined ? handleReportContent : null} onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />}
           {tab === 'Discussions' && <ContentList items={discussions} type="discussion" onFeature={isManager(circle.role) ? handleFeature : null} onReport={circle.joined ? handleReportContent : null} onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />}
           {tab === 'Knowledge' && <ContentList items={articles} type="knowledge" onFeature={isManager(circle.role) ? handleFeature : null} onReport={circle.joined ? handleReportContent : null} onModerateDelete={isModerator(circle.role) ? handleModerateDelete : null} />}
           {tab === 'Members' && (
@@ -872,6 +887,34 @@ export default function CircleDetailView() {
           </form>}
           {tab === 'Activity' && <div className="space-y-2">{(data?.activity || []).map((item) => <div key={`${item.type}-${item._id}`} className="rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-3"><p className="text-xs font-bold text-[#17213f] dark:text-white">{item.title || item.authorName || item.username || 'Circle activity'}</p><p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{item.type.replace('_', ' ')} · {new Date(item.createdAt).toLocaleString()}</p></div>)}</div>}
           {tab === 'Moderation' && <div className="space-y-3">
+            {reportedPost && (
+              <div className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#e66c68]">Reported post preview</span>
+                  <button
+                    type="button"
+                    onClick={() => setReportedPost(null)}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="max-w-[596px]">
+                  <PostCard
+                    post={reportedPost}
+                    initialCommentsOpen={true}
+                    onPostUpdated={(updated) => {
+                      setReportedPost(updated);
+                      handlePostUpdated(updated);
+                    }}
+                    onPostDeleted={(id) => {
+                      setReportedPost(null);
+                      handlePostUpdated({ _id: id, status: 'deleted' });
+                    }}
+                  />
+                </div>
+              </div>
+            )}
             {(data?.reports || []).map((report) => (
               <ReportModerationCard
                 key={report._id}
@@ -886,34 +929,34 @@ export default function CircleDetailView() {
           {tab === 'Analytics' && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{Object.entries(data?.analytics || {}).map(([key, value]) => <div key={key} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><p className="text-2xl font-extrabold text-[#17213f] dark:text-white">{value}</p><p className="text-[10px] capitalize text-slate-500 dark:text-slate-400">{key.replace(/([A-Z])/g, ' $1')}</p></div>)}</div>}
         </section>
       )}
-      {activePost && <PostDetailModal
-        post={activePost}
-        onClose={() => setActivePost(null)}
-        onPostUpdated={handlePostUpdated}
-        onOpenDiscussion={(discussionId) => navigate(`/discussions/${discussionId}`)}
-        onOpenCreateKnowledge={async (post) => {
-          setActivePost(null);
-          try {
-            const response = await apiPost(`/posts/${post._id}/knowledge-drafts`, {});
-            if (response?.draft?._id) {
-              showToast?.('Knowledge Studio opened from post');
-              navigate(`/knowledge/studio/${response.draft._id}`);
-            }
-          } catch (requestError) {
-            alert(requestError.message || 'Could not start Knowledge draft');
-          }
-        }}
-      />}
     </div>
   );
 }
 
-function ContentList({ title, items = [], type, onFeature, onReport, onModerateDelete, onOpenPost }) {
+function ContentList({ title, items = [], type, onFeature, onReport, onModerateDelete, onPostUpdated }) {
   if (!items.length) return <EmptyState text={title ? `No ${title.toLowerCase()} yet.` : `No ${type} found.`} />;
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       {title && <h2 className="text-sm font-extrabold text-[#17213f] dark:text-white">{title}</h2>}
       {items.map((item) => {
+        if (type === 'post') {
+          return (
+            <div key={item._id} className="max-w-[596px] space-y-2">
+              <PostCard
+                post={item}
+                onPostUpdated={onPostUpdated}
+                onPostDeleted={(id) => onPostUpdated?.({ _id: id, status: 'deleted' })}
+              />
+              {(onFeature || onReport || onModerateDelete) && (
+                <div className="flex gap-3 px-2">
+                  {onFeature && <button onClick={() => onFeature(type, item._id)} className="text-[10px] font-bold text-[#e66c68] hover:underline">Feature in Circle</button>}
+                  {onReport && <button onClick={() => onReport(type, item._id)} className="text-[10px] font-bold text-red-600 dark:text-red-400 hover:underline">Report</button>}
+                  {onModerateDelete && <button onClick={() => onModerateDelete(type, item._id)} className="text-[10px] font-bold text-red-700 dark:text-red-300 hover:underline">Remove</button>}
+                </div>
+              )}
+            </div>
+          );
+        }
         const href = type === 'knowledge' ? `/knowledge/${item._id}` : type === 'discussion' ? `/discussions/${item._id}` : null;
         const timestamp = item.createdAt || item.publishedAt;
         const publishedDate = timestamp ? new Date(timestamp).toLocaleDateString() : '';
@@ -929,11 +972,9 @@ function ContentList({ title, items = [], type, onFeature, onReport, onModerateD
           .trim();
         const content = <>{imageUrl && <img src={imageUrl} alt={item.title || 'Circle content image'} className="mb-3 max-h-64 w-full rounded-xl bg-slate-100 object-cover dark:bg-slate-800" onError={(event) => { event.currentTarget.hidden = true; }} />}<p className="text-sm font-bold text-[#17213f] dark:text-white">{item.title || 'Community post'}</p><p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">{body}</p><p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">{item.authorName || 'Circle member'} · {publishedDate}</p></>;
         return <div key={item._id}>
-          {type === 'post' && onOpenPost
-            ? <button type="button" onClick={() => onOpenPost(item)} className="block w-full rounded-2xl border border-[#e9e9ed] bg-white p-4 text-left transition-colors hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700">{content}</button>
-            : href
-              ? <Link to={href} className="block rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</Link>
-              : <article className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</article>}
+          {href
+            ? <Link to={href} className="block rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</Link>
+            : <article className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</article>}
           <div className="flex gap-3 px-2">
             {onFeature && <button onClick={() => onFeature(type, item._id)} className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Feature in Circle</button>}
             {onReport && <button onClick={() => onReport(type, item._id)} className="text-[10px] font-bold text-red-600 dark:text-red-400">Report</button>}

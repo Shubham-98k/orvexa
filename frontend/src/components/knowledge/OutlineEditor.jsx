@@ -45,12 +45,12 @@ export default function OutlineEditor({
   return (
     <div className="space-y-3 font-sans">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-bold text-[#17213f] flex items-center gap-1.5 uppercase tracking-wider">
-          <ListOrdered className="w-4 h-4 text-[#3f5ce8]" />
+        <h4 className="text-xs font-bold text-[#17213f] dark:text-white flex items-center gap-1.5 uppercase tracking-wider">
+          <ListOrdered className="w-4 h-4 text-[#3f5ce8] dark:text-indigo-400" />
           <span>Article Outline ({outline.length})</span>
         </h4>
       </div>
-      <p className="text-[11px] text-[#737b8d]">
+      <p className="text-[11px] text-[#737b8d] dark:text-slate-400">
         The outline is separate from the article body. Add sections here, then insert them when you are ready.
       </p>
 
@@ -58,7 +58,7 @@ export default function OutlineEditor({
         {outline.map((sec, idx) => (
           <div
             key={sec.sectionId || idx}
-            className="p-3 bg-[#fcfcfd] border border-[#e9e9ed] rounded-xl text-xs space-y-1 hover:border-[#3f5ce8]/30 transition-all"
+            className="p-3 bg-[#fcfcfd] dark:bg-slate-800/70 border border-[#e9e9ed] dark:border-slate-700 rounded-xl text-xs space-y-1 hover:border-[#3f5ce8]/30 transition-all"
           >
             <div className="flex items-start justify-between gap-2">
               <input
@@ -70,14 +70,14 @@ export default function OutlineEditor({
                   onUpdateOutline(updated);
                 }}
                 aria-label={`Outline section ${idx + 1} heading`}
-                className="min-w-0 flex-1 bg-transparent font-bold text-[#17213f] leading-snug focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent font-bold text-[#17213f] dark:text-white leading-snug focus:outline-none"
               />
-              <div className="flex items-center gap-1 shrink-0 text-[#8b92a1]">
+              <div className="flex items-center gap-1 shrink-0 text-[#8b92a1] dark:text-slate-400">
                 <button
                   type="button"
                   disabled={idx === 0}
                   onClick={() => handleMove(idx, -1)}
-                  className="p-1 hover:bg-[#f0f0f2] rounded disabled:opacity-30 cursor-pointer"
+                  className="p-1 hover:bg-[#f0f0f2] dark:hover:bg-slate-700 rounded disabled:opacity-30 cursor-pointer"
                 >
                   <ChevronUp className="w-3 h-3" />
                 </button>
@@ -85,14 +85,14 @@ export default function OutlineEditor({
                   type="button"
                   disabled={idx === outline.length - 1}
                   onClick={() => handleMove(idx, 1)}
-                  className="p-1 hover:bg-[#f0f0f2] rounded disabled:opacity-30 cursor-pointer"
+                  className="p-1 hover:bg-[#f0f0f2] dark:hover:bg-slate-700 rounded disabled:opacity-30 cursor-pointer"
                 >
                   <ChevronDown className="w-3 h-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDeleteSection(idx)}
-                  className="p-1 hover:text-[#bd625e] rounded cursor-pointer"
+                  className="p-1 hover:text-[#bd625e] dark:hover:text-red-400 rounded cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -108,13 +108,13 @@ export default function OutlineEditor({
               aria-label={`Outline section ${idx + 1} notes`}
               placeholder="Optional notes or evidence to cover"
               rows={2}
-              className="w-full bg-transparent text-[11px] text-[#737b8d] leading-relaxed focus:outline-none resize-y"
+              className="w-full bg-transparent text-[11px] text-[#737b8d] dark:text-slate-300 leading-relaxed focus:outline-none resize-y placeholder:text-slate-400 dark:placeholder-slate-500"
             />
             {onDraftSection && (
               <button
                 type="button"
                 onClick={() => onDraftSection(sec)}
-                className="text-[10px] font-bold text-[#3f5ce8] hover:underline cursor-pointer flex items-center gap-1"
+                className="text-[10px] font-bold text-[#3f5ce8] dark:text-indigo-400 hover:underline cursor-pointer flex items-center gap-1"
               >
                 <Sparkles className="w-3 h-3" /> Draft this section
               </button>
@@ -125,7 +125,7 @@ export default function OutlineEditor({
               <button
                 type="button"
                 onClick={() => onNavigateToSection(sec)}
-                className="ml-3 text-[10px] font-bold text-[#737b8d] hover:underline"
+                className="ml-3 text-[10px] font-bold text-[#737b8d] dark:text-slate-400 hover:underline"
               >
                 Go to article section
               </button>
@@ -140,7 +140,7 @@ export default function OutlineEditor({
           value={newHeading}
           onChange={(e) => setNewHeading(e.target.value)}
           placeholder="Add custom outline section..."
-          className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-[#e9e9ed] focus:outline-none focus:border-[#3f5ce8]"
+          className="flex-1 px-3 py-1.5 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#17213f] dark:text-white placeholder:text-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-[#3f5ce8]"
         />
         <button
           type="submit"
@@ -154,7 +154,7 @@ export default function OutlineEditor({
         <button
           type="button"
           onClick={onInsertAllHeadings}
-          className="w-full rounded-xl border border-[#d6e2ff] bg-[#eef1ff] px-3 py-2 text-[11px] font-bold text-[#3f5ce8] hover:bg-[#e2e8ff]"
+          className="w-full rounded-xl border border-[#d6e2ff] dark:border-indigo-800/60 bg-[#eef1ff] dark:bg-indigo-950/50 px-3 py-2 text-[11px] font-bold text-[#3f5ce8] dark:text-indigo-300 hover:bg-[#e2e8ff] dark:hover:bg-indigo-900/50"
         >
           Insert all section headings into article
         </button>

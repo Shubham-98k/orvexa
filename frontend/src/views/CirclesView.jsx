@@ -151,7 +151,22 @@ export default function CirclesView() {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {loading ? (
-          <div className="col-span-full py-12 text-center text-xs text-[#8b92a1] dark:text-slate-400">Loading Circles…</div>
+          [1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900" aria-busy="true">
+              <div className="lantern-skeleton h-24 w-full" />
+              <div className="p-5 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-2 flex-1">
+                    <div className="lantern-skeleton h-4 w-36 rounded-lg" />
+                    <div className="lantern-skeleton h-2.5 w-20 rounded-full" />
+                  </div>
+                  <div className="lantern-skeleton h-3.5 w-16 rounded-full" />
+                </div>
+                <div className="lantern-skeleton h-3 w-full rounded-full" />
+                <div className="lantern-skeleton h-3 w-4/5 rounded-full" />
+              </div>
+            </div>
+          ))
         ) : circles.length === 0 ? (
           <div className="col-span-full py-16 text-center text-xs text-[#8b92a1] dark:text-slate-400 border border-dashed border-[#e9e9ed] dark:border-slate-700 rounded-2xl">
             <p className="font-semibold text-[#17213f] dark:text-white">No Circles found.</p>

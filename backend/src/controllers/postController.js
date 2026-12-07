@@ -58,6 +58,15 @@ export const getPosts = async (req, res, next) => {
       .limit(Math.min(50, parseInt(limit, 10)))
       .lean();
 
+    const postIds = posts.map((p) => p._id);
+    const replyCounts = postIds.length > 0
+      ? await PostReply.aggregate([
+          { $match: { postId: { $in: postIds } } },
+          { $group: { _id: '$postId', count: { $sum: 1 } } },
+        ])
+      : [];
+    const replyCountMap = new Map(replyCounts.map((r) => [r._id.toString(), r.count]));
+
     const mapped = posts.map((p) => {
       const hasLiked = req.user
         ? Boolean(
@@ -65,13 +74,14 @@ export const getPosts = async (req, res, next) => {
               p.likedBy?.some((l) => l.toString() === req.user._id.toString())
           )
         : false;
+      const realReplies = replyCountMap.get(p._id.toString()) ?? 0;
       return {
         ...p,
         hasLiked,
         isLiked: hasLiked,
-        likeCount: p.likeCount || 0,
-        commentCount: p.commentCount || p.commentsCount || 0,
-        commentsCount: p.commentsCount || p.commentCount || 0,
+        likeCount: Math.max(p.likeCount || 0, Array.isArray(p.likes) ? p.likes.length : 0),
+        commentCount: realReplies,
+        commentsCount: realReplies,
       };
     });
 
@@ -115,6 +125,23 @@ export const getPostById = async (req, res, next) => {
         .lean();
     }
 
+    const replyAuthorIds = [
+      ...new Set(replies.map((r) => r.authorId?.toString()).filter(Boolean)),
+    ];
+    const replyUsers = replyAuthorIds.length > 0
+      ? await User.find({ _id: { $in: replyAuthorIds } }).select('avatar username headline').lean()
+      : [];
+    const replyUserMap = new Map(replyUsers.map((u) => [u._id.toString(), u]));
+    const enrichedReplies = replies.map((r) => {
+      const u = r.authorId ? replyUserMap.get(r.authorId.toString()) : null;
+      return {
+        ...r,
+        authorAvatar: u?.avatar || '',
+        authorUsername: u?.username || '',
+        authorHeadline: u?.headline || '',
+      };
+    });
+
     res.json({
       post: {
         ...post,
@@ -122,12 +149,12 @@ export const getPostById = async (req, res, next) => {
         saved: Boolean(saved),
         hasLiked: Boolean(hasLiked),
         isLiked: Boolean(hasLiked),
-        likeCount: post.likeCount || 0,
-        commentCount: replies.length || post.commentCount || post.commentsCount || 0,
-        commentsCount: replies.length || post.commentsCount || post.commentCount || 0,
+        likeCount: Math.max(post.likeCount || 0, Array.isArray(post.likes) ? post.likes.length : 0),
+        commentCount: enrichedReplies.length,
+        commentsCount: enrichedReplies.length,
         convertedDiscussion,
       },
-      replies,
+      replies: enrichedReplies,
     });
   } catch (err) {
     next(err);
@@ -191,12 +218,12 @@ export const toggleLikePost = async (req, res, next) => {
     if (index > -1 || likedByIdx > -1) {
       if (index > -1) post.likes.splice(index, 1);
       if (likedByIdx > -1) post.likedBy.splice(likedByIdx, 1);
-      post.likeCount = Math.max(0, post.likes.length);
+      post.likeCount = Math.max(post.likes.length, Math.max(0, (post.likeCount || 0) - 1));
       hasLiked = false;
     } else {
       post.likes.push(userId);
       post.likedBy.push(userId);
-      post.likeCount = post.likes.length;
+      post.likeCount = Math.max(post.likes.length, (post.likeCount || 0) + 1);
       hasLiked = true;
     }
 
@@ -292,7 +319,16 @@ export const addPostReply = async (req, res, next) => {
       );
     }
 
-    res.status(201).json({ reply, replyCount, commentCount: replyCount });
+    res.status(201).json({
+      reply: {
+        ...reply.toObject(),
+        authorAvatar: req.user.avatar || '',
+        authorUsername: req.user.username || '',
+        authorHeadline: req.user.headline || '',
+      },
+      replyCount,
+      commentCount: replyCount,
+    });
   } catch (err) {
     next(err);
   }

@@ -1,134 +1,376 @@
-import React, { useState, useEffect } from 'react';
-import { Heart, MessageSquare, Bookmark } from 'lucide-react';
-import Avatar from '../common/Avatar';
-import { apiPost } from '../../api/client';
+import { useState, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import LanternFeedItem from './LanternFeedItem';
+import InlinePostComments from './InlinePostComments';
+import { apiGet, apiPost, apiPatch, apiDelete } from '../../api/client';
+import { useAuth } from '../../hooks/useAuth';
 
-export default function PostCard({ post, onPostUpdated, onOpenDetail }) {
-  const [likes, setLikes] = useState(post.likeCount || 0);
-  const [liked, setLiked] = useState(Boolean(post.hasLiked || post.isLiked));
-  const [saved, setSaved] = useState(Boolean(post.isSaved || post.saved));
+export default function PostCard({
+  post,
+  onPostUpdated,
+  onPostDeleted,
+  initialCommentsOpen = false,
+}) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
-  useEffect(() => {
-    setLikes(post.likeCount || 0);
-    setLiked(Boolean(post.hasLiked || post.isLiked));
-    setSaved(Boolean(post.isSaved || post.saved));
-  }, [post.likeCount, post.hasLiked, post.isLiked, post.isSaved, post.saved]);
+  const [override, setOverride] = useState(null);
+  const activeOverride = override?.id === post._id ? override : null;
+
+  const [commentsOpen, setCommentsOpen] = useState(initialCommentsOpen);
+  const [replies, setReplies] = useState(null);
+  const [loadingReplies, setLoadingReplies] = useState(false);
+  const [focusTrigger, setFocusTrigger] = useState(0);
+  const commentsContainerRef = useRef(null);
+
+  // Inline owner actions (Edit, Delete, Convert to Discussion)
+  const [panelMode, setPanelMode] = useState(null); // null | 'edit' | 'delete' | 'convert'
+  const [editTitle, setEditTitle] = useState(post.title || '');
+  const [editBody, setEditBody] = useState(post.body || '');
+  const [convertTitle, setConvertTitle] = useState(post.title || '');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  const likes = activeOverride?.likes ?? (post.likeCount || 0);
+  const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
+  const saved = activeOverride?.saved ?? Boolean(post.isSaved || post.saved);
+  const commentCount =
+    activeOverride?.commentCount ??
+    (replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0);
+
+  const isOwner =
+    Boolean(user) &&
+    Boolean(post.authorId) &&
+    String(user._id || user.id) === String(post.authorId?._id || post.authorId);
+
+  const loadReplies = useCallback(async () => {
+    setLoadingReplies(true);
+    try {
+      const res = await apiGet(`/posts/${post._id}`);
+      const fetchedReplies = res?.replies || [];
+      setReplies(fetchedReplies);
+      if (res?.post) {
+        setOverride({
+          id: post._id,
+          likes: res.post.likeCount ?? likes,
+          liked: Boolean(res.post.hasLiked ?? res.post.isLiked),
+          saved: Boolean(res.post.saved ?? res.post.isSaved),
+          commentCount: fetchedReplies.length,
+        });
+      }
+    } catch {
+      setReplies((prev) => prev || []);
+    } finally {
+      setLoadingReplies(false);
+    }
+  }, [post._id, likes]);
+
+  const handleToggleComments = () => {
+    const nextOpen = !commentsOpen;
+    setCommentsOpen(nextOpen);
+    if (nextOpen) {
+      setFocusTrigger((n) => n + 1);
+      if (replies === null) {
+        loadReplies();
+      }
+      window.requestAnimationFrame(() => {
+        window.setTimeout(() => {
+          const el = commentsContainerRef.current;
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          const preferredTop = Math.max(96, window.innerHeight * 0.44);
+          if (rect.top > preferredTop || rect.bottom > window.innerHeight - 24) {
+            const scrollDelta = Math.max(140, rect.top - preferredTop);
+            window.scrollBy({ top: scrollDelta, behavior: 'smooth' });
+          }
+        }, 65);
+      });
+    }
+  };
 
   const handleLike = async () => {
     try {
       const res = await apiPost(`/posts/${post._id}/like`, {});
-      setLikes(res.likeCount);
-      setLiked(res.hasLiked ?? res.isLiked);
+      const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
+      setOverride({ id: post._id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
+      onPostUpdated?.({ ...post, likeCount: res.likeCount, hasLiked: nextLiked, isLiked: nextLiked });
     } catch {
-      setLiked((prev) => !prev);
-      setLikes((prev) => (liked ? prev - 1 : prev + 1));
+      setOverride({
+        id: post._id,
+        likes: liked ? Math.max(0, likes - 1) : likes + 1,
+        liked: !liked,
+        saved,
+        commentCount,
+      });
     }
   };
 
   const handleSave = async () => {
     try {
       const res = await apiPost(`/posts/${post._id}/save`, {});
-      setSaved(res.saved);
+      const nextSaved = Boolean(res.saved);
+      setOverride({ id: post._id, likes, liked, saved: nextSaved, commentCount });
+      onPostUpdated?.({ ...post, saved: nextSaved, isSaved: nextSaved });
     } catch {
-      setSaved((prev) => !prev);
+      setOverride({ id: post._id, likes, liked, saved: !saved, commentCount });
     }
   };
 
-  return (
-    <article
-      onClick={() => onOpenDetail?.(post)}
-      className="group rounded-3xl bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 p-5 sm:p-6 shadow-2xs hover:shadow-md hover:border-[#3f5ce8]/40 dark:hover:border-blue-500/40 transition-all space-y-3 font-sans cursor-pointer flex flex-col justify-between"
-    >
-      <div className="space-y-3">
-        {/* Top badge & author */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="px-3 py-1 rounded-full text-[10.5px] font-extrabold uppercase tracking-wider bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-            Post
-          </span>
-          <div className="text-[10.5px] text-slate-400">
-            {new Date(post.createdAt || Date.now()).toLocaleDateString(undefined, {
-              month: 'short',
-              day: 'numeric',
-            })}
-          </div>
-        </div>
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editBody.trim()) return;
+    setActionError('');
+    try {
+      setActionBusy(true);
+      const res = await apiPatch(`/posts/${post._id}`, {
+        title: editTitle.trim(),
+        body: editBody.trim(),
+      });
+      if (res?.post) {
+        onPostUpdated?.({ ...post, ...res.post });
+        setPanelMode(null);
+      }
+    } catch (err) {
+      setActionError(err.message || 'Failed to update post.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
-        {/* Post Image thumbnail if present */}
-        {post.imageUrl && (
-          <div className="rounded-2xl overflow-hidden max-h-48 w-full bg-slate-100 dark:bg-slate-800">
-            <img
-              src={post.imageUrl}
-              alt={post.title || 'Post image'}
-              className="w-full h-full object-cover group-hover:scale-102 transition-transform duration-300"
-              onError={(e) => {
-                e.target.style.display = 'none';
+  const handleConfirmDelete = async () => {
+    setActionError('');
+    try {
+      setActionBusy(true);
+      await apiDelete(`/posts/${post._id}`);
+      setPanelMode(null);
+      onPostDeleted?.(post._id);
+      onPostUpdated?.({ ...post, status: 'deleted' });
+    } catch (err) {
+      setActionError(err.message || 'Failed to delete post.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConvertToDiscussion = async (e) => {
+    e.preventDefault();
+    setActionError('');
+    try {
+      setActionBusy(true);
+      const res = await apiPost(`/posts/${post._id}/convert-to-discussion`, {
+        title: convertTitle.trim() || post.title || 'Discussion',
+      });
+      if (res?.discussion?._id) {
+        onPostUpdated?.({
+          ...post,
+          convertedToDiscussionId: res.discussion._id,
+        });
+        setPanelMode(null);
+        navigate(`/discussions/${res.discussion._id}`);
+      }
+    } catch (err) {
+      setActionError(err.message || 'Conversion failed.');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSynthesizeKnowledge = async () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    try {
+      const res = await apiPost(`/posts/${post._id}/knowledge-drafts`, {});
+      if (res?.draft?._id) {
+        navigate(`/knowledge/studio/${res.draft._id}`);
+      }
+    } catch (err) {
+      setActionError(err.message || 'Could not start Knowledge draft.');
+    }
+  };
+
+  const inlinePanel =
+    panelMode === 'edit' ? (
+      <form
+        onSubmit={handleSaveEdit}
+        onClick={(e) => e.stopPropagation()}
+        className="mt-4 rounded-2xl border p-4 space-y-3"
+        style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+      >
+        <div className="text-[12px] font-bold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
+          Edit Post
+        </div>
+        <input
+          type="text"
+          value={editTitle}
+          onChange={(e) => setEditTitle(e.target.value)}
+          placeholder="Post title (optional)"
+          className="w-full rounded-xl border px-3 py-2 text-[14px] font-semibold focus:outline-none"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+        />
+        <textarea
+          value={editBody}
+          onChange={(e) => setEditBody(e.target.value)}
+          rows={4}
+          required
+          className="w-full rounded-xl border px-3 py-2 text-[14px] focus:outline-none"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+        />
+        {actionError && <p className="text-xs text-red-600">{actionError}</p>}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setPanelMode(null)}
+            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--muted)' }}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={actionBusy}
+            className="px-4 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+            style={{ backgroundColor: 'var(--accent)' }}
+          >
+            {actionBusy ? 'Saving...' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    ) : panelMode === 'delete' ? (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="mt-4 rounded-2xl border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20 p-4 flex items-center justify-between gap-3 flex-wrap"
+      >
+        <div>
+          <p className="text-[13.5px] font-bold text-red-700 dark:text-red-300">Delete this post permanently?</p>
+          {actionError && <p className="text-xs text-red-600 mt-1">{actionError}</p>}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPanelMode(null)}
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--ink-2)' }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={actionBusy}
+            onClick={handleConfirmDelete}
+            className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white cursor-pointer disabled:opacity-50"
+          >
+            {actionBusy ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      </div>
+    ) : panelMode === 'convert' ? (
+      <form
+        onSubmit={handleConvertToDiscussion}
+        onClick={(e) => e.stopPropagation()}
+        className="mt-4 rounded-2xl border p-4 space-y-3"
+        style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+      >
+        <div className="text-[12px] font-bold uppercase tracking-wider" style={{ color: 'var(--muted)' }}>
+          Convert Post to Discussion
+        </div>
+        <input
+          type="text"
+          value={convertTitle}
+          onChange={(e) => setConvertTitle(e.target.value)}
+          placeholder="Discussion title"
+          required
+          className="w-full rounded-xl border px-3 py-2 text-[14px] font-semibold focus:outline-none"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+        />
+        {actionError && <p className="text-xs text-red-600">{actionError}</p>}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setPanelMode(null)}
+            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+            style={{ color: 'var(--muted)' }}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={actionBusy}
+            className="px-4 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+            style={{ backgroundColor: 'var(--accent)' }}
+          >
+            {actionBusy ? 'Converting...' : 'Convert & Open'}
+          </button>
+        </div>
+      </form>
+    ) : null;
+
+  return (
+    <LanternFeedItem
+      itemId={post._id}
+      targetType="post"
+      circleId={post.circleId}
+      authorName={post.authorName || post.author?.displayName || 'Orvexa Member'}
+      authorInitials={post.authorInitials || post.authorName?.slice(0, 2).toUpperCase() || 'OP'}
+      authorColor={post.authorColor || 'purple'}
+      authorAvatar={post.authorAvatar || post.author?.avatar || ''}
+      authorUsername={post.authorUsername || post.author?.username || ''}
+      createdAt={post.createdAt}
+      imageUrl={post.imageUrl}
+      badgeLabel={post.circleName || ''}
+      title={post.title}
+      body={post.body}
+      likeCount={likes}
+      isLiked={liked}
+      commentCount={commentCount}
+      commentsOpen={commentsOpen}
+      isSaved={saved}
+      isOwner={isOwner}
+      isConverted={Boolean(post.convertedToDiscussionId)}
+      onOpenDetail={handleToggleComments}
+      onComment={handleToggleComments}
+      onLike={handleLike}
+      onSave={handleSave}
+      onStartEdit={() => {
+        setEditTitle(post.title || '');
+        setEditBody(post.body || '');
+        setActionError('');
+        setPanelMode((m) => (m === 'edit' ? null : 'edit'));
+      }}
+      onStartDelete={() => {
+        setActionError('');
+        setPanelMode((m) => (m === 'delete' ? null : 'delete'));
+      }}
+      onStartConvert={() => {
+        setConvertTitle(post.title || '');
+        setActionError('');
+        setPanelMode((m) => (m === 'convert' ? null : 'convert'));
+      }}
+      onSynthesizeKnowledge={handleSynthesizeKnowledge}
+      inlinePanel={inlinePanel}
+      inlineComments={
+        commentsOpen ? (
+          <div ref={commentsContainerRef} className="lantern-comments-drawer">
+            <InlinePostComments
+              post={post}
+              replies={replies || []}
+              loading={loadingReplies}
+              autoFocusTrigger={focusTrigger}
+              onReplyAdded={(newReply, newCount) => {
+                setReplies((prev) => [...(prev || []), newReply]);
+                const updatedCount = newCount ?? (replies?.length || 0) + 1;
+                setOverride({ id: post._id, likes, liked, saved, commentCount: updatedCount });
+                onPostUpdated?.({
+                  ...post,
+                  commentCount: updatedCount,
+                  commentsCount: updatedCount,
+                });
               }}
             />
           </div>
-        )}
-
-        {post.title && (
-          <h3 className="text-base sm:text-lg font-black text-[#17213f] dark:text-white group-hover:text-[#3f5ce8] dark:group-hover:text-blue-400 transition-colors leading-snug">
-            {post.title}
-          </h3>
-        )}
-
-        <p className="text-xs sm:text-[13px] text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line line-clamp-3">
-          {post.body}
-        </p>
-
-        {post.tags && post.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {post.tags.map((tag) => (
-              <span
-                key={tag}
-                className="text-[10px] font-semibold text-[#bd625e] bg-[#fff0ee] dark:bg-red-950/30 dark:text-red-300 px-2 py-0.5 rounded-md"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="pt-3 border-t border-[#f0f0f2] dark:border-slate-800 flex items-center justify-between text-xs">
-        <div className="flex items-center gap-2">
-          <Avatar
-            initials={post.authorInitials || post.authorName?.slice(0, 2).toUpperCase() || 'OP'}
-            color={post.authorColor || 'purple'}
-            size="w-6 h-6 text-[10px]"
-          />
-          <span className="font-semibold text-slate-700 dark:text-slate-300 text-[11px]">
-            {post.authorName || 'Orvexa Member'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleLike();
-            }}
-            className="flex items-center gap-1 hover:text-red-500 transition-colors cursor-pointer"
-          >
-            <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-red-500 text-red-500' : ''}`} />
-            <span className="text-[11px]">{likes}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenDetail?.(post, true);
-            }}
-            className="flex items-center gap-1 hover:text-[#3f5ce8] transition-colors cursor-pointer"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span className="text-[11px]">{post.commentCount || 0}</span>
-          </button>
-        </div>
-      </div>
-    </article>
+        ) : null
+      }
+    />
   );
 }

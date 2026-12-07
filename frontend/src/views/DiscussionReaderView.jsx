@@ -310,8 +310,32 @@ export default function DiscussionReaderView() {
 
   if (loading) {
     return (
-      <div className="py-24 text-center text-xs text-[#8b92a1]">
-        Loading Discussion...
+      <div className="max-w-4xl mx-auto space-y-6 pb-16 py-4" aria-busy="true" aria-label="Loading Discussion">
+        <div className="flex items-center justify-between pb-3 border-b border-[#f0f0f2] dark:border-slate-800">
+          <div className="lantern-skeleton h-4 w-32 rounded-full" />
+          <div className="lantern-skeleton h-8 w-28 rounded-xl" />
+        </div>
+        <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <div className="lantern-skeleton w-9 h-9 rounded-full" />
+            <div className="space-y-1.5">
+              <div className="lantern-skeleton h-3.5 w-32 rounded-full" />
+              <div className="lantern-skeleton h-2.5 w-20 rounded-full" />
+            </div>
+          </div>
+          <div className="lantern-skeleton h-7 w-2/3 rounded-xl" />
+          <div className="lantern-skeleton h-4 w-full rounded-full" />
+          <div className="lantern-skeleton h-4 w-4/5 rounded-full" />
+        </div>
+        <div className="space-y-3">
+          {[1, 2].map((idx) => (
+            <div key={idx} className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl p-4 space-y-2.5">
+              <div className="lantern-skeleton h-3.5 w-28 rounded-full" />
+              <div className="lantern-skeleton h-3.5 w-full rounded-full" />
+              <div className="lantern-skeleton h-3.5 w-5/6 rounded-full" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -330,7 +354,7 @@ export default function DiscussionReaderView() {
           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#737b8d] dark:text-slate-400 hover:text-[#17213f] dark:hover:text-white transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Feed</span>
+          <span>Back to Discover</span>
         </button>
 
         <div className="flex items-center gap-2">

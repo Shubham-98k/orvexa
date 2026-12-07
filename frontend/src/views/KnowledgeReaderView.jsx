@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link, useOutletContext } from 'react-router-dom';
 import { ArrowLeft, Bookmark, Share2, ThumbsUp, Database, ExternalLink, Clock, Calendar, ListTree, UserPlus, UserCheck, Trash2, Edit3, Flag } from 'lucide-react';
 import Avatar from '../components/common/Avatar';
-import PostDetailModal from '../components/discover/PostDetailModal';
+import PostCard from '../components/discover/PostCard';
 import ReportModal from '../components/common/ReportModal';
 import { apiGet, apiPost, apiDelete } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
@@ -149,13 +149,19 @@ export default function KnowledgeReaderView() {
 
   const handleOpenOriginPost = async () => {
     if (!article?.originDetails?.id) return;
+    if (activePost && activePost._id === article.originDetails.id) {
+      setActivePost(null);
+      return;
+    }
     try {
       const res = await apiGet(`/posts/${article.originDetails.id}`);
       if (res?.post) {
         setActivePost(res.post);
         return;
       }
-    } catch {}
+    } catch {
+      // fallback to public post lookup
+    }
     try {
       const pub = await apiGet(`/public/posts/${article.originDetails.id}`);
       if (pub?.post) {
@@ -168,8 +174,47 @@ export default function KnowledgeReaderView() {
 
   if (loading) {
     return (
-      <div className="py-24 text-center text-xs text-[#8b92a1] dark:text-slate-400">
-        Loading article...
+      <div className="mx-auto max-w-5xl space-y-6 py-4" aria-busy="true" aria-label="Loading article">
+        <div className="flex items-center justify-between">
+          <div className="lantern-skeleton h-4 w-28 rounded-full" />
+          <div className="flex gap-2">
+            <div className="lantern-skeleton h-8 w-20 rounded-xl" />
+            <div className="lantern-skeleton h-8 w-8 rounded-xl" />
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <div className="lantern-skeleton h-5 w-16 rounded" />
+            <div className="lantern-skeleton h-5 w-20 rounded" />
+            <div className="lantern-skeleton h-5 w-20 rounded" />
+          </div>
+          <div className="lantern-skeleton h-9 w-3/4 rounded-xl" />
+          <div className="lantern-skeleton h-5 w-1/2 rounded-lg" />
+          <div className="flex items-center gap-3 pt-3">
+            <div className="lantern-skeleton h-9 w-9 rounded-full" />
+            <div className="space-y-1.5">
+              <div className="lantern-skeleton h-3.5 w-28 rounded-full" />
+              <div className="lantern-skeleton h-3 w-36 rounded-full" />
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2">
+          <div className="lg:col-span-8 bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-9 space-y-4">
+            <div className="lantern-skeleton h-4 w-full rounded-full" />
+            <div className="lantern-skeleton h-4 w-11/12 rounded-full" />
+            <div className="lantern-skeleton h-4 w-5/6 rounded-full" />
+            <div className="lantern-skeleton h-40 w-full rounded-2xl my-4" />
+            <div className="lantern-skeleton h-4 w-full rounded-full" />
+            <div className="lantern-skeleton h-4 w-3/4 rounded-full" />
+          </div>
+          <div className="lg:col-span-4 space-y-4">
+            <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-5 space-y-2.5">
+              <div className="lantern-skeleton h-3.5 w-32 rounded-full" />
+              <div className="lantern-skeleton h-3 w-full rounded-full" />
+              <div className="lantern-skeleton h-3 w-4/5 rounded-full" />
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -422,6 +467,30 @@ export default function KnowledgeReaderView() {
               </div>
             </div>
           )}
+          {activePost && (
+            <div className="pt-3 border-t border-[#fde5ce] dark:border-amber-900/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[#7c390e] dark:text-amber-200">
+                  Original post
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePost(null)}
+                  className="text-[11px] font-semibold text-[#7c390e] hover:underline dark:text-amber-200 cursor-pointer"
+                >
+                  Hide post
+                </button>
+              </div>
+              <div className="max-w-[596px] rounded-2xl bg-white dark:bg-slate-900 p-3 border border-[#f5d9c2] dark:border-amber-900/60">
+                <PostCard
+                  post={activePost}
+                  initialCommentsOpen={true}
+                  onPostUpdated={setActivePost}
+                  onPostDeleted={() => setActivePost(null)}
+                />
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -592,24 +661,12 @@ export default function KnowledgeReaderView() {
         </aside>
       </div>
 
-      {/* Origin Post Modal */}
       {reportingArticle && (
         <ReportModal
           targetType="knowledge"
           targetId={article._id}
           circleId={reportCircleId}
           onClose={() => setReportingArticle(false)}
-        />
-      )}
-      {activePost && (
-        <PostDetailModal
-          post={activePost}
-          onClose={() => setActivePost(null)}
-          onOpenDiscussion={(disc) => {
-            setActivePost(null);
-            const discId = typeof disc === 'string' ? disc : disc?._id;
-            if (discId) navigate(`/discussions/${discId}`);
-          }}
         />
       )}
     </div>

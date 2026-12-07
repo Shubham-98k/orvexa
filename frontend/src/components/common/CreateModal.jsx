@@ -92,6 +92,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
   const [error, setError] = useState('');
   const [circleVisibility, setCircleVisibility] = useState('public');
   const [joinPolicy, setJoinPolicy] = useState('open');
+  const [circleDescription, setCircleDescription] = useState('');
   const [circleAvatar, setCircleAvatar] = useState('');
   const [circleCoverImage, setCircleCoverImage] = useState('');
 
@@ -253,10 +254,16 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
           setSubmitting(false);
           return;
         }
+        if (!circleDescription.trim()) {
+          setError('Circle description is required.');
+          setSubmitting(false);
+          return;
+        }
         const res = await apiPost('/circles', {
           name: title.trim(),
-          description: fullBody || 'Community circle on Orvexa',
+          description: circleDescription.trim(),
           category,
+          tags: parsedTags.map((t) => t.replace(/^#/, '')),
           visibility: circleVisibility,
           joinPolicy,
           avatar: circleAvatar,
@@ -286,33 +293,35 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
             <h2 className="text-base font-bold text-[#17213f] dark:text-white">Create on Orvexa</h2>
           </div>
           <div className="flex items-center gap-2">
-            {/* Edit / Preview toggle */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setMode('edit')}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer ${
-                  mode === 'edit'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Edit3 className="w-3 h-3" />
-                <span>Editor</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('preview')}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer ${
-                  mode === 'preview'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Eye className="w-3 h-3" />
-                <span>Preview</span>
-              </button>
-            </div>
+            {/* Edit / Preview toggle (for Post & Discussion content authoring only) */}
+            {contentType !== 'Circle' && (
+              <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setMode('edit')}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md flex items-center gap-1 transition-colors cursor-pointer ${
+                    mode === 'edit'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Edit3 className="w-3 h-3" />
+                  <span>Editor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('preview')}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md flex items-center gap-1 transition-colors cursor-pointer ${
+                    mode === 'preview'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>Preview</span>
+                </button>
+              </div>
+            )}
 
             <button
               onClick={onClose}
@@ -392,8 +401,8 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
             />
           </div>
 
-          {/* BLOCK EDITOR VIEW */}
-          {mode === 'edit' ? (
+          {/* BLOCK EDITOR VIEW (Post & Discussion only) */}
+          {contentType !== 'Circle' && (mode === 'edit' ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#17213f] dark:text-slate-200 flex items-center gap-1.5">
@@ -699,10 +708,22 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
                 })}
               </div>
             </div>
-          )}
+          ))}
 
           {contentType === 'Circle' && (
             <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-[#17213f] dark:text-slate-200 mb-1">
+                  Description *
+                </label>
+                <textarea
+                  rows={3}
+                  value={circleDescription}
+                  onChange={(e) => setCircleDescription(e.target.value)}
+                  placeholder="Describe what this Circle is about and who should join..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8] resize-none leading-relaxed"
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <CircleImageUpload
                   label="Circle avatar"
@@ -750,7 +771,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
 
           {/* Category & Tags */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div className={contentType === 'Circle' ? 'sm:col-span-2' : ''}>
+            <div>
               <label className="block text-xs font-bold text-[#17213f] dark:text-slate-200 mb-1">
                 Category
               </label>
@@ -796,7 +817,15 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
               className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60 transition-colors flex items-center gap-1.5"
             >
               <Check className="w-3.5 h-3.5" />
-              <span>{submitting ? 'Publishing...' : 'Publish'}</span>
+              <span>
+                {submitting
+                  ? contentType === 'Circle'
+                    ? 'Creating...'
+                    : 'Publishing...'
+                  : contentType === 'Circle'
+                  ? 'Create Circle'
+                  : 'Publish'}
+              </span>
             </button>
           </div>
         </form>

@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Avatar from '../components/common/Avatar';
 import PostCard from '../components/discover/PostCard';
 import DiscussionCard from '../components/discover/DiscussionCard';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
-import PostDetailModal from '../components/discover/PostDetailModal';
+import FeedSkeleton from '../components/discover/FeedSkeleton';
 import { apiGet, apiPatch, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { Edit3, Check, UserPlus, UserCheck, Shield, MessageSquare, BookOpen, MessagesSquare } from 'lucide-react';
@@ -14,7 +14,6 @@ export default function ProfileView() {
   const { user: currentUser } = useAuth();
   const navigate = useNavigate();
 
-  // Determine if viewing own profile or another user's profile
   const isViewingSelf = !routeUsername || (currentUser && routeUsername.toLowerCase() === currentUser.username.toLowerCase());
   const effectiveUsername = routeUsername || currentUser?.username;
 
@@ -22,18 +21,20 @@ export default function ProfileView() {
   const [posts, setPosts] = useState([]);
   const [discussions, setDiscussions] = useState([]);
   const [knowledge, setKnowledge] = useState([]);
-  const [activeTab, setActiveTab] = useState('posts'); // 'posts' | 'discussions' | 'knowledge'
-  const [activePost, setActivePost] = useState(null);
-  const [focusPostReply, setFocusPostReply] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('posts');
+  const [loadedUsername, setLoadedUsername] = useState(null);
   const [error, setError] = useState(null);
 
-  // Edit states for self
   const [editing, setEditing] = useState(false);
   const [headline, setHeadline] = useState('');
   const [bio, setBio] = useState('');
   const [saving, setSaving] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
+
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [followersCount, setFollowersCount] = useState(0);
+
+  const loading = Boolean(effectiveUsername) && loadedUsername !== effectiveUsername;
 
   const handleDirectMessage = async () => {
     if (!currentUser) {
@@ -61,21 +62,13 @@ export default function ProfileView() {
     }
   };
 
-  // Follow states for others
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [followersCount, setFollowersCount] = useState(0);
-
   useEffect(() => {
-    if (!effectiveUsername) {
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
+    if (!effectiveUsername) return undefined;
+    let active = true;
 
     apiGet(`/users/${effectiveUsername}`)
       .then((res) => {
+        if (!active) return;
         const u = res?.user || res;
         setProfileData(u);
         setPosts(res?.posts || []);
@@ -85,11 +78,18 @@ export default function ProfileView() {
         setBio(u.bio || '');
         setIsFollowing(Boolean(u.isFollowing));
         setFollowersCount(u.followersCount || 0);
+        setError(null);
       })
       .catch((err) => {
-        setError(err.message || 'User not found');
+        if (active) setError(err.message || 'User not found');
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoadedUsername(effectiveUsername);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [effectiveUsername]);
 
   const handleSaveProfile = async () => {
@@ -121,15 +121,25 @@ export default function ProfileView() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[300px]">
-        <div className="w-8 h-8 border-3 border-[#3f5ce8] border-t-transparent rounded-full animate-spin" />
+      <div className="space-y-6 pb-20 max-w-[596px] mx-auto w-full">
+        <div className="rounded-3xl border p-6 sm:p-8 space-y-4" style={{ borderColor: 'var(--border)' }}>
+          <div className="flex items-start gap-5">
+            <div className="w-20 h-20 rounded-full lantern-skeleton shrink-0" />
+            <div className="flex-1 space-y-2.5 pt-1">
+              <div className="h-6 w-44 rounded-lg lantern-skeleton" />
+              <div className="h-3.5 w-28 rounded lantern-skeleton" />
+              <div className="h-4 w-full rounded lantern-skeleton" />
+            </div>
+          </div>
+        </div>
+        <FeedSkeleton count={2} />
       </div>
     );
   }
 
   if (error || !profileData) {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-10 text-center space-y-3">
+      <div className="max-w-[596px] mx-auto bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-10 text-center space-y-3">
         <span className="text-4xl">🔍</span>
         <h2 className="text-lg font-bold text-[#17213f] dark:text-white">{error || 'User not found'}</h2>
         <p className="text-xs text-[#737b8d] dark:text-slate-400">The profile you are looking for does not exist or is private.</p>
@@ -138,201 +148,205 @@ export default function ProfileView() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Profile Header Card */}
-      <div className="border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 bg-white dark:bg-slate-900 space-y-5 shadow-sm">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+    <div className="space-y-8 pb-20 max-w-[596px] mx-auto w-full">
+      {/* Header Profile Card */}
+      <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-5">
             <Avatar
-              initials={profileData.initials || 'OP'}
+              initials={profileData.initials || profileData.displayName?.slice(0, 2).toUpperCase()}
               color={profileData.avatarColor || 'purple'}
               src={profileData.avatar}
-              size="w-16 h-16 sm:w-20 sm:h-20 text-xl font-black"
+              size="w-20 h-20 text-2xl"
             />
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl sm:text-2xl font-black text-[#17213f] dark:text-white leading-snug">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xl sm:text-2xl font-black text-[#17213f] dark:text-white leading-tight">
                   {profileData.displayName}
-                </h2>
-                {profileData.platformRole === 'admin' && (
-                  <span className="bg-[#fff0ee] text-[#c65d59] text-[10px] font-black uppercase px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Shield className="w-3 h-3" /> Admin
+                </h1>
+                {(profileData.role === 'admin' || profileData.platformRole === 'admin') && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#fff0ee] text-[#e66c68] border border-red-200 dark:bg-red-950/40 dark:border-red-900">
+                    <Shield className="w-3 h-3" /> ADMIN
                   </span>
                 )}
               </div>
-              <div className="text-xs text-[#737b8d] font-semibold">@{profileData.username}</div>
-              <p className="text-xs text-[#38425b] mt-1">
-                {profileData.headline || 'Curious mind · Building in public'}
+              <p className="text-xs font-semibold text-[#737b8d] dark:text-slate-400">
+                @{profileData.username}
               </p>
+
+              {!editing ? (
+                <>
+                  <p className="text-xs sm:text-sm font-semibold text-[#38425b] dark:text-slate-200 pt-1">
+                    {profileData.headline || 'Curious thinker on Orvexa'}
+                  </p>
+                  <p className="text-xs text-[#737b8d] dark:text-slate-400 leading-relaxed max-w-xl">
+                    {profileData.bio || 'Exploring ideas, connecting perspectives and learning from the community.'}
+                  </p>
+                </>
+              ) : (
+                <div className="space-y-2.5 pt-2 w-full max-w-lg">
+                  <input
+                    type="text"
+                    value={headline}
+                    onChange={(e) => setHeadline(e.target.value)}
+                    placeholder="Short headline..."
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
+                  />
+                  <textarea
+                    rows={3}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Tell people what you explore..."
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveProfile}
+                      disabled={saving}
+                      className="px-3.5 py-1.5 bg-[#e66c68] text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(false)}
+                      className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
+          <div className="flex items-center gap-2 shrink-0">
             {isViewingSelf ? (
-              editing ? (
+              !editing && (
                 <button
-                  onClick={handleSaveProfile}
-                  disabled={saving}
-                  className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1.5 shadow-[0_2px_0_#2b41ab] transition-all cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Saving...' : 'Done'}</span>
-                </button>
-              ) : (
-                <button
+                  type="button"
                   onClick={() => setEditing(true)}
-                  className="bg-[#f7f7f8] hover:bg-[#ececf0] text-[#17213f] text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1.5 border border-[#e9e9ed] transition-all cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 text-xs font-bold text-[#17213f] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Edit Profile</span>
                 </button>
               )
             ) : (
-              <div className="flex items-center gap-2">
+              <>
                 <button
-                  onClick={handleDirectMessage}
-                  disabled={startingChat}
-                  className="bg-white hover:bg-[#f7f7f8] text-[#17213f] text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 border border-[#e9e9ed] shadow-2xs transition-all cursor-pointer"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 text-[#3f5ce8]" />
-                  <span>{startingChat ? 'Connecting...' : 'Message'}</span>
-                </button>
-                <button
+                  type="button"
                   onClick={handleToggleFollow}
-                  className={`text-xs font-bold px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
                     isFollowing
-                      ? 'bg-[#f7f7f8] hover:bg-[#fee2e2] hover:text-red-600 text-[#17213f] border border-[#e9e9ed]'
-                      : 'bg-[#3f5ce8] hover:bg-[#324ecc] text-white shadow-[0_2px_0_#2b41ab]'
+                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      : 'bg-[#e66c68] text-white hover:bg-[#d55e5a]'
                   }`}
                 >
-                  {isFollowing ? (
-                    <>
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>Following</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Follow</span>
-                    </>
-                  )}
+                  {isFollowing ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                  <span>{isFollowing ? 'Following' : 'Follow'}</span>
                 </button>
-              </div>
+                <button
+                  type="button"
+                  onClick={handleDirectMessage}
+                  disabled={startingChat}
+                  className="px-3.5 py-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-[#17213f] dark:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                >
+                  <MessagesSquare className="w-3.5 h-3.5 text-[#e66c68]" />
+                  <span>{startingChat ? 'Opening...' : 'Message'}</span>
+                </button>
+              </>
             )}
           </div>
         </div>
 
-        {/* Inline Edit or Display Bio */}
-        {editing && isViewingSelf ? (
-          <div className="space-y-3 pt-3 border-t border-[#f0f0f4] dark:border-slate-800">
-            <div>
-              <label className="text-[11px] font-bold text-[#737b8d] dark:text-slate-400 uppercase tracking-wider block mb-1">Headline</label>
-              <input
-                type="text"
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                maxLength={120}
-                className="w-full bg-[#f7f7f8] dark:bg-slate-800 border border-[#e9e9ed] dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-[#17213f] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#3f5ce8]"
-              />
+        {/* Follower & Activity Stats */}
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-4 pt-4 border-t border-[#f0f0f2] dark:border-slate-800 text-center sm:text-left">
+          <div>
+            <div className="text-lg font-black text-[#17213f] dark:text-white">{followersCount}</div>
+            <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Followers</div>
+          </div>
+          <div>
+            <div className="text-lg font-black text-[#17213f] dark:text-white">{profileData.followingCount || 0}</div>
+            <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Following</div>
+          </div>
+          <div>
+            <div className="text-lg font-black text-[#17213f] dark:text-white">
+              {posts.length + discussions.length + knowledge.length}
             </div>
-            <div>
-              <label className="text-[11px] font-bold text-[#737b8d] dark:text-slate-400 uppercase tracking-wider block mb-1">About</label>
-              <textarea
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                maxLength={500}
-                rows={3}
-                className="w-full bg-[#f7f7f8] dark:bg-slate-800 border border-[#e9e9ed] dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-[#17213f] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#3f5ce8]"
-              />
-            </div>
-          </div>
-        ) : (
-          profileData.bio && (
-            <p className="text-xs text-[#525d77] dark:text-slate-300 leading-relaxed pt-2 border-t border-[#f0f0f4] dark:border-slate-800">
-              {profileData.bio}
-            </p>
-          )
-        )}
-
-        {/* Real followers & following counts */}
-        <div className="flex gap-6 pt-3 text-xs border-t border-[#f0f0f4] dark:border-slate-800">
-          <div className="flex items-center gap-1.5">
-            <span className="font-black text-[#17213f] dark:text-white">{followersCount}</span>
-            <span className="text-[#737b8d] dark:text-slate-400">Followers</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-black text-[#17213f] dark:text-white">{profileData.followingCount || 0}</span>
-            <span className="text-[#737b8d] dark:text-slate-400">Following</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-black text-[#17213f] dark:text-white">{posts.length}</span>
-            <span className="text-[#737b8d] dark:text-slate-400">Posts</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-black text-[#17213f] dark:text-white">{discussions.length}</span>
-            <span className="text-[#737b8d] dark:text-slate-400">Discussions</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-black text-[#17213f] dark:text-white">{knowledge.length}</span>
-            <span className="text-[#737b8d] dark:text-slate-400">Knowledge</span>
+            <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Contributions</div>
           </div>
         </div>
       </div>
 
-      {/* Tabs for Posts, Discussions, and Knowledge */}
-      <div className="flex gap-4 border-b border-[#e9e9ed] dark:border-slate-800 text-xs font-bold text-[#737b8d] dark:text-slate-400">
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-[#f0f0f2] dark:border-slate-800 pb-2 overflow-x-auto">
         <button
           type="button"
           onClick={() => setActiveTab('posts')}
-          className={`pb-2.5 px-1 border-b-2 transition-colors cursor-pointer ${
-            activeTab === 'posts' ? 'border-[#3f5ce8] text-[#3f5ce8]' : 'border-transparent hover:text-[#17213f] dark:hover:text-white'
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === 'posts'
+              ? 'bg-[#e66c68] text-white'
+              : 'text-[#737b8d] hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
           }`}
         >
-          {isViewingSelf ? 'My Posts' : `${profileData.displayName}'s Posts`} ({posts.length})
+          <MessageSquare className="w-3.5 h-3.5" />
+          <span>Posts ({posts.length})</span>
         </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('discussions')}
-          className={`pb-2.5 px-1 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'discussions' ? 'border-[#3f5ce8] text-[#3f5ce8]' : 'border-transparent hover:text-[#17213f] dark:hover:text-white'
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === 'discussions'
+              ? 'bg-[#e66c68] text-white'
+              : 'text-[#737b8d] hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
           }`}
         >
           <MessagesSquare className="w-3.5 h-3.5" />
           <span>Discussions ({discussions.length})</span>
         </button>
+
         <button
           type="button"
           onClick={() => setActiveTab('knowledge')}
-          className={`pb-2.5 px-1 border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'knowledge' ? 'border-[#3f5ce8] text-[#3f5ce8]' : 'border-transparent hover:text-[#17213f] dark:hover:text-white'
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === 'knowledge'
+              ? 'bg-[#e66c68] text-white'
+              : 'text-[#737b8d] hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
           }`}
         >
           <BookOpen className="w-3.5 h-3.5" />
-          <span>Knowledge Publications ({knowledge.length})</span>
+          <span>Knowledge ({knowledge.length})</span>
         </button>
       </div>
 
-      {/* Content List */}
-      <div className="space-y-4">
+      {/* Content List (Same 596px width as Discover) */}
+      <div>
         {activeTab === 'posts' && (
           posts.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-[#737b8d] dark:text-slate-400">
               No posts published yet.
             </div>
           ) : (
-            <div className="space-y-4">
+            <div>
               {posts.map((post) => (
                 <PostCard
                   key={post._id}
                   post={post}
-                  onOpenDetail={(p, focusReply = false) => {
-                    setFocusPostReply(focusReply);
-                    setActivePost(p);
+                  onPostDeleted={(postId) => {
+                    setPosts((prev) => prev.filter((p) => p._id !== postId));
                   }}
                   onPostUpdated={(updated) => {
-                    setPosts((prev) =>
-                      prev.map((p) => (p._id === updated._id ? { ...p, ...updated } : p))
-                    );
+                    if (updated?.status === 'deleted') {
+                      setPosts((prev) => prev.filter((p) => p._id !== updated._id));
+                    } else {
+                      setPosts((prev) =>
+                        prev.map((p) => (p._id === updated._id ? { ...p, ...updated } : p))
+                      );
+                    }
                   }}
                 />
               ))}
@@ -346,7 +360,7 @@ export default function ProfileView() {
               No discussions published yet.
             </div>
           ) : (
-            <div className="space-y-4">
+            <div>
               {discussions.map((disc) => (
                 <DiscussionCard
                   key={disc._id}
@@ -364,7 +378,7 @@ export default function ProfileView() {
               No knowledge guides published yet.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div>
               {knowledge.map((art) => (
                 <KnowledgeCard
                   key={art._id}
@@ -376,30 +390,6 @@ export default function ProfileView() {
           )
         )}
       </div>
-
-      {/* Post Detail Modal */}
-      {activePost && (
-        <PostDetailModal
-          post={activePost}
-          focusReply={focusPostReply}
-          onClose={() => setActivePost(null)}
-          onPostUpdated={(updated) => {
-            setActivePost(updated);
-            setPosts((prev) =>
-              prev.map((p) => (p._id === updated._id ? { ...p, ...updated } : p))
-            );
-          }}
-          onOpenDiscussion={(disc) => {
-            setActivePost(null);
-            const discId = typeof disc === 'string' ? disc : disc?._id;
-            if (discId) navigate(`/discussions/${discId}`);
-          }}
-          onOpenKnowledgeDraft={(kData) => {
-            setActivePost(null);
-            navigate('/knowledge-studio', { state: { draft: kData } });
-          }}
-        />
-      )}
     </div>
   );
 }

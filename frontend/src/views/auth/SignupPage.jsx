@@ -61,7 +61,7 @@ export default function SignupPage() {
         {/* Brand header */}
         <div className="text-center mb-6">
           <Link to="/" className="inline-flex items-center gap-2 group">
-            <img src="/orvexa-logo.png" alt="Orvexa" className="w-8 h-8 rounded-xl object-contain shadow-xs transition-transform duration-200 group-hover:scale-105" />
+            <img src="/orvexa-logo.png" alt="Orvexa" className="w-8 h-8 rounded-none object-contain shadow-xs transition-transform duration-200 group-hover:scale-105" />
             <span className="text-2xl font-black tracking-[-1.5px] text-[#17213f]">orvexa</span>
           </Link>
           <h1 className="text-xl font-black text-[#17213f] mt-3 tracking-tight">Create your Orvexa account</h1>

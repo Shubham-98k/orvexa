@@ -1,28 +1,84 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
-import { Menu, Plus, Compass, BookOpen, Layers, User, Bell } from 'lucide-react';
+import {
+  Plus,
+  Compass,
+  BookOpen,
+  Layers,
+  User,
+  Bell,
+  Search,
+  Globe,
+  ChevronDown,
+  Sun,
+  Moon,
+  MessageSquare,
+  FileText,
+} from 'lucide-react';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
 import CreateModal from '../common/CreateModal';
 import GuestGateModal from '../auth/GuestGateModal';
-import { setOnGuestPreviewExpired } from '../../api/client';
+import Avatar from '../common/Avatar';
+import { apiGet, setOnGuestPreviewExpired } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
+
+const SEARCH_SCOPES = ['All', 'Posts', 'Discussions', 'Knowledge'];
 
 export default function AppLayout() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [menuState, setMenuState] = useState({ path: '', openMenu: null });
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createDefaultType, setCreateDefaultType] = useState('Post');
   const [createCircleId, setCreateCircleId] = useState(null);
   const [createModalNonce, setCreateModalNonce] = useState(0);
   const [toastMessage, setToastMessage] = useState('');
   const [guestGateOpen, setGuestGateOpen] = useState(false);
+  const [leftSidebarPinned, setLeftSidebarPinned] = useState(false);
+  const [rightSidebarPinned, setRightSidebarPinned] = useState(false);
+  const [newButtonCompact, setNewButtonCompact] = useState(false);
+  const [searchMaxWidth, setSearchMaxWidth] = useState(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState('All');
+  const [unreadCount, setUnreadCount] = useState(0);
+
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem('orvexa_dark_mode') === 'true';
   });
+  const [feedLayout, setFeedLayout] = useState(() => {
+    return localStorage.getItem('orvexa_feed_layout') === 'grid' ? 'grid' : 'single';
+  });
+
+  const toggleFeedLayout = useCallback(() => {
+    setFeedLayout((prev) => {
+      const next = prev === 'grid' ? 'single' : 'grid';
+      localStorage.setItem('orvexa_feed_layout', next);
+      return next;
+    });
+  }, []);
+
+  const newMenuRef = useRef(null);
+  const scopeMenuRef = useRef(null);
+  const topbarRef = useRef(null);
+  const searchRef = useRef(null);
+  const topbarActionsRef = useRef(null);
+
+  const activeMenu = menuState.path === location.pathname ? menuState.openMenu : null;
+  const newMenuOpen = activeMenu === 'new';
+  const scopeMenuOpen = activeMenu === 'scope';
+
+  const setOpenMenu = (name) => {
+    setMenuState((prev) => ({
+      path: location.pathname,
+      openMenu: prev.path === location.pathname && prev.openMenu === name ? null : name,
+    }));
+  };
+
+  const closeMenus = () => setMenuState({ path: location.pathname, openMenu: null });
 
   useEffect(() => {
     if (darkMode) {
@@ -36,12 +92,76 @@ export default function AppLayout() {
 
   const toggleDarkMode = () => setDarkMode((prev) => !prev);
 
-  // Close mobile sidebar on route change
   useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [location.pathname]);
+    const handleClickOutside = (e) => {
+      if (
+        newMenuRef.current &&
+        !newMenuRef.current.contains(e.target) &&
+        scopeMenuRef.current &&
+        !scopeMenuRef.current.contains(e.target)
+      ) {
+        setMenuState((prev) =>
+          prev.openMenu === 'new' || prev.openMenu === 'scope'
+            ? { ...prev, openMenu: null }
+            : prev
+        );
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
-  // Register listener for server-sent GUEST_PREVIEW_EXPIRED 403 response
+  useLayoutEffect(() => {
+    const updateNewButtonLayout = () => {
+      const searchBounds = searchRef.current?.getBoundingClientRect();
+      const studioBounds = topbarActionsRef.current
+        ?.querySelector('.lantern-pill-upgrade')
+        ?.getBoundingClientRect();
+      if (!searchBounds || !studioBounds) return;
+
+      if (window.matchMedia('(max-width: 900px)').matches || searchBounds.width === 0) {
+        setNewButtonCompact(false);
+        setSearchMaxWidth(null);
+        return;
+      }
+
+      const availableWidth = Math.max(
+        0,
+        Math.floor((studioBounds.left - searchBounds.left - searchBounds.width / 2 - 12) * 2)
+      );
+      const compact = newButtonCompact ? availableWidth < 640 : availableWidth < 560;
+      setNewButtonCompact(compact);
+      setSearchMaxWidth(Math.min(560, availableWidth));
+    };
+
+    updateNewButtonLayout();
+    const observer = new ResizeObserver(updateNewButtonLayout);
+    [topbarRef.current, searchRef.current, topbarActionsRef.current]
+      .filter(Boolean)
+      .forEach((element) => observer.observe(element));
+    window.addEventListener('resize', updateNewButtonLayout);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateNewButtonLayout);
+    };
+  }, [leftSidebarPinned, rightSidebarPinned, newButtonCompact]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) return undefined;
+    apiGet('/notifications')
+      .then((res) => {
+        if (active) setUnreadCount(Number(res?.unreadCount) || 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, location.pathname]);
+
+  const displayedUnreadCount = user ? unreadCount : 0;
+
   useEffect(() => {
     setOnGuestPreviewExpired(() => {
       if (!user) {
@@ -56,8 +176,8 @@ export default function AppLayout() {
   }, []);
 
   const handleOpenCreate = (type = 'Post', circleId = null) => {
+    closeMenus();
     if (!user) {
-      // Mutations strictly require authentication
       navigate('/login', { state: { from: location, message: 'Please log in to create content.' } });
       return;
     }
@@ -67,98 +187,301 @@ export default function AppLayout() {
     setCreateModalOpen(true);
   };
 
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (location.pathname !== '/app' && location.pathname !== '/discover') {
+      navigate('/app');
+    }
+  };
+
+  const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
+
   return (
-    <div className={`min-h-screen transition-colors duration-200 ${darkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-white text-[#17213f]'} font-sans pb-16 md:pb-0`}>
-      {/* Mobile Top Navigation Bar */}
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-[#e9e9ed] dark:border-slate-800">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-2 -ml-1 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-            aria-label="Open Navigation Menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <Link to="/app" className="flex items-center gap-2">
-            <img src="/orvexa-logo.png" alt="Orvexa" className="w-6 h-6 object-contain" />
-            <span className="font-black text-lg tracking-tight text-[#17213f] dark:text-white">orvexa</span>
+    <div
+      className={`min-h-screen transition-colors duration-200 ${darkMode ? 'dark' : ''} pb-16 md:pb-0`}
+      style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', fontFamily: 'var(--font)' }}
+    >
+      {/* Topbar with Centered Search */}
+      <header
+        className="lantern-topbar"
+        ref={topbarRef}
+        style={{
+          '--feed-center-offset': `${((leftSidebarPinned ? 264 : 72) - (rightSidebarPinned ? 316 : 72)) / 2}px`,
+          '--feed-center-offset-left-only': `${(leftSidebarPinned ? 264 : 72) / 2}px`,
+        }}
+      >
+        <div className="lantern-topbar-brand flex items-center gap-2.5 flex-none">
+          <Link to="/" className="lantern-brand group">
+            <img
+              src="/orvexa-logo.png"
+              alt="Orvexa"
+              className="w-7 h-7 rounded-none object-contain transition-transform duration-200 group-hover:scale-105"
+            />
+            <span className="lantern-brand-name">orvexa</span>
           </Link>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Centered Search Bar */}
+        <form
+          ref={searchRef}
+          className="lantern-search"
+          role="search"
+          onSubmit={handleSearchSubmit}
+          style={searchMaxWidth ? { maxWidth: `${searchMaxWidth}px` } : undefined}
+        >
+          <Search
+            className="w-[17px] h-[17px] shrink-0"
+            style={{ color: 'var(--muted)' }}
+            strokeWidth={2}
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search posts, discussions, creators and knowledge"
+            aria-label="Search Orvexa"
+          />
+          <div className="relative" ref={scopeMenuRef}>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('scope')}
+              className="lantern-search-scope cursor-pointer py-1"
+              title={`Filter scope: ${searchScope}`}
+            >
+              <Globe className="w-[17px] h-[17px]" strokeWidth={1.7} />
+              <ChevronDown className="w-4 h-4" strokeWidth={2} />
+            </button>
+            {scopeMenuOpen && (
+              <div
+                className="absolute right-0 top-full mt-2 w-40 rounded-xl p-1.5 shadow-xl z-50 border"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  boxShadow: 'var(--shadow-md)',
+                }}
+              >
+                {SEARCH_SCOPES.map((scope) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => {
+                      setSearchScope(scope);
+                      closeMenus();
+                      if (!isFeedRoute) navigate('/app');
+                    }}
+                    className={`w-full text-left px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                      searchScope === scope ? 'font-semibold' : ''
+                    }`}
+                    style={{
+                      backgroundColor: searchScope === scope ? 'var(--accent-soft)' : 'transparent',
+                      color: searchScope === scope ? 'var(--accent-ink)' : 'var(--ink-2)',
+                    }}
+                  >
+                    {scope}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </form>
+
+        {/* Topbar Actions */}
+        <div className="lantern-topbar-actions" ref={topbarActionsRef}>
+          <Link to="/knowledge/studio" className="lantern-pill-upgrade">
+            Go Studio
+          </Link>
+
           <button
             type="button"
-            onClick={() => handleOpenCreate('Post')}
-            className="bg-[#e66c68] text-white p-2 rounded-xl text-xs font-bold flex items-center gap-1 shadow-xs cursor-pointer"
+            onClick={toggleDarkMode}
+            className="lantern-icon-btn cursor-pointer"
+            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={darkMode ? 'Light mode' : 'Dark mode'}
           >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
+            {darkMode ? <Sun className="w-[19px] h-[19px]" strokeWidth={1.8} /> : <Moon className="w-[19px] h-[19px]" strokeWidth={1.8} />}
           </button>
+
+          <Link
+            to="/notifications"
+            className="lantern-icon-btn relative"
+            aria-label="Notifications"
+            title="Notifications"
+          >
+            <Bell className="w-[19px] h-[19px]" strokeWidth={1.8} />
+            {displayedUnreadCount > 0 && (
+              <span
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full"
+                style={{ backgroundColor: 'var(--accent)' }}
+              />
+            )}
+          </Link>
+
+          {/* New dropdown button */}
+          <div className="relative lantern-new-menu" ref={newMenuRef}>
+            <button
+              type="button"
+              onClick={() => setOpenMenu('new')}
+              className={`lantern-btn-new cursor-pointer ${newButtonCompact ? 'is-compact' : ''}`}
+              aria-label="Create new item"
+              title="Create new item"
+            >
+              <span className="lantern-btn-new-label">New</span>
+              <ChevronDown className="lantern-btn-new-chevron w-4 h-4" strokeWidth={2.2} />
+              <Plus className="lantern-btn-new-icon w-5 h-5 stroke-[2.5]" />
+            </button>
+
+            {newMenuOpen && (
+              <div
+                className="absolute right-0 top-full mt-2 w-48 rounded-xl p-1.5 shadow-xl z-50 border"
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  boxShadow: 'var(--shadow-md)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreate('Post')}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  <FileText className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  <span>New Post</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreate('Discussion')}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  <MessageSquare className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  <span>New Discussion</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreate('Circle')}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  <Layers className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  <span>New Circle</span>
+                </button>
+                <Link
+                  to="/knowledge/studio"
+                  onClick={closeMenus}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  <BookOpen className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  <span>Knowledge Studio</span>
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {user ? (
+            <Link to="/profile" className="lantern-user-pill">
+              <span>{user.displayName || user.username || 'Profile'}</span>
+              <Avatar
+                src={user.avatar}
+                initials={user.initials || 'OP'}
+                color={user.avatarColor || 'purple'}
+                size="w-7 h-7 text-[11px]"
+              />
+            </Link>
+          ) : (
+            <Link to="/login" className="lantern-user-pill">
+              <span>Sign In</span>
+              <Avatar initials="?" color="dark" size="w-7 h-7 text-[11px]" />
+            </Link>
+          )}
         </div>
       </header>
 
-      <div className={`max-w-[1680px] mx-auto min-h-screen grid grid-cols-1 md:grid-cols-[235px_minmax(0,1fr)] xl:grid-cols-[235px_minmax(0,1fr)_260px] shadow-sm border-x transition-colors ${
-        darkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-[#f0f0f4]'
-      }`}>
-        {/* Left Sidebar */}
+      {/* Main Shell */}
+      <div className="lantern-shell">
         <LeftSidebar
           onOpenCreate={() => handleOpenCreate('Post')}
-          darkMode={darkMode}
-          toggleDarkMode={toggleDarkMode}
-          mobileOpen={mobileMenuOpen}
-          onCloseMobile={() => setMobileMenuOpen(false)}
+          onCloseMobile={closeMenus}
+          onPinnedChange={setLeftSidebarPinned}
         />
 
-        {/* Center Main View (Outlet) */}
-        <main className={`p-3.5 sm:p-7 min-w-0 flex flex-col transition-colors ${darkMode ? 'bg-slate-900' : 'bg-white'}`}>
-          <Outlet context={{ onOpenCreate: handleOpenCreate, showToast, darkMode, toggleDarkMode }} />
+        <main className="lantern-main">
+          <div className={isFeedRoute && feedLayout !== 'grid' ? 'lantern-feed' : 'w-full max-w-5xl min-w-0'}>
+            <Outlet
+              context={{
+                onOpenCreate: handleOpenCreate,
+                showToast,
+                darkMode,
+                toggleDarkMode,
+                feedLayout,
+                setFeedLayout,
+                toggleFeedLayout,
+                searchQuery,
+                setSearchQuery,
+                searchScope,
+                setSearchScope,
+              }}
+            />
+          </div>
         </main>
 
-        {/* Right Sidebar */}
         <RightSidebar
           onOpenCreateIdea={() => handleOpenCreate('Discussion')}
           onOpenCreateCircle={() => handleOpenCreate('Circle')}
-          darkMode={darkMode}
+          onPinnedChange={setRightSidebarPinned}
         />
       </div>
 
       {/* Mobile Bottom Quick-Action Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-[#e9e9ed] dark:border-slate-800 px-3 py-2 flex items-center justify-around shadow-lg">
+      <nav
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t px-3 py-2 grid grid-cols-5 items-center shadow-lg"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--surface) 94%, transparent)',
+          borderColor: 'var(--border)',
+        }}
+      >
         <Link
           to="/app"
-          className="flex flex-col items-center gap-0.5 text-slate-600 dark:text-slate-400 hover:text-[#3f5ce8] dark:hover:text-blue-400 py-1 px-2"
+          className="flex flex-col items-center gap-0.5 py-1 px-2"
+          style={{ color: 'var(--ink-2)' }}
         >
           <Compass className="w-4 h-4" />
-          <span className="text-[10px] font-bold">Discover</span>
+          <span className="text-[10px] font-semibold">Discover</span>
         </Link>
         <Link
           to="/knowledge"
-          className="flex flex-col items-center gap-0.5 text-slate-600 dark:text-slate-400 hover:text-[#3f5ce8] dark:hover:text-blue-400 py-1 px-2"
+          className="flex flex-col items-center gap-0.5 py-1 px-2"
+          style={{ color: 'var(--ink-2)' }}
         >
           <BookOpen className="w-4 h-4" />
-          <span className="text-[10px] font-bold">Knowledge</span>
+          <span className="text-[10px] font-semibold">Knowledge</span>
         </Link>
         <button
           type="button"
           onClick={() => handleOpenCreate('Post')}
-          className="w-10 h-10 rounded-full bg-[#e66c68] text-white flex items-center justify-center -mt-4 shadow-md cursor-pointer hover:bg-[#d55e5a] transition-transform active:scale-95"
+          className="w-10 h-10 rounded-xl flex items-center justify-center justify-self-center -mt-4 shadow-md cursor-pointer transition-transform active:scale-95"
+          style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
           aria-label="Create new item"
         >
           <Plus className="w-5 h-5 stroke-[2.5]" />
         </button>
         <Link
           to="/circles"
-          className="flex flex-col items-center gap-0.5 text-slate-600 dark:text-slate-400 hover:text-[#3f5ce8] dark:hover:text-blue-400 py-1 px-2"
+          className="flex flex-col items-center gap-0.5 py-1 px-2"
+          style={{ color: 'var(--ink-2)' }}
         >
           <Layers className="w-4 h-4" />
-          <span className="text-[10px] font-bold">Circles</span>
+          <span className="text-[10px] font-semibold">Circles</span>
         </Link>
         <Link
           to="/profile"
-          className="flex flex-col items-center gap-0.5 text-slate-600 dark:text-slate-400 hover:text-[#3f5ce8] dark:hover:text-blue-400 py-1 px-2"
+          className="flex flex-col items-center gap-0.5 py-1 px-2"
+          style={{ color: 'var(--ink-2)' }}
         >
           <User className="w-4 h-4" />
-          <span className="text-[10px] font-bold">Profile</span>
+          <span className="text-[10px] font-semibold">Profile</span>
         </Link>
       </nav>
 
@@ -183,7 +506,10 @@ export default function AppLayout() {
 
       {/* Floating Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 bg-[#202a45] text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-2xl z-50 animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div
+          className="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl z-50"
+          style={{ backgroundColor: 'var(--btn-dark)', color: 'var(--btn-dark-ink)' }}
+        >
           {toastMessage}
         </div>
       )}

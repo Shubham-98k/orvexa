@@ -127,12 +127,12 @@ export default function ActivityView() {
             >
               <span>{label}</span>
               <span
-                className={`relative h-5 w-9 rounded-full transition-colors ${
+                className={`relative h-5 w-9 rounded-none transition-colors ${
                   preferences[key] ? 'bg-[#3f5ce8]' : 'bg-[#d8dae3] dark:bg-slate-600'
                 }`}
               >
                 <span
-                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                  className={`absolute top-0.5 h-4 w-4 rounded-none bg-white shadow-sm transition-transform ${
                     preferences[key] ? 'left-[18px]' : 'left-0.5'
                   }`}
                 />
@@ -143,7 +143,17 @@ export default function ActivityView() {
       </div>
 
       {loading ? (
-        <div className="py-12 text-center text-xs text-[#8b92a1]">Loading notifications...</div>
+        <div className="space-y-2.5" aria-busy="true" aria-label="Loading notifications">
+          {[1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="border border-[#e9e9ed] dark:border-slate-800 rounded-2xl p-4 flex items-start gap-3.5 bg-white dark:bg-slate-900">
+              <div className="lantern-skeleton w-9 h-9 rounded-full shrink-0" />
+              <div className="space-y-2 flex-1">
+                <div className="lantern-skeleton h-3.5 w-3/4 rounded-full" />
+                <div className="lantern-skeleton h-3 w-1/3 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : notifications.length === 0 ? (
         <div className="py-16 text-center text-xs text-[#8b92a1] border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-3xl space-y-2 bg-white dark:bg-slate-900">
           <Bell className="w-8 h-8 text-[#8b92a1] mx-auto opacity-50" />
