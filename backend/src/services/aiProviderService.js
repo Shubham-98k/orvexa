@@ -1,4 +1,4 @@
-import { AIUsageLedger } from '../models/AIUsageLedger.js';
+import { query } from '../db/client.js';
 
 const positiveInt = (value, fallback) => {
   const parsed = Number.parseInt(value, 10);
@@ -59,14 +59,14 @@ export async function checkAIAvailability(userId) {
   }
 
   const startOfMonth = monthStart();
-  const [userCount, globalCount, costAgg] = await Promise.all([
-    AIUsageLedger.countDocuments({ userId, createdAt: { $gte: startOfMonth } }),
-    AIUsageLedger.countDocuments({ createdAt: { $gte: startOfMonth } }),
-    AIUsageLedger.aggregate([
-      { $match: { createdAt: { $gte: startOfMonth }, estimatedCostInr: { $ne: null } } },
-      { $group: { _id: null, totalCost: { $sum: '$estimatedCostInr' } } },
-    ]),
-  ]);
+  const usage = await query(
+    `SELECT COUNT(*) FILTER (WHERE user_id = $1)::int AS "userCount",
+            COUNT(*)::int AS "globalCount",
+            COALESCE(SUM(estimated_cost_inr), 0)::float8 AS "totalCost"
+     FROM ai_usage_ledgers WHERE created_at >= $2`,
+    [userId, startOfMonth]
+  );
+  const { userCount, globalCount, totalCost } = usage.rows[0];
 
   if (userCount >= config.userMonthlyLimit) {
     return {
@@ -84,7 +84,6 @@ export async function checkAIAvailability(userId) {
   }
 
   const pricingConfigured = config.inputRate > 0 && config.outputRate > 0;
-  const totalCost = costAgg[0]?.totalCost || 0;
   if (pricingConfigured && totalCost >= config.monthlyBudgetInr) {
     return {
       available: false,
@@ -277,29 +276,33 @@ const getGeminiHttpError = async (response) => {
   );
 };
 
-const recordUsage = async ({ userId, draftId, operation, provider, model, usage, durationMs, success, error }) => {
+const recordUsage = async ({
+  userId, draftId, operation, provider, model, usage, durationMs, success, error,
+}) => {
   const config = getConfig();
   const inputTokens = Number(usage?.promptTokenCount) || 0;
   const outputTokens = Number(usage?.candidatesTokenCount) || 0;
   const hasPricing = config.inputRate > 0 && config.outputRate > 0;
-  await AIUsageLedger.create({
-    userId,
-    operationType: operation,
-    draftId: draftId || null,
-    provider,
-    model,
-    inputTokens,
-    outputTokens,
-    estimatedCostInr: hasPricing
-      ? (inputTokens * config.inputRate + outputTokens * config.outputRate) / 1_000_000
-      : null,
-    durationMs,
-    success,
-    errorReason: error?.code || (error ? 'AI_REQUEST_FAILED' : null),
-  });
+  const cost = hasPricing
+    ? (inputTokens * config.inputRate + outputTokens * config.outputRate) / 1_000_000
+    : null;
+  const errorReason = error?.code || (error ? 'AI_REQUEST_FAILED' : null);
+  await query(
+    `INSERT INTO ai_usage_ledgers (
+       user_id, operation_type, draft_id, provider, model, input_tokens,
+       output_tokens, estimated_cost_inr, duration_ms, success, error_reason
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      userId, operation, draftId || null, provider, model, inputTokens,
+      outputTokens, cost, durationMs, success, errorReason,
+    ]
+  );
 };
 
-async function runGemini({ userId, draftId, operation, systemPrompt, userPrompt, context = {} }) {
+async function runGemini({
+  userId, draftId, operation, systemPrompt, userPrompt, context = {},
+}) {
   const availability = await checkAIAvailability(userId);
   if (!availability.available) {
     throw new AIServiceError(availability.reason, { code: availability.code, status: 403 });
@@ -367,37 +370,55 @@ export const aiRewriteSelection = (options) => runGemini({ ...options, operation
 export const aiAssist = (options) => runGemini({ ...options, operation: 'assistant' });
 export const aiReviewDraft = (options) => runGemini({ ...options, operation: 'review' });
 
-export async function getAISpendingStats() {
+export async function getPostgresAISpendingStats() {
   const config = getConfig();
   const startOfMonth = monthStart();
   const [totalOperations, monthOperations, totalCostAgg, recentLedger] = await Promise.all([
-    AIUsageLedger.countDocuments(),
-    AIUsageLedger.countDocuments({ createdAt: { $gte: startOfMonth } }),
-    AIUsageLedger.aggregate([
-      { $match: { createdAt: { $gte: startOfMonth }, estimatedCostInr: { $ne: null } } },
-      {
-        $group: {
-          _id: null,
-          totalCost: { $sum: '$estimatedCostInr' },
-          totalTokens: { $sum: { $add: ['$inputTokens', '$outputTokens'] } },
-        },
-      },
-    ]),
-    AIUsageLedger.find().sort({ createdAt: -1 }).limit(10).lean(),
+    query('SELECT COUNT(*)::int AS total FROM ai_usage_ledgers'),
+    query('SELECT COUNT(*)::int AS total FROM ai_usage_ledgers WHERE created_at >= $1', [startOfMonth]),
+    query(
+      `SELECT SUM(estimated_cost_inr)::float8 AS "monthCostInr",
+              COALESCE(SUM(input_tokens + output_tokens), 0)::int AS "monthTokens"
+       FROM ai_usage_ledgers
+       WHERE created_at >= $1 AND estimated_cost_inr IS NOT NULL`,
+      [startOfMonth]
+    ),
+    query(
+      `SELECT l.id::text AS "id", l.user_id::text AS "userId",
+              l.operation_type AS "operationType", l.draft_id::text AS "draftId",
+              l.provider, l.model, l.input_tokens AS "inputTokens",
+              l.output_tokens AS "outputTokens",
+              l.estimated_cost_inr AS "estimatedCostInr",
+              l.duration_ms AS "durationMs", l.success,
+              l.error_reason AS "errorReason", l.created_at AS "createdAt",
+              COALESCE(u.display_name, '') AS "userName"
+       FROM ai_usage_ledgers l JOIN users u ON u.id = l.user_id
+       ORDER BY l.created_at DESC LIMIT 10`
+    ),
   ]);
-
-  return {
-    enabled: config.enabled && config.provider === 'gemini' && Boolean(config.apiKey),
-    provider: config.provider,
-    model: config.model,
-    monthlyBudgetInr: config.monthlyBudgetInr,
-    monthlyRequestLimit: config.monthlyRequestLimit,
-    userMonthlyLimit: config.userMonthlyLimit,
-    pricingConfigured: config.inputRate > 0 && config.outputRate > 0,
-    totalOperations,
-    monthOperations,
-    monthCostInr: totalCostAgg[0]?.totalCost ?? null,
-    monthTokens: totalCostAgg[0]?.totalTokens || 0,
-    recentLedger,
-  };
+  return buildAIStats({
+    config,
+    totalOperations: totalOperations.rows[0].total,
+    monthOperations: monthOperations.rows[0].total,
+    monthCostInr: totalCostAgg.rows[0].monthCostInr ?? null,
+    monthTokens: totalCostAgg.rows[0].monthTokens,
+    recentLedger: recentLedger.rows,
+  });
 }
+
+const buildAIStats = ({
+  config, totalOperations, monthOperations, monthCostInr, monthTokens, recentLedger,
+}) => ({
+  enabled: config.enabled && config.provider === 'gemini' && Boolean(config.apiKey),
+  provider: config.provider,
+  model: config.model,
+  monthlyBudgetInr: config.monthlyBudgetInr,
+  monthlyRequestLimit: config.monthlyRequestLimit,
+  userMonthlyLimit: config.userMonthlyLimit,
+  pricingConfigured: config.inputRate > 0 && config.outputRate > 0,
+  totalOperations,
+  monthOperations,
+  monthCostInr,
+  monthTokens,
+  recentLedger,
+});

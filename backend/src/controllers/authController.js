@@ -1,13 +1,39 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { User } from '../models/User.js';
+import {
+  consumePasswordReset,
+  createRegisteredUser,
+  findUserByEmail,
+  findUserForLogin,
+  savePasswordReset,
+  updateLastActive,
+  UserConflictError,
+  verifyEmailToken,
+} from '../repositories/userRepo.js';
 import { generateToken } from '../middleware/auth.js';
+
+const authUserResponse = (user) => ({
+  id: user.id,
+  username: user.username,
+  displayName: user.displayName,
+  email: user.email,
+  bio: user.bio,
+  headline: user.headline,
+  avatar: user.avatar,
+  avatarColor: user.avatarColor,
+  initials: user.initials,
+  role: user.platformRole,
+  platformRole: user.platformRole,
+  followersCount: user.followersCount,
+  followingCount: user.followingCount,
+  emailVerified: Boolean(user.emailVerifiedAt),
+});
 
 export const register = async (req, res, next) => {
   try {
     const { username, email, password, displayName } = req.body;
 
-    if (!username || !email || !password || !displayName) {
+    if (!username || !email || !password || !displayName?.trim()) {
       return res.status(400).json({ error: 'All fields (display name, username, email, password) are required.' });
     }
 
@@ -29,19 +55,7 @@ export const register = async (req, res, next) => {
       return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
     }
 
-    const existingUser = await User.findOne({
-      $or: [{ username: cleanUsername }, { email: cleanEmail }],
-    });
-
-    if (existingUser) {
-      if (existingUser.username === cleanUsername) {
-        return res.status(409).json({ error: 'That username is already taken. Please choose another.' });
-      }
-      return res.status(409).json({ error: 'An account with that email already exists. Please log in.' });
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
+    const passwordHash = await bcrypt.hash(password, 10);
 
     // Initial avatar color and initials
     const words = displayName.trim().split(/\s+/);
@@ -49,48 +63,34 @@ export const register = async (req, res, next) => {
     const colors = ['purple', 'blue', 'pink', 'green', 'gold'];
     const avatarColor = colors[Math.floor(Math.random() * colors.length)];
 
-    // Check if this is the very first registered user -> appoint as admin bootstrap
-    const totalUsers = await User.countDocuments();
-    const platformRole = totalUsers === 0 ? 'admin' : 'user';
-
     // Email verification token
     const verificationToken = crypto.randomBytes(24).toString('hex');
 
-    const user = await User.create({
+    const user = await createRegisteredUser({
       username: cleanUsername,
       email: cleanEmail,
       displayName: displayName.trim(),
       passwordHash,
       initials,
       avatarColor,
-      platformRole,
       emailVerificationToken: verificationToken,
-      emailVerifiedAt: totalUsers === 0 ? new Date() : null, // First admin auto-verified
     });
 
-    const token = generateToken(user._id);
+    const token = generateToken(user.id);
 
     res.status(201).json({
       token,
-      user: {
-        id: user._id,
-        username: user.username,
-        displayName: user.displayName,
-        email: user.email,
-        bio: user.bio,
-        headline: user.headline,
-        avatar: user.avatar,
-        avatarColor: user.avatarColor,
-        initials: user.initials,
-        role: user.platformRole,
-        platformRole: user.platformRole,
-        followersCount: user.followersCount,
-        followingCount: user.followingCount,
-        emailVerified: !!user.emailVerifiedAt,
-      },
+      user: authUserResponse(user),
       message: 'Account registered successfully.',
     });
   } catch (err) {
+    if (err instanceof UserConflictError) {
+      return res.status(409).json({
+        error: err.field === 'username'
+          ? 'That username is already taken. Please choose another.'
+          : 'An account with that email already exists. Please log in.',
+      });
+    }
     next(err);
   }
 };
@@ -105,9 +105,7 @@ export const login = async (req, res, next) => {
 
     const identifier = emailOrUsername.trim().toLowerCase();
 
-    const user = await User.findOne({
-      $or: [{ email: identifier }, { username: identifier }],
-    });
+    const user = await findUserForLogin(identifier);
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid email/username or password.' });
@@ -117,34 +115,18 @@ export const login = async (req, res, next) => {
       return res.status(403).json({ error: 'Your account has been suspended or banned. Please contact platform support.' });
     }
 
-    const isMatch = await user.comparePassword(password);
+    const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       return res.status(401).json({ error: 'Invalid email/username or password.' });
     }
 
-    user.lastActiveAt = new Date();
-    await user.save();
+    await updateLastActive(user.id);
 
-    const token = generateToken(user._id);
+    const token = generateToken(user.id);
 
     res.json({
       token,
-      user: {
-        id: user._id,
-        username: user.username,
-        displayName: user.displayName,
-        email: user.email,
-        bio: user.bio,
-        headline: user.headline,
-        avatar: user.avatar,
-        avatarColor: user.avatarColor,
-        initials: user.initials,
-        role: user.platformRole,
-        platformRole: user.platformRole,
-        followersCount: user.followersCount,
-        followingCount: user.followingCount,
-        emailVerified: !!user.emailVerifiedAt,
-      },
+      user: authUserResponse(user),
     });
   } catch (err) {
     next(err);
@@ -159,7 +141,7 @@ export const getMe = async (req, res, next) => {
     const user = req.user;
     res.json({
       user: {
-        id: user._id,
+        id: user.id,
         username: user.username,
         displayName: user.displayName,
         email: user.email,
@@ -189,15 +171,15 @@ export const forgotPassword = async (req, res, next) => {
     const { email } = req.body;
     if (!email) return res.status(400).json({ error: 'Please provide your email address.' });
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() });
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await findUserByEmail(cleanEmail);
     if (user) {
       const resetToken = crypto.randomBytes(32).toString('hex');
-      user.resetPasswordToken = crypto.createHash('sha256').update(resetToken).digest('hex');
-      user.resetPasswordExpires = Date.now() + 3600000; // 1 hour
-      await user.save();
+      const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+      await savePasswordReset(cleanEmail, tokenHash);
 
       // Development notice / log capture
-      console.log(`[Auth] Password reset token for ${user.email}: ${resetToken}`);
+      console.log(`[Auth] Password reset token for ${cleanEmail}: ${resetToken}`);
     }
 
     // Always return safe generic confirmation to prevent user enumeration
@@ -220,20 +202,9 @@ export const resetPassword = async (req, res, next) => {
     }
 
     const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
-    const user = await User.findOne({
-      resetPasswordToken: hashedToken,
-      resetPasswordExpires: { $gt: Date.now() },
-    });
-
-    if (!user) {
-      return res.status(400).json({ error: 'Invalid or expired password reset token.' });
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    user.passwordHash = await bcrypt.hash(newPassword, salt);
-    user.resetPasswordToken = null;
-    user.resetPasswordExpires = null;
-    await user.save();
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const updated = await consumePasswordReset(hashedToken, passwordHash);
+    if (!updated) return res.status(400).json({ error: 'Invalid or expired password reset token.' });
 
     res.json({ message: 'Password has been reset successfully. Please log in with your new password.' });
   } catch (err) {
@@ -246,14 +217,10 @@ export const verifyEmail = async (req, res, next) => {
     const { token } = req.body;
     if (!token) return res.status(400).json({ error: 'Verification token required.' });
 
-    const user = await User.findOne({ emailVerificationToken: token });
-    if (!user) {
+    const verified = await verifyEmailToken(token);
+    if (!verified) {
       return res.status(400).json({ error: 'Invalid or expired email verification token.' });
     }
-
-    user.emailVerifiedAt = new Date();
-    user.emailVerificationToken = null;
-    await user.save();
 
     res.json({ message: 'Email address verified successfully.' });
   } catch (err) {

@@ -59,8 +59,8 @@ export default function KnowledgeStudioView() {
         ...(initialCircleId ? { circleId: initialCircleId, visibility: 'circle' } : {}),
       })
         .then((postRes) => {
-          if (postRes?.draft?._id) {
-            navigate(`/knowledge/studio/${postRes.draft._id}`, { replace: true });
+          if (postRes?.draft?.id) {
+            navigate(`/knowledge/studio/${postRes.draft.id}`, { replace: true });
           }
         })
         .catch((err) => {
@@ -95,7 +95,7 @@ export default function KnowledgeStudioView() {
 
   const persistDraft = useCallback((draftData, revision) => {
     const request = saveQueueRef.current.catch(() => {}).then(() =>
-      apiPatch(`/knowledge/drafts/${draftData._id}`, {
+      apiPatch(`/knowledge/drafts/${draftData.id}`, {
         title: draftData.title,
         subtitle: draftData.subtitle,
         summary: draftData.summary,
@@ -127,7 +127,7 @@ export default function KnowledgeStudioView() {
   }, []);
 
   const triggerAutosave = useCallback((draftData) => {
-    if (!draftData?._id) return;
+    if (!draftData?.id) return;
     latestDraftRef.current = draftData;
     const revision = ++saveRevisionRef.current;
     setSaveStatus('dirty');
@@ -141,7 +141,7 @@ export default function KnowledgeStudioView() {
   const flushAutosave = useCallback(async () => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     const draftData = latestDraftRef.current;
-    if (!draftData?._id) return true;
+    if (!draftData?.id) return true;
     const revision = saveRevisionRef.current;
     setSaveStatus('saving');
     const saved = await persistDraft(draftData, revision);
@@ -325,7 +325,7 @@ export default function KnowledgeStudioView() {
   const handleRefreshSources = async () => {
     try {
       setRefreshingSources(true);
-      const response = await apiPost(`/knowledge/drafts/${draft._id}/update-sources`, {});
+      const response = await apiPost(`/knowledge/drafts/${draft.id}/update-sources`, {});
       if (response.snapshot) setSnapshot(response.snapshot);
       if (response.updatedAnalysis) setAnalysis(response.updatedAnalysis);
       showToast?.(response.message || 'Source snapshot refreshed.');
@@ -346,7 +346,7 @@ export default function KnowledgeStudioView() {
     setAIError('');
     try {
       await flushAutosave();
-      return await apiPost(endpoint, { ...payload, draftId: draft._id });
+      return await apiPost(endpoint, { ...payload, draftId: draft.id });
     } catch (err) {
       setAIError(err.message || 'The AI request failed. Your draft was not changed.');
       return null;
@@ -559,10 +559,10 @@ export default function KnowledgeStudioView() {
     try {
       setPublishing(true);
       await flushAutosave();
-      const res = await apiPost(`/knowledge/drafts/${draft._id}/publish`, {});
+      const res = await apiPost(`/knowledge/drafts/${draft.id}/publish`, {});
       if (res?.article) {
         showToast?.('Knowledge article published successfully!');
-        navigate(`/knowledge/${res.article._id}`);
+        navigate(`/knowledge/${res.article.id}`);
       }
     } catch (err) {
       alert(err.message || 'Publishing failed. Please check your content.');
@@ -572,12 +572,12 @@ export default function KnowledgeStudioView() {
   };
 
   const handleDeleteDraft = async () => {
-    if (!draft?._id) return;
+    if (!draft?.id) return;
     if (!window.confirm('Are you sure you want to delete this draft? This cannot be undone.')) {
       return;
     }
     try {
-      await apiDelete(`/knowledge/drafts/${draft._id}`);
+      await apiDelete(`/knowledge/drafts/${draft.id}`);
       showToast?.('Draft deleted.');
       navigate('/knowledge');
     } catch (err) {

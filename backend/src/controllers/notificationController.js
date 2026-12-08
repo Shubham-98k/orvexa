@@ -1,23 +1,37 @@
-import { Notification } from '../models/Notification.js';
-import { User } from '../models/User.js';
+import {
+  countUnreadNotifications,
+  getNotificationsForUser,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from '../repositories/notificationRepo.js';
+import {
+  getUserNotificationPreferences,
+  updateUserNotificationPreferences,
+} from '../repositories/userRepo.js';
+
+const defaultPreferences = {
+  replies: true,
+  likes: true,
+  follows: true,
+  mentions: true,
+};
+
+const getExcludedTypes = (preferences) => {
+  const excludedTypes = [];
+  if (preferences.replies === false) excludedTypes.push('comment', 'contribution');
+  if (preferences.likes === false) excludedTypes.push('like');
+  if (preferences.follows === false) excludedTypes.push('follow', 'circle_join');
+  if (preferences.mentions === false) excludedTypes.push('mention');
+  return excludedTypes;
+};
 
 export const getNotifications = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id).select('notificationPreferences');
-    const preferences = user?.notificationPreferences || {};
-    const excludedTypes = [];
-    if (preferences.replies === false) excludedTypes.push('comment', 'contribution');
-    if (preferences.likes === false) excludedTypes.push('like');
-    if (preferences.follows === false) excludedTypes.push('follow', 'circle_join');
-    if (preferences.mentions === false) excludedTypes.push('mention');
-
-    const query = { recipientId: req.user._id };
-    if (excludedTypes.length > 0) query.type = { $nin: excludedTypes };
-
-    const notifications = await Notification.find(query)
-      .sort({ createdAt: -1 })
-      .limit(50);
-    const unreadCount = await Notification.countDocuments({ recipientId: req.user._id, isRead: false });
+    const preferences = await getUserNotificationPreferences(req.user.id) ?? defaultPreferences;
+    const [notifications, unreadCount] = await Promise.all([
+      getNotificationsForUser(req.user.id, getExcludedTypes(preferences)),
+      countUnreadNotifications(req.user.id),
+    ]);
 
     res.json({ notifications, unreadCount });
   } catch (err) {
@@ -25,25 +39,21 @@ export const getNotifications = async (req, res, next) => {
   }
 };
 
-export const markAsRead = async (req, res, next) => {
+export const createMarkAsReadController = (markRead = markNotificationRead) => async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const notification = await Notification.findOneAndUpdate(
-      { _id: id, recipientId: req.user._id },
-      { isRead: true }
-    );
-    if (!notification) {
-      return res.status(404).json({ error: 'Notification not found' });
-    }
+    const updated = await markRead(req.user.id, req.params.id);
+    if (!updated) return res.status(404).json({ error: 'Notification not found' });
     res.json({ success: true });
   } catch (err) {
     next(err);
   }
 };
 
+export const markAsRead = createMarkAsReadController();
+
 export const markAllAsRead = async (req, res, next) => {
   try {
-    await Notification.updateMany({ recipientId: req.user._id, isRead: false }, { isRead: true });
+    await markAllNotificationsRead(req.user.id);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -52,15 +62,8 @@ export const markAllAsRead = async (req, res, next) => {
 
 export const getNotificationPreferences = async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id).select('notificationPreferences');
-    res.json({
-      preferences: user?.notificationPreferences || {
-        replies: true,
-        likes: true,
-        follows: true,
-        mentions: true,
-      },
-    });
+    const preferences = await getUserNotificationPreferences(req.user.id);
+    res.json({ preferences: preferences ?? defaultPreferences });
   } catch (err) {
     next(err);
   }
@@ -68,28 +71,13 @@ export const getNotificationPreferences = async (req, res, next) => {
 
 export const updateNotificationPreferences = async (req, res, next) => {
   try {
-    const allowedKeys = ['replies', 'likes', 'follows', 'mentions'];
     const updates = {};
-    for (const key of allowedKeys) {
-      if (typeof req.body[key] === 'boolean') {
-        updates[`notificationPreferences.${key}`] = req.body[key];
-      }
+    for (const key of Object.keys(defaultPreferences)) {
+      if (typeof req.body[key] === 'boolean') updates[key] = req.body[key];
     }
 
-    const user = await User.findByIdAndUpdate(
-      req.user._id,
-      { $set: updates },
-      { new: true, runValidators: true }
-    ).select('notificationPreferences');
-
-    res.json({
-      preferences: user?.notificationPreferences || {
-        replies: true,
-        likes: true,
-        follows: true,
-        mentions: true,
-      },
-    });
+    const preferences = await updateUserNotificationPreferences(req.user.id, updates);
+    res.json({ preferences: preferences ?? defaultPreferences });
   } catch (err) {
     next(err);
   }

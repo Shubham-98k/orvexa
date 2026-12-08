@@ -1,17 +1,18 @@
-import mongoose from 'mongoose';
-import { CircleModerationAction } from '../models/CircleModerationAction.js';
-import { Conversation, Message } from '../models/Conversation.js';
-import { User } from '../models/User.js';
 import {
-  getCircleRole,
-  getJoinedCircleIds,
-} from '../services/circleAccessService.js';
-import {
-  emitConversationEvent,
+  createDirectConversation,
+  createMessage,
   getAuthorizedConversation,
-  isWithinDirectMessageEditWindow,
-  saveConversationMessage,
-} from '../services/messageService.js';
+  getConversationDetails,
+  getDirectMessageRecipient,
+  getMessageOwner,
+  getConversationRecipients,
+  listConversations,
+  listMessages,
+  markConversationRead as markConversationReadInDb,
+  removeMessage,
+  setConversationMuted,
+  updateMessage as updateMessageRecord,
+} from '../repositories/messageRepo.js';
 
 const respondConversationError = (res, result) => {
   if (!result.error) return false;
@@ -25,47 +26,21 @@ const getConversationAccess = async (conversationId, userId, res, options) => {
   return access;
 };
 
+const emitConversationEvent = async (io, conversation, eventName, payload) => {
+  if (!io) return;
+  const rooms = await getConversationRecipients(conversation);
+  if (rooms.length > 0) io.to(rooms).emit(eventName, payload);
+};
+
+export const withinDirectMessageEditWindow = (message, now = Date.now()) => {
+  const age = now - new Date(message.createdAt).getTime();
+  return age >= 0 && age <= 60_000;
+};
+
 export const getConversations = async (req, res, next) => {
   try {
-    const userId = req.user._id;
-    const circleIds = await getJoinedCircleIds(userId);
-    const conversations = await Conversation.find({
-      $or: [
-        { type: { $ne: 'circle_group' }, participants: userId },
-        { type: 'circle_group', circleId: { $in: circleIds } },
-      ],
-    })
-      .populate('participants', 'displayName username initials avatarColor avatar')
-      .populate('circleId', 'name slug icon avatar coverImage')
-      .sort({ lastMessageAt: -1 })
-      .lean();
-    const conversationIds = conversations.map(({ _id }) => _id);
-    const [unreadCounts, joinedCircleIds] = await Promise.all([
-      Message.aggregate([
-        {
-          $match: {
-            conversationId: { $in: conversationIds },
-            senderId: { $ne: userId },
-            readBy: { $ne: userId },
-            moderationStatus: 'active',
-          },
-        },
-        { $group: { _id: '$conversationId', count: { $sum: 1 } } },
-      ]),
-      getJoinedCircleIds(userId),
-    ]);
-    const unreadByConversation = new Map(unreadCounts.map(({ _id, count }) => [_id.toString(), count]));
-    const memberCircleIds = new Set(joinedCircleIds.map((id) => id.toString()));
-
-    res.json({
-      conversations: conversations.map((conversation) => ({
-        ...conversation,
-        unreadCount: unreadByConversation.get(conversation._id.toString()) || 0,
-        isMuted: conversation.mutedBy?.some((id) => id.toString() === userId.toString()) || false,
-        isCircleMember: conversation.type !== 'circle_group' ||
-          memberCircleIds.has(conversation.circleId?._id?.toString() || conversation.circleId?.toString()),
-      })),
-    });
+    const conversations = await listConversations(req.user.id);
+    res.json({ conversations });
   } catch (err) {
     next(err);
   }
@@ -73,15 +48,12 @@ export const getConversations = async (req, res, next) => {
 
 export const getConversation = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res);
+    const access = await getConversationAccess(req.params.conversationId, req.user.id, res);
     if (!access) return;
-    const conversation = await Conversation.findById(access.conversation._id)
-      .populate('participants', 'displayName username initials avatarColor avatar')
-      .populate('circleId', 'name slug icon avatar coverImage description')
-      .lean();
+    const conversation = await getConversationDetails(access.conversation.id);
     res.json({
       conversation,
-      isMuted: access.conversation.mutedBy?.some((id) => id.toString() === req.user._id.toString()) || false,
+      isMuted: access.conversation.mutedBy.includes(req.user.id),
     });
   } catch (err) {
     next(err);
@@ -90,29 +62,16 @@ export const getConversation = async (req, res, next) => {
 
 export const getMessages = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res);
+    const access = await getConversationAccess(req.params.conversationId, req.user.id, res);
     if (!access) return;
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
-    const query = {
-      conversationId: access.conversation._id,
-      moderationStatus: { $ne: 'removed' },
-    };
-    if (req.query.before && mongoose.Types.ObjectId.isValid(req.query.before)) {
-      const cursor = await Message.findOne({ _id: req.query.before, conversationId: access.conversation._id }).select('createdAt').lean();
-      if (!cursor) return res.status(400).json({ error: 'Invalid message cursor' });
-      query.createdAt = { $lt: cursor.createdAt };
-    } else if (req.query.before) {
-      return res.status(400).json({ error: 'Invalid message cursor' });
-    }
-    const [messages, total] = await Promise.all([
-      Message.find(query).sort({ createdAt: -1 }).limit(limit).populate('senderId', 'displayName username initials avatarColor avatar').lean(),
-      Message.countDocuments(query),
-    ]);
-    res.json({
-      messages: messages.reverse(),
-      hasMore: total > messages.length,
-      nextCursor: messages[0]?._id || null,
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+    const result = await listMessages({
+      conversationId: access.conversation.id,
+      before: req.query.before,
+      limit,
     });
+    if (respondConversationError(res, result)) return;
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -120,14 +79,19 @@ export const getMessages = async (req, res, next) => {
 
 export const sendMessage = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res, { forSend: true });
+    const access = await getConversationAccess(
+      req.params.conversationId,
+      req.user.id,
+      res,
+      { forSend: true }
+    );
     if (!access) return;
-    const message = await saveConversationMessage({
+    const message = await createMessage({
       conversation: access.conversation,
       user: req.user,
       body: req.body.body,
     });
-    await emitConversationEvent(req.app.get('io'), access.conversation, 'new_message', message.toObject());
+    await emitConversationEvent(req.app.get('io'), access.conversation, 'new_message', message);
     res.status(201).json({ message });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
@@ -137,41 +101,20 @@ export const sendMessage = async (req, res, next) => {
 
 export const startConversation = async (req, res, next) => {
   try {
-    const { recipientId } = req.body;
-    const userId = req.user._id;
-    if (!recipientId) return res.status(400).json({ error: 'Recipient is required' });
-
-    const cleanRecipient = recipientId.toString().trim();
-    if (cleanRecipient === userId.toString()) {
+    const recipient = typeof req.body.recipientId === 'string' ? req.body.recipientId.trim() : '';
+    if (!recipient) return res.status(400).json({ error: 'Recipient is required' });
+    if (recipient === req.user.id) {
       return res.status(400).json({ error: 'Cannot start conversation with yourself' });
     }
 
-    let targetUser = null;
-    if (mongoose.Types.ObjectId.isValid(cleanRecipient)) {
-      targetUser = await User.findById(cleanRecipient);
-    }
-    if (!targetUser) targetUser = await User.findOne({ username: cleanRecipient.toLowerCase() });
+    const targetUser = await getDirectMessageRecipient(recipient);
     if (!targetUser) return res.status(404).json({ error: 'Recipient user not found' });
-    if (targetUser._id.toString() === userId.toString()) {
+    if (targetUser.id === req.user.id) {
       return res.status(400).json({ error: 'Cannot start conversation with yourself' });
     }
 
-    let conversation = await Conversation.findOne({
-      type: { $ne: 'circle_group' },
-      participants: { $all: [userId, targetUser._id], $size: 2 },
-    });
-    if (!conversation) {
-      conversation = await Conversation.create({
-        type: 'direct',
-        participants: [userId, targetUser._id],
-        createdBy: userId,
-        lastMessage: '',
-        lastMessageAt: new Date(),
-      });
-    }
-    conversation = await Conversation.findById(conversation._id)
-      .populate('participants', 'displayName username initials avatarColor avatar')
-      .lean();
+    const conversationId = await createDirectConversation(req.user.id, targetUser.id);
+    const conversation = await getConversationDetails(conversationId);
     res.status(201).json({ conversation });
   } catch (err) {
     next(err);
@@ -180,31 +123,41 @@ export const startConversation = async (req, res, next) => {
 
 export const updateMessage = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res, { forSend: true });
+    const access = await getConversationAccess(
+      req.params.conversationId,
+      req.user.id,
+      res,
+      { forSend: true }
+    );
     if (!access) return;
-    const message = await Message.findOne({
-      _id: req.params.messageId,
-      conversationId: access.conversation._id,
-      moderationStatus: 'active',
-    });
-    if (!message) return res.status(404).json({ error: 'Message not found' });
-    if (message.senderId.toString() !== req.user._id.toString()) {
+    const currentMessage = await getMessageOwner(
+      access.conversation.id,
+      req.params.messageId
+    );
+    if (!currentMessage) return res.status(404).json({ error: 'Message not found' });
+    if (currentMessage.senderId !== req.user.id) {
       return res.status(403).json({ error: 'Only the sender can edit this message' });
     }
-    if (access.conversation.type === 'direct' && !isWithinDirectMessageEditWindow(message)) {
-      return res.status(403).json({ error: 'Direct messages can only be edited for one minute after sending' });
+    if (access.conversation.type === 'direct' && !withinDirectMessageEditWindow(currentMessage)) {
+      return res.status(403).json({
+        error: 'Direct messages can only be edited for one minute after sending',
+      });
     }
-    const body = typeof req.body.body === 'string' ? req.body.body.trim() : '';
-    if (!body || body.length > 5000) return res.status(400).json({ error: 'Message must be between 1 and 5000 characters' });
-    message.body = body;
-    message.editedAt = new Date();
-    await message.save();
-    if (access.conversation.lastMessageId?.toString() === message._id.toString()) {
-      access.conversation.lastMessage = body;
-      await access.conversation.save();
-    }
-    await emitConversationEvent(req.app.get('io'), access.conversation, 'message_updated', message.toObject());
-    res.json({ message });
+
+    const result = await updateMessageRecord({
+      conversationId: access.conversation.id,
+      messageId: req.params.messageId,
+      userId: req.user.id,
+      body: req.body.body,
+    });
+    if (respondConversationError(res, result)) return;
+    await emitConversationEvent(
+      req.app.get('io'),
+      access.conversation,
+      'message_updated',
+      result.message
+    );
+    res.json({ message: result.message });
   } catch (err) {
     next(err);
   }
@@ -212,58 +165,40 @@ export const updateMessage = async (req, res, next) => {
 
 export const deleteMessage = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res);
+    const access = await getConversationAccess(req.params.conversationId, req.user.id, res);
     if (!access) return;
-    const message = await Message.findOne({
-      _id: req.params.messageId,
-      conversationId: access.conversation._id,
-      moderationStatus: 'active',
-    });
+    const message = await getMessageOwner(access.conversation.id, req.params.messageId);
     if (!message) return res.status(404).json({ error: 'Message not found' });
 
-    const isAuthor = message.senderId.toString() === req.user._id.toString();
-    const circleRole = access.circle ? await getCircleRole(access.circle, req.user._id) : null;
-    const isModerator = ['owner', 'admin', 'moderator'].includes(circleRole);
-    if (!isAuthor && !isModerator) return res.status(403).json({ error: 'You cannot delete this message' });
+    const isAuthor = message.senderId === req.user.id;
+    const isModerator = ['owner', 'admin', 'moderator'].includes(access.membership?.role);
+    if (!isAuthor && !isModerator) {
+      return res.status(403).json({ error: 'You cannot delete this message' });
+    }
 
-    message.moderationStatus = 'removed';
-    message.deletedAt = new Date();
-    message.deletedBy = req.user._id;
-    await message.save();
-    let updatedConversation = null;
-    if (access.conversation.lastMessageId?.toString() === message._id.toString()) {
-      const latestMessage = await Message.findOne({
-        conversationId: access.conversation._id,
-        moderationStatus: 'active',
-      }).sort({ createdAt: -1 }).select('_id body createdAt senderId').lean();
-      access.conversation.lastMessage = latestMessage?.body || '';
-      access.conversation.lastMessageId = latestMessage?._id || null;
-      access.conversation.lastMessageAt = latestMessage?.createdAt || access.conversation.createdAt;
-      access.conversation.lastMessageSenderId = latestMessage?.senderId || null;
-      await access.conversation.save();
-      updatedConversation = {
-        conversationId: access.conversation._id,
-        lastMessage: access.conversation.lastMessage,
-        lastMessageAt: access.conversation.lastMessageAt,
-      };
-    }
-    if (!isAuthor && access.circle) {
-      await CircleModerationAction.create({
-        circleId: access.circle._id,
-        actorId: req.user._id,
-        targetUserId: message.senderId,
-        targetType: 'message',
-        targetId: message._id,
-        action: 'message_deleted',
-        reason: typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '',
-      });
-    }
-    await emitConversationEvent(req.app.get('io'), access.conversation, 'message_removed', {
-      _id: message._id,
-      conversationId: message.conversationId,
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+    const result = await removeMessage({
+      conversationId: access.conversation.id,
+      messageId: req.params.messageId,
+      actorId: req.user.id,
+      reason,
+      isModerated: !isAuthor && isModerator,
     });
-    if (updatedConversation) {
-      await emitConversationEvent(req.app.get('io'), access.conversation, 'conversation_updated', updatedConversation);
+    if (respondConversationError(res, result)) return;
+
+    await emitConversationEvent(
+      req.app.get('io'),
+      access.conversation,
+      'message_removed',
+      result.message
+    );
+    if (result.conversation) {
+      await emitConversationEvent(
+        req.app.get('io'),
+        access.conversation,
+        'conversation_updated',
+        result.conversation
+      );
     }
     res.json({ success: true });
   } catch (err) {
@@ -273,18 +208,9 @@ export const deleteMessage = async (req, res, next) => {
 
 export const markConversationRead = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res);
+    const access = await getConversationAccess(req.params.conversationId, req.user.id, res);
     if (!access) return;
-    await Promise.all([
-      Conversation.updateOne(
-        { _id: access.conversation._id },
-        { $pull: { unreadBy: req.user._id } }
-      ),
-      Message.updateMany(
-        { conversationId: access.conversation._id, readBy: { $ne: req.user._id } },
-        { $addToSet: { readBy: req.user._id }, $set: { isRead: true } }
-      ),
-    ]);
+    await markConversationReadInDb(access.conversation.id, req.user.id);
     res.json({ success: true });
   } catch (err) {
     next(err);
@@ -293,12 +219,9 @@ export const markConversationRead = async (req, res, next) => {
 
 export const muteConversation = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res);
+    const access = await getConversationAccess(req.params.conversationId, req.user.id, res);
     if (!access) return;
-    await Conversation.updateOne(
-      { _id: access.conversation._id },
-      { $addToSet: { mutedBy: req.user._id } }
-    );
+    await setConversationMuted(access.conversation.id, req.user.id, true);
     res.json({ muted: true });
   } catch (err) {
     next(err);
@@ -307,12 +230,9 @@ export const muteConversation = async (req, res, next) => {
 
 export const unmuteConversation = async (req, res, next) => {
   try {
-    const access = await getConversationAccess(req.params.conversationId, req.user._id, res);
+    const access = await getConversationAccess(req.params.conversationId, req.user.id, res);
     if (!access) return;
-    await Conversation.updateOne(
-      { _id: access.conversation._id },
-      { $pull: { mutedBy: req.user._id } }
-    );
+    await setConversationMuted(access.conversation.id, req.user.id, false);
     res.json({ muted: false });
   } catch (err) {
     next(err);

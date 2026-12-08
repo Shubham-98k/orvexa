@@ -19,31 +19,31 @@ const noop = () => {};
 
 const DEFAULT_PEOPLE = [
   {
-    _id: 'u-jamie',
+    id: 'u-jamie',
     username: 'jamie',
     displayName: 'Jamie Scott',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
   },
   {
-    _id: 'u-alicia',
+    id: 'u-alicia',
     username: 'alicia',
     displayName: 'Alicia Lee',
     avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
   },
   {
-    _id: 'u-devon',
+    id: 'u-devon',
     username: 'devon',
     displayName: 'Devon Martinez',
     avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
   },
   {
-    _id: 'u-sarah',
+    id: 'u-sarah',
     username: 'sarah',
     displayName: 'Sarah Rodriguez',
     avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80',
   },
   {
-    _id: 'u-chloe',
+    id: 'u-chloe',
     username: 'chloe',
     displayName: 'Chloe Patel',
     avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
@@ -75,7 +75,7 @@ export default function RightSidebar({
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const userKey = user?.id || user?._id || 'guest';
+  const userKey = user?.id || 'guest';
   const [people, setPeople] = useState(DEFAULT_PEOPLE);
   const [circles, setCircles] = useState(FALLBACK_CIRCLES);
   const [loadedUserKey, setLoadedUserKey] = useState(null);
@@ -107,7 +107,7 @@ export default function RightSidebar({
         if (!active) return;
         if (usersRes?.users && usersRes.users.length > 0) {
           const eligible = usersRes.users
-            .filter((u) => u._id !== user?.id && u.username !== user?.username)
+            .filter((u) => u.id !== user?.id && u.username !== user?.username)
             .slice(0, 5);
           if (eligible.length > 0) {
             setPeople(eligible);
@@ -131,17 +131,17 @@ export default function RightSidebar({
       navigate('/login');
       return;
     }
-    const isCurrentlyFollowing = Boolean(followingMap[person._id]);
+    const isCurrentlyFollowing = Boolean(followingMap[person.id]);
     setFollowingMap((prev) => ({
       ...prev,
-      [person._id]: !isCurrentlyFollowing,
+      [person.id]: !isCurrentlyFollowing,
     }));
     try {
-      await apiPost(`/users/${person._id}/follow`, {});
+      await apiPost(`/users/${person.id}/follow`, {});
     } catch {
       setFollowingMap((prev) => ({
         ...prev,
-        [person._id]: isCurrentlyFollowing,
+        [person.id]: isCurrentlyFollowing,
       }));
     }
   };
@@ -214,10 +214,10 @@ export default function RightSidebar({
               ))
             ) : (
               people.map((person) => {
-                const isFollowing = Boolean(followingMap[person._id]);
+                const isFollowing = Boolean(followingMap[person.id]);
                 return (
                   <div
-                    key={person._id || person.username}
+                    key={person.id || person.username}
                     className="flex items-center justify-between gap-2 px-1.5"
                   >
                     <Link
@@ -416,7 +416,7 @@ export default function RightSidebar({
             }`}
           >
             {circles.map((circle) => {
-              const target = circle.slug || circle._id;
+              const target = circle.slug || circle.id;
               const circleImg =
                 circle.avatar ||
                 circle.coverImage ||

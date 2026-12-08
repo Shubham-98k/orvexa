@@ -36,7 +36,7 @@ export default function LibraryView() {
 
   const openItem = async (item) => {
     if (item.itemType === 'post') {
-      if (expandedPost?._id === item.itemId) {
+      if (expandedPost?.id === item.itemId) {
         setExpandedPost(null);
         return;
       }
@@ -64,8 +64,8 @@ export default function LibraryView() {
       } else if (item.itemType === 'knowledge') {
         await apiPost(`/knowledge/${item.itemId}/save`, {});
       }
-      setItems((current) => current.filter((saved) => saved._id !== item._id));
-      if (expandedPost?._id === item.itemId) setExpandedPost(null);
+      setItems((current) => current.filter((saved) => saved.id !== item.id));
+      if (expandedPost?.id === item.itemId) setExpandedPost(null);
       showToast('Removed from Saved');
     } catch (err) {
       showToast(err.message || 'Unable to remove saved item');
@@ -130,9 +130,9 @@ export default function LibraryView() {
       ) : (
         <div className="space-y-4">
           {filteredItems.map((item) => {
-            const isExpanded = item.itemType === 'post' && expandedPost?._id === item.itemId;
+            const isExpanded = item.itemType === 'post' && expandedPost?.id === item.itemId;
             return (
-              <div key={item._id} className="space-y-3">
+              <div key={item.id} className="space-y-3">
                 <div
                   onClick={() => openItem(item)}
                   role="button"
@@ -176,7 +176,7 @@ export default function LibraryView() {
                       onPostUpdated={(updated) => setExpandedPost(updated)}
                       onPostDeleted={() => {
                         setExpandedPost(null);
-                        setItems((prev) => prev.filter((s) => s._id !== item._id));
+                        setItems((prev) => prev.filter((s) => s.id !== item.id));
                       }}
                     />
                   </div>

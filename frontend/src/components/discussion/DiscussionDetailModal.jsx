@@ -5,7 +5,7 @@ import { apiGet, apiPost, apiPatch, apiDelete } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import ReportModal from '../common/ReportModal';
 
-const getId = (value) => value?._id || value?.id || value;
+const getId = (value) => value?.id || value;
 
 const isSameUser = (author, user) => {
   const authorId = getId(author);
@@ -34,9 +34,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
   const [voted, setVoted] = useState(Boolean(discussion.hasUpvoted || discussion.viewerVote === 1));
 
   useEffect(() => {
-    if (discussion?._id) {
+    if (discussion?.id) {
       setLoading(true);
-      apiGet(`/discussions/${discussion._id}`)
+      apiGet(`/discussions/${discussion.id}`)
         .then((res) => {
           if (res?.discussion) {
             setDiscussionData(res.discussion);
@@ -55,14 +55,14 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
   }, [discussion, onDiscussionUpdate]);
 
   useEffect(() => {
-    if (discussion?._id) {
+    if (discussion?.id) {
       requestAnimationFrame(() => contributionInputRef.current?.focus());
     }
-  }, [discussion?._id]);
+  }, [discussion?.id]);
 
   const handleUpvote = async () => {
     try {
-      const res = await apiPost(`/discussions/${discussion._id}/upvote`, {});
+      const res = await apiPost(`/discussions/${discussion.id}/upvote`, {});
       const newVotes = res.voteCount !== undefined ? res.voteCount : res.votes;
       const hasUpvoted = Boolean(res.hasUpvoted || res.viewerVote === 1);
       const updatedDiscussion = {
@@ -87,9 +87,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
 
     try {
       setSubmitting(true);
-      const res = await apiPost(`/discussions/${discussion._id}/contributions`, {
+      const res = await apiPost(`/discussions/${discussion.id}/contributions`, {
         body: inputBody.trim(),
-        parentContributionId: replyingToContribution?._id || null,
+        parentContributionId: replyingToContribution?.id || null,
       });
       if (res?.contribution) {
         setContributions((prev) => [...prev, res.contribution]);
@@ -117,12 +117,12 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
     try {
       setSavingEdit(true);
       const res = await apiPatch(
-        `/discussions/${discussion._id}/contributions/${contributionId}`,
+        `/discussions/${discussion.id}/contributions/${contributionId}`,
         { body: editBody.trim() }
       );
       if (res?.contribution) {
         setContributions((prev) => prev.map((contribution) => (
-          contribution._id === contributionId ? res.contribution : contribution
+          contribution.id === contributionId ? res.contribution : contribution
         )));
         setEditingContributionId(null);
         setEditBody('');
@@ -140,9 +140,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
     try {
       setDeletingContributionId(contributionId);
       const res = await apiDelete(
-        `/discussions/${discussion._id}/contributions/${contributionId}`
+        `/discussions/${discussion.id}/contributions/${contributionId}`
       );
-      setContributions((prev) => prev.filter((contribution) => contribution._id !== contributionId));
+      setContributions((prev) => prev.filter((contribution) => contribution.id !== contributionId));
       const updatedDiscussion = {
         ...discussionData,
         contributionCount: res.contributionCount ?? Math.max(0, contributions.length - 1),
@@ -167,8 +167,8 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
 
   const ContributionThread = ({ contribution, depth = 0 }) => {
     const childContributions = contributions.filter((candidate) => {
-      const parentId = candidate.parentContributionId?._id || candidate.parentContributionId;
-      return parentId?.toString() === contribution._id.toString();
+      const parentId = candidate.parentContributionId?.id || candidate.parentContributionId;
+      return parentId?.toString() === contribution.id.toString();
     });
 
     return (
@@ -192,7 +192,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               <button
                 type="button"
                 onClick={() => {
-                  setEditingContributionId(contribution._id);
+                  setEditingContributionId(contribution.id);
                   setEditBody(contribution.body);
                 }}
                 className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] dark:text-slate-400 hover:text-[#3f5ce8] dark:hover:text-indigo-400"
@@ -202,13 +202,13 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               </button>
               <button
                 type="button"
-                onClick={() => handleDeleteContribution(contribution._id)}
-                disabled={deletingContributionId === contribution._id}
+                onClick={() => handleDeleteContribution(contribution.id)}
+                disabled={deletingContributionId === contribution.id}
                 className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#c65d59] dark:text-red-400 hover:text-red-700 disabled:opacity-50"
                 aria-label="Delete contribution"
               >
                 <Trash2 className="h-3 w-3" />
-                {deletingContributionId === contribution._id ? 'Deleting…' : 'Delete'}
+                {deletingContributionId === contribution.id ? 'Deleting…' : 'Delete'}
               </button>
             </div>
           ) : (
@@ -216,7 +216,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => setReportingContributionId(contribution._id)}
+                  onClick={() => setReportingContributionId(contribution.id)}
                   className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] dark:text-slate-400 hover:text-[#c65d59] dark:hover:text-red-400"
                   aria-label="Report contribution"
                 >
@@ -225,8 +225,8 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               </div>
             )
           )}
-          {editingContributionId === contribution._id ? (
-            <form onSubmit={(e) => handleUpdateContribution(e, contribution._id)} className="space-y-2">
+          {editingContributionId === contribution.id ? (
+            <form onSubmit={(e) => handleUpdateContribution(e, contribution.id)} className="space-y-2">
               <textarea
                 value={editBody}
                 onChange={(e) => setEditBody(e.target.value)}
@@ -271,7 +271,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           </button>
         </div>
         {childContributions.map((child) => (
-          <ContributionThread key={child._id || child.id} contribution={child} depth={depth + 1} />
+          <ContributionThread key={child.id} contribution={child} depth={depth + 1} />
         ))}
       </div>
     );
@@ -381,9 +381,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           ) : (
             <div className="space-y-2">
               {contributions
-                .filter((contribution) => !(contribution.parentContributionId?._id || contribution.parentContributionId))
+                .filter((contribution) => !(contribution.parentContributionId?.id || contribution.parentContributionId))
                 .map((contribution) => (
-                  <ContributionThread key={contribution._id || contribution.id} contribution={contribution} />
+                  <ContributionThread key={contribution.id} contribution={contribution} />
                 ))}
             </div>
           )}
@@ -430,7 +430,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
       {reportingDiscussion && (
         <ReportModal
           targetType="discussion"
-          targetId={discussionData._id}
+          targetId={discussionData.id}
           circleId={getId(discussionData.circleId)}
           onClose={() => setReportingDiscussion(false)}
         />

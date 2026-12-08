@@ -1,4 +1,4 @@
-import { SourceAnalysis } from '../models/SourceAnalysis.js';
+import { query } from '../db/client.js';
 
 // Common English stopwords to downweight/filter
 const STOP_WORDS = new Set([
@@ -97,7 +97,7 @@ function computeTfIdf(documents) {
 /**
  * Runs the Zero-Cost Analysis Pipeline on a SourceSnapshot.
  */
-export async function runZeroCostAnalysis({ snapshot, rawItems = [] }) {
+export async function runZeroCostAnalysis({ snapshot, rawItems = [], persistToPostgres = false }) {
   // Use manifest if rawItems not passed in
   const items = rawItems.length > 0 ? rawItems : (snapshot.sourceManifest || []);
 
@@ -160,9 +160,8 @@ export async function runZeroCostAnalysis({ snapshot, rawItems = [] }) {
     });
   }
 
-  // Stage 7: Persist SourceAnalysis
-  const analysis = await SourceAnalysis.create({
-    snapshotId: snapshot._id,
+  const analysis = {
+    snapshotId: snapshot.id,
     sourceType: snapshot.sourceType,
     sourceId: snapshot.sourceId,
     algorithmVersion: 'v1.1-bounded-tfidf-metadata',
@@ -176,7 +175,26 @@ export async function runZeroCostAnalysis({ snapshot, rawItems = [] }) {
     themes,
     suggestedOutline: [],
     status: 'ready',
-  });
+  };
+  if (!persistToPostgres) return analysis;
 
-  return analysis;
+  const result = await query(
+    `INSERT INTO source_analyses (
+       snapshot_id, source_type, source_id, algorithm_version, stats,
+       themes, suggested_outline, status
+     )
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8)
+     RETURNING id::text AS "id",
+               snapshot_id::text AS "snapshotId", source_type AS "sourceType",
+               source_id::text AS "sourceId", algorithm_version AS "algorithmVersion",
+               stats, themes, suggested_outline AS "suggestedOutline", status,
+               error, created_at AS "createdAt", updated_at AS "updatedAt"`,
+    [
+      analysis.snapshotId, analysis.sourceType, analysis.sourceId,
+      analysis.algorithmVersion, JSON.stringify(analysis.stats),
+      JSON.stringify(analysis.themes), JSON.stringify(analysis.suggestedOutline),
+      analysis.status,
+    ]
+  );
+  return result.rows[0];
 }

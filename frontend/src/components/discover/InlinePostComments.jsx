@@ -35,16 +35,16 @@ function LinkedInCommentNode({
   currentUser,
 }) {
   const [inlineBody, setInlineBody] = useState('');
-  const isReplyingThis = replyingToId === reply._id;
+  const isReplyingThis = replyingToId === reply.id;
 
   const childReplies = allReplies.filter((candidate) => {
-    const parentId = candidate.parentReplyId?._id || candidate.parentReplyId;
-    return parentId?.toString() === reply._id.toString();
+    const parentId = candidate.parentReplyId?.id || candidate.parentReplyId;
+    return parentId?.toString() === reply.id.toString();
   });
 
   const isPostAuthor =
     Boolean(postAuthorId) &&
-    String(reply.authorId?._id || reply.authorId) === String(postAuthorId?._id || postAuthorId);
+    String(reply.authorId?.id || reply.authorId) === String(postAuthorId?.id || postAuthorId);
 
   return (
     <div className={depth > 0 ? 'mt-3' : 'pt-3'}>
@@ -114,7 +114,7 @@ function LinkedInCommentNode({
               <button
                 type="button"
                 onClick={() => {
-                  setReplyingToId(isReplyingThis ? null : reply._id);
+                  setReplyingToId(isReplyingThis ? null : reply.id);
                   setInlineBody('');
                 }}
                 className="hover:underline flex items-center gap-1 cursor-pointer"
@@ -137,7 +137,7 @@ function LinkedInCommentNode({
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!inlineBody.trim()) return;
-                const ok = await onSubmitReply(inlineBody, reply._id);
+                const ok = await onSubmitReply(inlineBody, reply.id);
                 if (ok) {
                   setInlineBody('');
                   setReplyingToId(null);
@@ -180,7 +180,7 @@ function LinkedInCommentNode({
             <div className="mt-1">
               {childReplies.map((child) => (
                 <LinkedInCommentNode
-                  key={child._id}
+                  key={child.id}
                   reply={child}
                   allReplies={allReplies}
                   postAuthorId={postAuthorId}
@@ -235,7 +235,7 @@ export default function InlinePostComments({
 
     try {
       setSubmitting(true);
-      const res = await apiPost(`/posts/${post._id}/replies`, {
+      const res = await apiPost(`/posts/${post.id}/replies`, {
         body: trimmed,
         parentReplyId: parentId,
       });
@@ -375,7 +375,7 @@ export default function InlinePostComments({
         <div>
           {visibleTopLevel.map((reply) => (
             <LinkedInCommentNode
-              key={reply._id}
+              key={reply.id}
               reply={reply}
               allReplies={replies}
               postAuthorId={post.authorId}

@@ -4,7 +4,7 @@ import { apiPost } from '../../api/client';
 
 export default function DiscussionCard({ discussion, onOpenDetail }) {
   const [override, setOverride] = useState(null);
-  const activeOverride = override?.id === discussion._id ? override : null;
+  const activeOverride = override?.id === discussion.id ? override : null;
 
   const votes = activeOverride?.votes ?? (discussion.votes || discussion.voteCount || 0);
   const voted = activeOverride?.voted ?? Boolean(discussion.hasUpvoted || discussion.voted);
@@ -12,13 +12,13 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
 
   const handleUpvote = async () => {
     try {
-      const res = await apiPost(`/discussions/${discussion._id}/upvote`, {});
+      const res = await apiPost(`/discussions/${discussion.id}/upvote`, {});
       const newVotes = res.voteCount !== undefined ? res.voteCount : res.votes;
       const nextVoted = Boolean(res.hasUpvoted || res.viewerVote === 1);
-      setOverride({ id: discussion._id, votes: newVotes, voted: nextVoted, saved });
+      setOverride({ id: discussion.id, votes: newVotes, voted: nextVoted, saved });
     } catch {
       setOverride({
-        id: discussion._id,
+        id: discussion.id,
         votes: voted ? Math.max(0, votes - 1) : votes + 1,
         voted: !voted,
         saved,
@@ -28,10 +28,10 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
 
   const handleSave = async () => {
     try {
-      const res = await apiPost(`/discussions/${discussion._id}/save`, {});
-      setOverride({ id: discussion._id, votes, voted, saved: Boolean(res?.saved) });
+      const res = await apiPost(`/discussions/${discussion.id}/save`, {});
+      setOverride({ id: discussion.id, votes, voted, saved: Boolean(res?.saved) });
     } catch {
-      setOverride({ id: discussion._id, votes, voted, saved: !saved });
+      setOverride({ id: discussion.id, votes, voted, saved: !saved });
     }
   };
 
@@ -42,7 +42,7 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
 
   return (
     <LanternFeedItem
-      itemId={discussion._id}
+      itemId={discussion.id}
       targetType="discussion"
       circleId={discussion.circleId}
       authorName={discussion.authorName || discussion.author?.displayName || 'Orvexa Member'}

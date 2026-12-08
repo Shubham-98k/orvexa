@@ -6,8 +6,12 @@
   "scripts": {
     "dev": "nodemon index.js",
     "start": "node index.js",
-    "test": "node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js",
-    "seed:circles": "node src/seeds/replaceCircleData.js"
+    "test": "node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js",
+    "db:migrate": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema --migration-lock migrate",
+    "db:status": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema status",
+    "db:new": "dbmate --migrations-dir migrations new",
+    "seed:demo": "SEED_DEMO_DATA=true node src/seeds/seedSql.js",
+    "seed:demo:dry-run": "SEED_DEMO_DATA=true node src/seeds/seedSql.js --dry-run"
   },
   "keywords": [],
   "author": "",
@@ -19,10 +23,11 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.13.0",
+    "pg": "^8.23.1",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "dbmate": "^2.38.2",
     "nodemon": "^3.1.14"
   }
 }

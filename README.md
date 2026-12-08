@@ -190,9 +190,9 @@ A secure back-office dashboard only accessible to users with the role of moderat
 
 ## Architecture & Tech Stack
 
-* **Pattern:** Traditional Monolithic MVC (MongoDB, Express, React, Node.js)
+* **Pattern:** Traditional Monolithic MVC (PostgreSQL, Express, React, Node.js)
 * **Frontend (`/frontend`):** React 19, Vite, Tailwind CSS v4, Framer Motion, Lucide icons
-* **Backend (`/backend`):** Node.js, Express, MongoDB (Mongoose), Socket.IO
+* **Backend (`/backend`):** Node.js, Express, PostgreSQL (`pg`), Socket.IO
 
 ---
 

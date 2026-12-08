@@ -52,7 +52,7 @@ export default function DiscoverView() {
   const filterMenuRef = useRef(null);
   const settingsMenuRef = useRef(null);
 
-  const requestKey = `${activeTab}:${user?.id || user?._id || 'guest'}`;
+  const requestKey = `${activeTab}:${user?.id || 'guest'}`;
   const isFollowingGuest = activeTab === 'Following' && !user;
   const loading = !isFollowingGuest && feedState.key !== requestKey;
   const feedItems = useMemo(
@@ -84,8 +84,8 @@ export default function DiscoverView() {
       .then((response) => {
         if (!active) return;
         const post = response?.post || response;
-        if (post?._id) {
-          setFocusedPostId(post._id);
+        if (post?.id) {
+          setFocusedPostId(post.id);
           setPinnedPost({ ...post, type: 'post' });
         }
         setSearchParams(
@@ -149,15 +149,15 @@ export default function DiscoverView() {
     if (updatedPost?.status === 'deleted') {
       setFeedState((prev) => ({
         ...prev,
-        items: prev.items.filter((item) => item._id !== updatedPost._id),
+        items: prev.items.filter((item) => item.id !== updatedPost.id),
       }));
-      setPinnedPost((prev) => (prev?._id === updatedPost._id ? null : prev));
+      setPinnedPost((prev) => (prev?.id === updatedPost.id ? null : prev));
       return;
     }
     setFeedState((prev) => ({
       ...prev,
       items: prev.items.map((feedItem) =>
-        feedItem._id === updatedPost._id ? { ...feedItem, ...updatedPost } : feedItem
+        feedItem.id === updatedPost.id ? { ...feedItem, ...updatedPost } : feedItem
       ),
     }));
   }, []);
@@ -165,9 +165,9 @@ export default function DiscoverView() {
   const handlePostDeleted = useCallback((postId) => {
     setFeedState((prev) => ({
       ...prev,
-      items: prev.items.filter((item) => item._id !== postId),
+      items: prev.items.filter((item) => item.id !== postId),
     }));
-    setPinnedPost((prev) => (prev?._id === postId ? null : prev));
+    setPinnedPost((prev) => (prev?.id === postId ? null : prev));
   }, []);
 
   // Filter items based on content-type and search query
@@ -216,7 +216,7 @@ export default function DiscoverView() {
       sorted = combined.sort((a, b) => getScore(b) - getScore(a));
     }
 
-    if (pinnedPost && !sorted.some((item) => item._id === pinnedPost._id)) {
+    if (pinnedPost && !sorted.some((item) => item.id === pinnedPost.id)) {
       return [pinnedPost, ...sorted];
     }
     return sorted;
@@ -430,25 +430,25 @@ export default function DiscoverView() {
             if (item.feedItemType === 'knowledge' || item.type === 'knowledge') {
               return (
                 <KnowledgeCard
-                  key={`know-${item._id}`}
+                  key={`know-${item.id}`}
                   article={item}
-                  onOpenReader={(art) => navigate(`/knowledge/${art._id}`)}
+                  onOpenReader={(art) => navigate(`/knowledge/${art.id}`)}
                 />
               );
             } else if (item.feedItemType === 'discussion' || item.type === 'discussion') {
               return (
                 <DiscussionCard
-                  key={`disc-${item._id}`}
+                  key={`disc-${item.id}`}
                   discussion={item}
-                  onOpenDetail={(disc) => navigate(`/discussions/${disc._id}`)}
+                  onOpenDetail={(disc) => navigate(`/discussions/${disc.id}`)}
                 />
               );
             } else {
               return (
                 <PostCard
-                  key={`post-${item._id}`}
+                  key={`post-${item.id}`}
                   post={item}
-                  initialCommentsOpen={focusedPostId === item._id}
+                  initialCommentsOpen={focusedPostId === item.id}
                   onPostUpdated={handlePostUpdated}
                   onPostDeleted={handlePostDeleted}
                 />

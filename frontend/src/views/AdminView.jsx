@@ -90,7 +90,7 @@ export default function AdminView() {
     setInspectingUser(targetUser);
     setLoadingInspect(true);
     try {
-      const res = await apiGet(`/admin/users/${targetUser._id}/content`);
+      const res = await apiGet(`/admin/users/${targetUser.id}/content`);
       setInspectingData(res);
     } catch (err) {
       alert(err.message || 'Failed to load user content');
@@ -118,17 +118,17 @@ export default function AdminView() {
         if (deleteTarget.type === 'post') {
           setInspectingData((prev) => ({
             ...prev,
-            posts: prev.posts.filter((p) => p._id !== deleteTarget.id),
+            posts: prev.posts.filter((p) => p.id !== deleteTarget.id),
           }));
         } else if (deleteTarget.type === 'discussion') {
           setInspectingData((prev) => ({
             ...prev,
-            discussions: prev.discussions.filter((d) => d._id !== deleteTarget.id),
+            discussions: prev.discussions.filter((d) => d.id !== deleteTarget.id),
           }));
         } else if (deleteTarget.type === 'knowledge') {
           setInspectingData((prev) => ({
             ...prev,
-            knowledge: prev.knowledge.filter((k) => k._id !== deleteTarget.id),
+            knowledge: prev.knowledge.filter((k) => k.id !== deleteTarget.id),
           }));
         }
       }
@@ -143,15 +143,15 @@ export default function AdminView() {
   };
 
   const handleReportAction = async (report, { action, reason }) => {
-    setActioningReportId(report._id);
+    setActioningReportId(report.id);
     try {
       const body = action === 'remove_content'
         ? { action, actionTaken: reason }
         : { status: 'dismissed', actionTaken: reason };
-      await apiPatch(`/admin/reports/${report._id}`, body);
+      await apiPatch(`/admin/reports/${report.id}`, body);
       setReports((prev) =>
         prev.map((r) => (
-          r._id === report._id
+          r.id === report.id
             ? { ...r, status: action === 'remove_content' ? 'actioned' : 'dismissed', actionTaken: reason }
             : r
         ))
@@ -179,9 +179,9 @@ export default function AdminView() {
   const handleToggleUserStatus = async (targetUser) => {
     const nextStatus = targetUser.accountStatus === 'suspended' ? 'active' : 'suspended';
     try {
-      await apiPatch(`/admin/users/${targetUser._id}/status`, { status: nextStatus });
+      await apiPatch(`/admin/users/${targetUser.id}/status`, { status: nextStatus });
       setAdminUsers((prev) =>
-        prev.map((u) => (u._id === targetUser._id ? { ...u, accountStatus: nextStatus } : u))
+        prev.map((u) => (u.id === targetUser.id ? { ...u, accountStatus: nextStatus } : u))
       );
     } catch (err) {
       alert(err.message || 'Failed to update user status');
@@ -195,9 +195,9 @@ export default function AdminView() {
     }
     const nextRole = targetUser.platformRole === 'admin' ? 'user' : 'admin';
     try {
-      await apiPatch(`/admin/users/${targetUser._id}/role`, { role: nextRole });
+      await apiPatch(`/admin/users/${targetUser.id}/role`, { role: nextRole });
       setAdminUsers((prev) =>
-        prev.map((u) => (u._id === targetUser._id ? { ...u, platformRole: nextRole, role: nextRole } : u))
+        prev.map((u) => (u.id === targetUser.id ? { ...u, platformRole: nextRole, role: nextRole } : u))
       );
     } catch (err) {
       alert(err.message || 'Failed to update user role');
@@ -330,7 +330,7 @@ export default function AdminView() {
               <h2 className="text-xs font-black text-[#17213f] dark:text-white uppercase tracking-wider">Recent Audit Trail</h2>
               <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl divide-y divide-[#f0f0f4] dark:divide-slate-800 overflow-hidden shadow-2xs">
                 {overview.recentAudit.map((log) => (
-                  <div key={log._id} className="p-3.5 flex items-center justify-between text-xs">
+                  <div key={log.id} className="p-3.5 flex items-center justify-between text-xs">
                     <div>
                       <span className="font-bold text-[#17213f] dark:text-white">{log.actorName || 'Staff'}</span>
                       <span className="text-[#737b8d] dark:text-slate-400"> performed </span>
@@ -383,7 +383,7 @@ export default function AdminView() {
           ) : (
             <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden shadow-2xs divide-y divide-[#f0f0f4] dark:divide-slate-800">
               {adminUsers.map((u) => (
-                <div key={u._id} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div key={u.id} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-[#17213f] dark:text-white">{u.displayName}</span>
@@ -422,7 +422,7 @@ export default function AdminView() {
                       <span>Inspect Content</span>
                     </button>
 
-                    {isAdmin && u._id !== user._id && (
+                    {isAdmin && u.id !== user.id && (
                       <button
                         onClick={() => handleToggleUserRole(u)}
                         className="text-[11px] font-bold px-3 py-1.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 text-[#17213f] dark:text-slate-300 hover:bg-[#f7f7f8] dark:hover:bg-slate-800 transition-colors cursor-pointer"
@@ -431,7 +431,7 @@ export default function AdminView() {
                       </button>
                     )}
 
-                    {u._id !== user._id && (
+                    {u.id !== user.id && (
                       <button
                         onClick={() => handleToggleUserStatus(u)}
                         className={`text-[11px] font-bold px-3 py-1.5 rounded-xl transition-colors cursor-pointer ${
@@ -484,9 +484,9 @@ export default function AdminView() {
             <div className="space-y-3">
               {reports.map((report) => (
                 <ReportModerationCard
-                  key={report._id}
+                  key={report.id}
                   report={report}
-                  busy={actioningReportId === report._id}
+                  busy={actioningReportId === report.id}
                   onOpenPost={handleOpenReportedPost}
                   onAction={handleReportAction}
                 />
@@ -571,7 +571,7 @@ export default function AdminView() {
                         onPostDeleted={(id) => {
                           setActiveInspectedPost(null);
                           setInspectingData((prev) =>
-                            prev ? { ...prev, posts: (prev.posts || []).filter((p) => p._id !== id) } : prev
+                            prev ? { ...prev, posts: (prev.posts || []).filter((p) => p.id !== id) } : prev
                           );
                         }}
                       />
@@ -583,7 +583,7 @@ export default function AdminView() {
                     ) : (
                       inspectingData.posts.map((post) => (
                         <div
-                          key={post._id}
+                          key={post.id}
                           className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 flex items-start justify-between gap-3 hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors"
                         >
                           <div
@@ -614,7 +614,7 @@ export default function AdminView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget({ type: 'post', id: post._id, title: post.title || post.body.slice(0, 40) })}
+                              onClick={() => setDeleteTarget({ type: 'post', id: post.id, title: post.title || post.body.slice(0, 40) })}
                               className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-950/40 dark:text-red-300 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1 shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -632,11 +632,11 @@ export default function AdminView() {
                     ) : (
                       inspectingData.discussions.map((disc) => (
                         <div
-                          key={disc._id}
+                          key={disc.id}
                           className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 flex items-start justify-between gap-3 hover:border-purple-400 dark:hover:border-purple-600 transition-colors"
                         >
                           <div
-                            onClick={() => navigate(`/discussions/${disc._id}`)}
+                            onClick={() => navigate(`/discussions/${disc.id}`)}
                             className="space-y-1 min-w-0 cursor-pointer flex-1 group"
                             title="Click to open discussion page"
                           >
@@ -652,7 +652,7 @@ export default function AdminView() {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => navigate(`/discussions/${disc._id}`)}
+                              onClick={() => navigate(`/discussions/${disc.id}`)}
                               className="px-2 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 text-xs font-semibold rounded-xl cursor-pointer flex items-center gap-1"
                               title="Open discussion reader"
                             >
@@ -661,7 +661,7 @@ export default function AdminView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget({ type: 'discussion', id: disc._id, title: disc.title })}
+                              onClick={() => setDeleteTarget({ type: 'discussion', id: disc.id, title: disc.title })}
                               className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-950/40 dark:text-red-300 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1 shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -679,11 +679,11 @@ export default function AdminView() {
                     ) : (
                       inspectingData.knowledge.map((art) => (
                         <div
-                          key={art._id}
+                          key={art.id}
                           className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 flex items-start justify-between gap-3 hover:border-amber-400 dark:hover:border-amber-600 transition-colors"
                         >
                           <div
-                            onClick={() => navigate(`/knowledge/${art._id}`)}
+                            onClick={() => navigate(`/knowledge/${art.id}`)}
                             className="space-y-1 min-w-0 cursor-pointer flex-1 group"
                             title="Click to open knowledge guide"
                           >
@@ -699,7 +699,7 @@ export default function AdminView() {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => navigate(`/knowledge/${art._id}`)}
+                              onClick={() => navigate(`/knowledge/${art.id}`)}
                               className="px-2 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 text-xs font-semibold rounded-xl cursor-pointer flex items-center gap-1"
                               title="Open knowledge article"
                             >
@@ -708,7 +708,7 @@ export default function AdminView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget({ type: 'knowledge', id: art._id, title: art.title })}
+                              onClick={() => setDeleteTarget({ type: 'knowledge', id: art.id, title: art.title })}
                               className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 dark:bg-red-950/40 dark:text-red-300 text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1 shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" />

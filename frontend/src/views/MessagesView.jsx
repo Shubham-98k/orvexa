@@ -27,9 +27,9 @@ export default function MessagesView() {
   const [newChatModalOpen, setNewChatModalOpen] = useState(false);
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [userSearchState, setUserSearchState] = useState({ query: null, results: [] });
-  const activeConversationId = activeConv?._id;
+  const activeConversationId = activeConv?.id;
   const activeConversationIdRef = useRef(activeConversationId);
-  const activeCircleId = (activeConv?.circleId?._id || activeConv?.circleId)?.toString();
+  const activeCircleId = (activeConv?.circleId?.id || activeConv?.circleId)?.toString();
   const activeCircleInfo = activeCircleInfoState.circleId === activeCircleId ? activeCircleInfoState.circle : null;
 
   const messagesEndRef = useRef(null);
@@ -40,7 +40,7 @@ export default function MessagesView() {
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
   }, [activeConversationId]);
-  const currentUserId = (user?._id || user?.id)?.toString();
+  const currentUserId = user?.id?.toString();
   const userSearchResults = userSearchState.query === userSearchQuery ? userSearchState.results : [];
   const searchingUsers = newChatModalOpen && userSearchState.query !== userSearchQuery;
 
@@ -75,7 +75,7 @@ export default function MessagesView() {
 
         if (stateConvId || conversationParam) {
           const targetId = stateConvId || conversationParam;
-          let target = convs.find((c) => c._id === targetId);
+          let target = convs.find((c) => c.id === targetId);
           if (!target) {
             try {
               const response = await apiGet(`/conversations/${targetId}`);
@@ -98,7 +98,7 @@ export default function MessagesView() {
           try {
             const startRes = await apiPost('/conversations', { recipientId: userParam });
             if (startRes?.conversation) {
-              const existingIdx = convs.findIndex((c) => c._id === startRes.conversation._id);
+              const existingIdx = convs.findIndex((c) => c.id === startRes.conversation.id);
               if (existingIdx === -1) {
                 convs = [startRes.conversation, ...convs];
                 setConversations(convs);
@@ -141,7 +141,7 @@ export default function MessagesView() {
       apiPost(`/conversations/${activeConversationId}/read`, {})
         .then(() => {
           if (active) setConversations((previous) => previous.map((conversation) =>
-            conversation._id === activeConversationId ? { ...conversation, unreadCount: 0 } : conversation
+            conversation.id === activeConversationId ? { ...conversation, unreadCount: 0 } : conversation
           ));
         })
         .catch((error) => {
@@ -155,7 +155,7 @@ export default function MessagesView() {
   useEffect(() => {
     if (activeConv?.type !== 'direct') return undefined;
     const expirations = messages
-      .filter((message) => (message.senderId?._id || message.senderId)?.toString() === currentUserId)
+      .filter((message) => (message.senderId?.id || message.senderId)?.toString() === currentUserId)
       .map((message) => new Date(message.createdAt).getTime() + 60_001)
       .filter((expiry) => expiry > Date.now());
     if (expirations.length === 0) return undefined;
@@ -167,7 +167,7 @@ export default function MessagesView() {
   }, [activeConv?.type, currentUserId, editWindowTime, messages]);
 
   const handleLoadOlderMessages = async () => {
-    const cursor = messages[0]?._id;
+    const cursor = messages[0]?.id;
     if (!activeConversationId || !cursor || loadingOlderMessages) return;
     const conversationId = activeConversationId;
     const list = messagesListRef.current;
@@ -210,9 +210,9 @@ export default function MessagesView() {
     const joinRoom = () => socket.emit('join_conversation', conversationId);
     const appendMessage = (message) => {
       if (message.conversationId?.toString() !== conversationId) return;
-      setMessages((previous) => previous.some((item) => item._id === message._id) ? previous : [...previous, message]);
+      setMessages((previous) => previous.some((item) => item.id === message.id) ? previous : [...previous, message]);
       setConversations((previous) => previous.map((conversation) =>
-        conversation._id === conversationId
+        conversation.id === conversationId
           ? { ...conversation, lastMessage: message.body, lastMessageAt: message.createdAt }
           : conversation
       ));
@@ -224,16 +224,16 @@ export default function MessagesView() {
     socket.on('new_message', appendMessage);
     socket.on('message_updated', (message) => {
       if (message.conversationId?.toString() !== conversationId) return;
-      setMessages((previous) => previous.map((item) => item._id === message._id ? message : item));
+      setMessages((previous) => previous.map((item) => item.id === message.id ? message : item));
     });
     socket.on('message_removed', (message) => {
       if (message.conversationId?.toString() !== conversationId) return;
-      setMessages((previous) => previous.filter((item) => item._id !== message._id));
+      setMessages((previous) => previous.filter((item) => item.id !== message.id));
     });
     socket.on('conversation_updated', (update) => {
       if (update.conversationId?.toString() !== conversationId) return;
       setConversations((previous) => previous.map((conversation) =>
-        conversation._id === conversationId
+        conversation.id === conversationId
           ? { ...conversation, lastMessage: update.lastMessage, lastMessageAt: update.lastMessageAt }
           : conversation
       ));
@@ -242,7 +242,7 @@ export default function MessagesView() {
       if (activeConv?.type !== 'circle_group' || event.circleId !== activeCircleId) return;
       setMessages([]);
       setActiveConv(null);
-      setConversations((previous) => previous.filter((conversation) => conversation._id !== conversationId));
+      setConversations((previous) => previous.filter((conversation) => conversation.id !== conversationId));
       showToast('You no longer have access to that Circle chat.');
     });
     socket.on('operation_error', (payload) => showToast(payload?.error || 'Conversation action failed.'));
@@ -265,7 +265,7 @@ export default function MessagesView() {
       apiGet(`/users?limit=10${userSearchQuery ? `&q=${encodeURIComponent(userSearchQuery)}` : ''}`)
         .then((res) => {
           const eligible = (res?.users || []).filter(
-            (u) => (u._id || u.id)?.toString() !== currentUserId
+            (u) => u.id?.toString() !== currentUserId
           );
           setUserSearchState({ query: userSearchQuery, results: eligible });
         })
@@ -278,9 +278,9 @@ export default function MessagesView() {
 
   const handleStartChatWithUser = async (targetUser) => {
     try {
-      const res = await apiPost('/conversations', { recipientId: targetUser._id || targetUser.id });
+      const res = await apiPost('/conversations', { recipientId: targetUser.id });
       if (res?.conversation) {
-        const existingIdx = conversations.findIndex((c) => c._id === res.conversation._id);
+        const existingIdx = conversations.findIndex((c) => c.id === res.conversation.id);
         if (existingIdx === -1) {
           setConversations([res.conversation, ...conversations]);
         }
@@ -297,15 +297,15 @@ export default function MessagesView() {
     if (!chatInput.trim() || !activeConv) return;
 
     try {
-      const res = await apiPost(`/conversations/${activeConv._id}/messages`, {
+      const res = await apiPost(`/conversations/${activeConv.id}/messages`, {
         body: chatInput.trim(),
       });
       if (res?.message) {
-        setMessages((prev) => prev.some((item) => item._id === res.message._id) ? prev : [...prev, res.message]);
+        setMessages((prev) => prev.some((item) => item.id === res.message.id) ? prev : [...prev, res.message]);
         setChatInput('');
         setConversations((prev) =>
           prev.map((c) =>
-            c._id === activeConv._id
+            c.id === activeConv.id
               ? { ...c, lastMessage: res.message.body, lastMessageAt: new Date() }
               : c
           )
@@ -320,8 +320,8 @@ export default function MessagesView() {
     const body = window.prompt('Edit message', message.body);
     if (body === null || !body.trim()) return;
     try {
-      const response = await apiPatch(`/conversations/${activeConv._id}/messages/${message._id}`, { body });
-      setMessages((previous) => previous.map((item) => item._id === message._id ? response.message : item));
+      const response = await apiPatch(`/conversations/${activeConv.id}/messages/${message.id}`, { body });
+      setMessages((previous) => previous.map((item) => item.id === message.id ? response.message : item));
     } catch (error) {
       showToast(error.message || 'Unable to edit message.');
     }
@@ -332,8 +332,8 @@ export default function MessagesView() {
     if (moderate && !reason?.trim()) return;
     if (!moderate && !window.confirm('Delete this message for everyone in the conversation?')) return;
     try {
-      await apiDelete(`/conversations/${activeConv._id}/messages/${message._id}`, moderate ? { reason } : undefined);
-      setMessages((previous) => previous.filter((item) => item._id !== message._id));
+      await apiDelete(`/conversations/${activeConv.id}/messages/${message.id}`, moderate ? { reason } : undefined);
+      setMessages((previous) => previous.filter((item) => item.id !== message.id));
     } catch (error) {
       showToast(error.message || 'Unable to delete message.');
     }
@@ -343,7 +343,7 @@ export default function MessagesView() {
     if (!activeCircleId || !window.confirm('Leave this Circle and lose access to its group chat?')) return;
     try {
       await apiPost(`/circles/${activeCircleId}/leave`, {});
-      setConversations((previous) => previous.filter((item) => item._id !== activeConversationId));
+      setConversations((previous) => previous.filter((item) => item.id !== activeConversationId));
       setMessages([]);
       setActiveConv(null);
       navigate('/circles');
@@ -357,9 +357,9 @@ export default function MessagesView() {
     const reason = window.prompt('Why are you reporting this message?');
     if (!reason?.trim() || activeConv.type !== 'circle_group') return;
     try {
-      await apiPost(`/circles/${activeConv.circleId._id}/reports`, {
+      await apiPost(`/circles/${activeConv.circleId.id}/reports`, {
         targetType: 'message',
-        targetId: message._id,
+        targetId: message.id,
         reason: reason.trim(),
       });
       showToast('Message reported to Circle moderators.');
@@ -372,10 +372,10 @@ export default function MessagesView() {
     if (!activeConv) return;
     const action = activeConv.isMuted ? 'unmute' : 'mute';
     try {
-      const response = await apiPost(`/conversations/${activeConv._id}/${action}`, {});
+      const response = await apiPost(`/conversations/${activeConv.id}/${action}`, {});
       setActiveConv((previous) => ({ ...previous, isMuted: response.muted }));
       setConversations((previous) => previous.map((item) =>
-        item._id === activeConv._id ? { ...item, isMuted: response.muted } : item
+        item.id === activeConv.id ? { ...item, isMuted: response.muted } : item
       ));
       showToast(response.muted ? 'Conversation muted.' : 'Conversation unmuted.');
     } catch (error) {
@@ -384,7 +384,7 @@ export default function MessagesView() {
   };
 
   const otherParticipant = activeConv?.participants?.find(
-    (p) => (p._id || p.id)?.toString() !== currentUserId
+    (p) => p.id?.toString() !== currentUserId
   ) || {
     displayName: 'Orvexa Member',
     initials: 'OM',
@@ -457,12 +457,12 @@ export default function MessagesView() {
             ) : (
               conversations.map((c) => {
                 const isGroup = c.type === 'circle_group';
-                const other = c.participants?.find((p) => (p._id || p.id)?.toString() !== currentUserId) || {};
+                const other = c.participants?.find((p) => p.id?.toString() !== currentUserId) || {};
                 const title = isGroup ? c.circleId?.name || 'Circle conversation' : other.displayName || 'Orvexa Member';
-                const isSelected = activeConv?._id === c._id;
+                const isSelected = activeConv?.id === c.id;
                 return (
                   <div
-                    key={c._id}
+                    key={c.id}
                     onClick={() => setActiveConv(c)}
                     className={`flex items-center gap-2.5 p-2.5 rounded-2xl cursor-pointer transition-colors ${
                       isSelected ? 'bg-white dark:bg-slate-800 shadow-2xs border border-[#e9e9ed] dark:border-slate-700' : 'hover:bg-white/60 dark:hover:bg-slate-800/60'
@@ -505,7 +505,7 @@ export default function MessagesView() {
                   <div>
                     <div className="text-xs font-bold text-[#17213f] dark:text-white">{chatTitle}</div>
                     <div className="text-[10px] text-[#5aa789] font-semibold">● {isGroup ? 'Circle group conversation' : 'Direct conversation'}</div>
-                    {isGroup && activeCircleInfo && <Link to={`/circles/${activeCircleInfo.slug || activeCircleInfo._id}`} className="mt-1 inline-block text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{activeCircleInfo.membersCount || 0} members · View Circle</Link>}
+                    {isGroup && activeCircleInfo && <Link to={`/circles/${activeCircleInfo.slug || activeCircleInfo.id}`} className="mt-1 inline-block text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{activeCircleInfo.membersCount || 0} members · View Circle</Link>}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
@@ -526,14 +526,14 @@ export default function MessagesView() {
                   </div>
                 ) : (
                   messages.map((msg) => {
-                    const isMine = (msg.senderId?._id || msg.senderId)?.toString() === currentUserId;
+                    const isMine = (msg.senderId?.id || msg.senderId)?.toString() === currentUserId;
                     const messageAge = editWindowTime - new Date(msg.createdAt).getTime();
                     const canEdit = isMine && (
                       activeConv.type !== 'direct' ||
                       (messageAge >= 0 && messageAge <= 60_000)
                     );
                     return (
-                      <div key={msg._id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+                      <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                         {activeConv.type === 'circle_group' && !isMine && <span className="mb-1 px-1 text-[9px] font-semibold text-slate-500 dark:text-slate-400">{msg.senderId?.displayName || msg.senderName || 'Circle member'}</span>}
                         <div
                           className={`max-w-[78%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed ${
@@ -638,7 +638,7 @@ export default function MessagesView() {
               ) : (
                 userSearchResults.map((m) => (
                   <div
-                    key={m._id || m.id}
+                    key={m.id}
                     onClick={() => handleStartChatWithUser(m)}
                     className="p-3 flex items-center justify-between gap-3 hover:bg-[#f7f7f8] dark:hover:bg-slate-800 rounded-xl cursor-pointer transition-colors"
                   >

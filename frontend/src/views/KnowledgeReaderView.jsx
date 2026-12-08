@@ -112,7 +112,7 @@ export default function KnowledgeReaderView() {
   const isArticleOwner = Boolean(
     user &&
     article?.authorId &&
-    String(user._id || user.id) === String(article.authorId?._id || article.authorId)
+    String(user.id) === String(article.authorId?.id || article.authorId)
   );
 
   const handleDeleteArticle = async () => {
@@ -130,8 +130,8 @@ export default function KnowledgeReaderView() {
     try {
       setSavingEdit(true);
       const response = await apiPost(`/knowledge/${articleId}/edit-draft`, {});
-      if (response?.draft?._id) {
-        navigate(`/knowledge/studio/${response.draft._id}`);
+      if (response?.draft?.id) {
+        navigate(`/knowledge/studio/${response.draft.id}`);
       } else {
         throw new Error('Unable to open the article in Knowledge Studio.');
       }
@@ -149,7 +149,7 @@ export default function KnowledgeReaderView() {
 
   const handleOpenOriginPost = async () => {
     if (!article?.originDetails?.id) return;
-    if (activePost && activePost._id === article.originDetails.id) {
+    if (activePost && activePost.id === article.originDetails.id) {
       setActivePost(null);
       return;
     }
@@ -228,13 +228,13 @@ export default function KnowledgeReaderView() {
   const authorProfilePath = article.authorUsername
     ? `/profile/${encodeURIComponent(article.authorUsername)}`
     : null;
-  const reportCircleId = article.circleId?._id
+  const reportCircleId = article.circleId?.id
     || article.circleId
-    || article.origin?.circleId?._id
+    || article.origin?.circleId?.id
     || article.origin?.circleId
-    || article.originDetails?.circleId?._id
+    || article.originDetails?.circleId?.id
     || article.originDetails?.circleId
-    || article.circleDetails?._id;
+    || article.circleDetails?.id;
 
   return (
     <div className="space-y-6 font-sans max-w-5xl mx-auto pb-16">
@@ -354,7 +354,7 @@ export default function KnowledgeReaderView() {
             </div>
           </div>
 
-          {user && user._id?.toString() !== article.authorId?.toString() && (
+          {user && user.id?.toString() !== article.authorId?.toString() && (
             <button
               type="button"
               onClick={handleToggleFollow}
@@ -391,7 +391,7 @@ export default function KnowledgeReaderView() {
             {article.origin?.circleId || article.originDetails?.circleId ? 'Source Circle' : 'Published in Circle'}
           </span>
           <Link
-            to={`/circles/${encodeURIComponent(article.circleDetails.slug || article.circleDetails._id)}`}
+            to={`/circles/${encodeURIComponent(article.circleDetails.slug || article.circleDetails.id)}`}
             className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline dark:text-indigo-300"
           >
             {article.circleDetails.name}
@@ -646,8 +646,8 @@ export default function KnowledgeReaderView() {
               <div className="space-y-2.5">
                 {relatedArticles.map((rel) => (
                   <Link
-                    key={rel._id}
-                    to={`/knowledge/${rel._id}`}
+                    key={rel.id}
+                    to={`/knowledge/${rel.id}`}
                     className="block p-2.5 rounded-xl hover:bg-[#f7f7f8] dark:hover:bg-slate-800 transition-colors border border-transparent hover:border-[#e9e9ed] dark:hover:border-slate-700"
                   >
                     <span className="text-[10px] font-bold text-[#3f5ce8] uppercase">{rel.format || 'Guide'}</span>
@@ -664,7 +664,7 @@ export default function KnowledgeReaderView() {
       {reportingArticle && (
         <ReportModal
           targetType="knowledge"
-          targetId={article._id}
+          targetId={article.id}
           circleId={reportCircleId}
           onClose={() => setReportingArticle(false)}
         />

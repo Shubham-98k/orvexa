@@ -1,8 +1,3 @@
-import { Post } from '../models/Post.js';
-import { Discussion } from '../models/Discussion.js';
-import { KnowledgeArticle } from '../models/KnowledgeArticle.js';
-import { User } from '../models/User.js';
-
 /**
  * Calculates time-decayed trending score for an item:
  * trendingScore = (recentEngagementScore / ageDecayFactor) * qualityMultiplier
@@ -76,7 +71,7 @@ export function calculateForYouScore(item, type, followedUserIdsSet) {
  * Normalizes item to common feed item contract.
  */
 export function normalizeFeedItem(item, type, currentUser) {
-  const id = item._id.toString();
+  const id = item.id.toString();
   const createdAt = item.createdAt;
 
   if (type === 'discussion') {
@@ -84,12 +79,12 @@ export function normalizeFeedItem(item, type, currentUser) {
     const contributions = item.commentsCount || 0;
     const contributors = item.contributorsCount || 0;
     const viewerVote = currentUser && Array.isArray(item.voters)
-      ? (item.voters.some((v) => v.toString() === currentUser._id.toString()) ? 1 : 0)
+      ? (item.voters.some((v) => v.toString() === currentUser.id.toString()) ? 1 : 0)
       : 0;
 
     return {
       id,
-      _id: item._id,
+      id: item.id,
       type: 'discussion',
       contentType: 'discussion',
       title: item.title,
@@ -129,12 +124,12 @@ export function normalizeFeedItem(item, type, currentUser) {
   if (type === 'post') {
     const likes = Math.max(item.likeCount || 0, Array.isArray(item.likes) ? item.likes.length : 0);
     const hasLiked = currentUser && Array.isArray(item.likes)
-      ? item.likes.some((l) => l.toString() === currentUser._id.toString())
+      ? item.likes.some((l) => l.toString() === currentUser.id.toString())
       : false;
 
     return {
       id,
-      _id: item._id,
+      id: item.id,
       type: 'post',
       contentType: 'post',
       title: item.title || null,
@@ -172,12 +167,12 @@ export function normalizeFeedItem(item, type, currentUser) {
     );
     const saves = Math.max(item.savesCount || 0, item.saveCount || 0);
     const hasVotedHelpful = currentUser && Array.isArray(item.helpfulVoters)
-      ? item.helpfulVoters.some((v) => v.toString() === currentUser._id.toString())
+      ? item.helpfulVoters.some((v) => v.toString() === currentUser.id.toString())
       : Boolean(item.hasVotedHelpful);
 
     return {
       id,
-      _id: item._id,
+      id: item.id,
       type: 'knowledge',
       contentType: 'knowledge',
       title: item.title,

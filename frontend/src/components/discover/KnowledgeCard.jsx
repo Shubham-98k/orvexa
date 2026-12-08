@@ -4,7 +4,7 @@ import { apiPost } from '../../api/client';
 
 export default function KnowledgeCard({ article, onOpenReader }) {
   const [override, setOverride] = useState(null);
-  const activeOverride = override?.id === article._id ? override : null;
+  const activeOverride = override?.id === article.id ? override : null;
 
   const helpful = activeOverride?.helpful ?? (article.helpfulCount ?? article.helpfulVotes ?? 0);
   const voted = activeOverride?.voted ?? Boolean(article.hasVotedHelpful);
@@ -12,7 +12,7 @@ export default function KnowledgeCard({ article, onOpenReader }) {
 
   const handleHelpful = async () => {
     try {
-      const res = await apiPost(`/knowledge/${article._id}/helpful`, {});
+      const res = await apiPost(`/knowledge/${article.id}/helpful`, {});
       const nextHelpful =
         res?.helpfulCount !== undefined
           ? res.helpfulCount
@@ -20,10 +20,10 @@ export default function KnowledgeCard({ article, onOpenReader }) {
           ? res.helpfulVotes
           : helpful;
       const nextVoted = res?.helpful !== undefined ? Boolean(res.helpful) : !voted;
-      setOverride({ id: article._id, helpful: nextHelpful, voted: nextVoted, saved });
+      setOverride({ id: article.id, helpful: nextHelpful, voted: nextVoted, saved });
     } catch {
       setOverride({
-        id: article._id,
+        id: article.id,
         helpful: voted ? Math.max(0, helpful - 1) : helpful + 1,
         voted: !voted,
         saved,
@@ -33,10 +33,10 @@ export default function KnowledgeCard({ article, onOpenReader }) {
 
   const handleSave = async () => {
     try {
-      const res = await apiPost(`/knowledge/${article._id}/save`, {});
-      setOverride({ id: article._id, helpful, voted, saved: Boolean(res?.saved) });
+      const res = await apiPost(`/knowledge/${article.id}/save`, {});
+      setOverride({ id: article.id, helpful, voted, saved: Boolean(res?.saved) });
     } catch {
-      setOverride({ id: article._id, helpful, voted, saved: !saved });
+      setOverride({ id: article.id, helpful, voted, saved: !saved });
     }
   };
 
@@ -44,7 +44,7 @@ export default function KnowledgeCard({ article, onOpenReader }) {
 
   return (
     <LanternFeedItem
-      itemId={article._id}
+      itemId={article.id}
       targetType="knowledge"
       circleId={article.circleId}
       authorName={article.authorName || article.author?.displayName || 'Orvexa Member'}

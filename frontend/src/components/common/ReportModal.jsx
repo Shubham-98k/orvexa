@@ -31,7 +31,7 @@ export default function ReportModal({ targetType, targetId, circleId, onClose })
 
     try {
       setSubmitting(true);
-      const circleIdValue = circleId?._id || circleId;
+      const circleIdValue = circleId?.id || circleId;
       const endpoint = circleIdValue
         ? `/circles/${encodeURIComponent(circleIdValue)}/reports`
         : '/reports';

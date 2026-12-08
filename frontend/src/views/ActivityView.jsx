@@ -166,7 +166,7 @@ export default function ActivityView() {
             const isModeration = n.type === 'content_deleted' || n.type === 'moderation';
             return (
               <div
-                key={n._id}
+                key={n.id}
                 className={`border rounded-2xl p-4 flex items-start gap-3.5 transition-colors ${
                   isModeration
                     ? 'border-red-200 bg-red-50/60 dark:border-red-900/60 dark:bg-red-950/20'

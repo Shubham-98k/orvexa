@@ -107,29 +107,29 @@ export default function CircleDetailView() {
     if (!circle) return undefined;
     let active = true;
     const endpointByTab = {
-      Home: `/circles/${circle._id}/home`,
-      Posts: `/circles/${circle._id}/posts`,
-      Discussions: `/circles/${circle._id}/discussions`,
-      Knowledge: `/circles/${circle._id}/knowledge`,
-      Members: `/circles/${circle._id}/members`,
-      Activity: `/circles/${circle._id}/activity`,
-      Moderation: `/circles/${circle._id}/reports`,
-      Analytics: `/circles/${circle._id}/analytics`,
-      Invitations: `/circles/${circle._id}/invitations`,
+      Home: `/circles/${circle.id}/home`,
+      Posts: `/circles/${circle.id}/posts`,
+      Discussions: `/circles/${circle.id}/discussions`,
+      Knowledge: `/circles/${circle.id}/knowledge`,
+      Members: `/circles/${circle.id}/members`,
+      Activity: `/circles/${circle.id}/activity`,
+      Moderation: `/circles/${circle.id}/reports`,
+      Analytics: `/circles/${circle.id}/analytics`,
+      Invitations: `/circles/${circle.id}/invitations`,
     };
     const endpoint = endpointByTab[tab];
     if (!endpoint) return undefined;
     apiGet(endpoint)
       .then((response) => {
         if (active) {
-          setTabState({ circleId: circle._id, tab, data: response, error: '' });
+          setTabState({ circleId: circle.id, tab, data: response, error: '' });
           if (tab === 'Invitations') setInvitations(response.invitations || []);
         }
       })
       .catch((requestError) => {
         if (active) {
           setTabState({
-            circleId: circle._id,
+            circleId: circle.id,
             tab,
             data: null,
             error: requestError.message || `Unable to load Circle ${tab.toLowerCase()}.`,
@@ -145,9 +145,9 @@ export default function CircleDetailView() {
     if (!token) return undefined;
     const socket = io(getSocketUrl(), { auth: { token } });
     const onRemoved = (event) => {
-      if (event.circleId !== circle._id) return;
+      if (event.circleId !== circle.id) return;
       setCircleState({ circleId, circle: null, error: 'Your Circle membership has ended.' });
-      setTabState({ circleId: circle._id, tab: null, data: null, error: '' });
+      setTabState({ circleId: circle.id, tab: null, data: null, error: '' });
       showToast('Your Circle membership has ended.');
       navigate('/circles');
     };
@@ -157,7 +157,7 @@ export default function CircleDetailView() {
 
   useEffect(() => {
     if (!circle || !isManager(circle.role)) return;
-    apiGet(`/circles/${circle._id}/membership-requests`)
+    apiGet(`/circles/${circle.id}/membership-requests`)
       .then((response) => setRequests(response.requests || []))
       .catch((requestError) => showToast(requestError.message || 'Unable to load membership requests.'));
   }, [circle, showToast]);
@@ -171,7 +171,7 @@ export default function CircleDetailView() {
   useEffect(() => {
     if (!circle || !isManager(circle.role) || tab !== 'Members') return undefined;
     let active = true;
-    apiGet(`/circles/${circle._id}/members?status=banned`)
+    apiGet(`/circles/${circle.id}/members?status=banned`)
       .then((response) => {
         if (active) setBannedMembers(response.members || []);
       })
@@ -200,7 +200,7 @@ export default function CircleDetailView() {
 
   const handleJoin = async () => {
     try {
-      const response = await apiPost(`/circles/${circle._id}/join`, {});
+      const response = await apiPost(`/circles/${circle.id}/join`, {});
       setCircleState((previous) => ({
         ...previous,
         circle: {
@@ -219,7 +219,7 @@ export default function CircleDetailView() {
 
   const handleLeave = async () => {
     try {
-      await apiPost(`/circles/${circle._id}/leave`, {});
+      await apiPost(`/circles/${circle.id}/leave`, {});
       navigate('/circles');
       showToast('You left the Circle.');
     } catch (requestError) {
@@ -229,8 +229,8 @@ export default function CircleDetailView() {
 
   const handleRequest = async (requestId, decision) => {
     try {
-      await apiPost(`/circles/${circle._id}/membership-requests/${requestId}/${decision}`, {});
-      setRequests((previous) => previous.filter((request) => request._id !== requestId));
+      await apiPost(`/circles/${circle.id}/membership-requests/${requestId}/${decision}`, {});
+      setRequests((previous) => previous.filter((request) => request.id !== requestId));
       showToast(decision === 'approve' ? 'Membership approved.' : 'Request declined.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to update the request.');
@@ -239,7 +239,7 @@ export default function CircleDetailView() {
 
   const handleInvite = async (inviteeId) => {
     try {
-      await apiPost(`/circles/${circle._id}/invitations`, { inviteeId });
+      await apiPost(`/circles/${circle.id}/invitations`, { inviteeId });
       setInviteSearch('');
       setInviteSearchState({ query: '', users: [] });
       showToast('Invitation sent.');
@@ -250,8 +250,8 @@ export default function CircleDetailView() {
 
   const handleGenerateInviteLink = async () => {
     try {
-      const result = await apiPost(`/circles/${circle._id}/invite-link`, {});
-      const url = new URL(`/circles/${encodeURIComponent(circle._id)}`, window.location.origin);
+      const result = await apiPost(`/circles/${circle.id}/invite-link`, {});
+      const url = new URL(`/circles/${encodeURIComponent(circle.id)}`, window.location.origin);
       url.searchParams.set('invite', result.token);
       setInviteLink({ url: url.toString(), mode: result.mode, expiresAt: result.expiresAt });
       showToast('Circle link generated. It expires in 30 days.');
@@ -272,7 +272,7 @@ export default function CircleDetailView() {
 
   const handleRevokeInviteLink = async () => {
     try {
-      await apiDelete(`/circles/${circle._id}/invite-link`);
+      await apiDelete(`/circles/${circle.id}/invite-link`);
       setInviteLink(null);
       showToast('Circle link revoked.');
     } catch (requestError) {
@@ -282,7 +282,7 @@ export default function CircleDetailView() {
 
   const handleChangeRole = async (userId, role) => {
     try {
-      await apiPatch(`/circles/${circle._id}/members/${userId}/role`, { role });
+      await apiPatch(`/circles/${circle.id}/members/${userId}/role`, { role });
       await loadCircle();
       showToast('Circle role updated.');
     } catch (requestError) {
@@ -294,7 +294,7 @@ export default function CircleDetailView() {
     const reason = window.prompt(ban ? 'Reason for banning this member?' : 'Reason for removing this member?');
     if (reason === null || (ban && !reason.trim())) return;
     try {
-      const path = `/circles/${circle._id}/members/${userId}${ban ? '/ban' : ''}`;
+      const path = `/circles/${circle.id}/members/${userId}${ban ? '/ban' : ''}`;
       if (ban) await apiPost(path, { reason });
       else await apiDelete(path, { reason });
       await loadCircle();
@@ -307,14 +307,14 @@ export default function CircleDetailView() {
   const handleAnnouncement = async (event) => {
     event.preventDefault();
     try {
-      await apiPost(`/circles/${circle._id}/announcements`, {
+      await apiPost(`/circles/${circle.id}/announcements`, {
         title: announcementTitle,
         body: announcementBody,
       });
       setAnnouncementTitle('');
       setAnnouncementBody('');
-      const response = await apiGet(`/circles/${circle._id}/home`);
-      setTabState({ circleId: circle._id, tab: 'Home', data: response, error: '' });
+      const response = await apiGet(`/circles/${circle.id}/home`);
+      setTabState({ circleId: circle.id, tab: 'Home', data: response, error: '' });
       showToast('Announcement published.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to publish announcement.');
@@ -325,18 +325,18 @@ export default function CircleDetailView() {
     try {
       if (action === 'delete') {
         if (!window.confirm('Delete this announcement?')) return;
-        await apiDelete(`/circles/${circle._id}/announcements/${announcement._id}`);
+        await apiDelete(`/circles/${circle.id}/announcements/${announcement.id}`);
       } else if (action === 'pin') {
-        await apiPatch(`/circles/${circle._id}/announcements/${announcement._id}`, { pinned: !announcement.pinned });
+        await apiPatch(`/circles/${circle.id}/announcements/${announcement.id}`, { pinned: !announcement.pinned });
       } else {
         const title = window.prompt('Edit announcement title', announcement.title);
         if (title === null) return;
         const body = window.prompt('Edit announcement', announcement.body);
         if (body === null) return;
-        await apiPatch(`/circles/${circle._id}/announcements/${announcement._id}`, { title, body });
+        await apiPatch(`/circles/${circle.id}/announcements/${announcement.id}`, { title, body });
       }
-      const response = await apiGet(`/circles/${circle._id}/home`);
-      setTabState({ circleId: circle._id, tab: 'Home', data: response, error: '' });
+      const response = await apiGet(`/circles/${circle.id}/home`);
+      setTabState({ circleId: circle.id, tab: 'Home', data: response, error: '' });
       showToast(`Announcement ${action === 'delete' ? 'deleted' : action === 'pin' ? 'updated' : 'edited'}.`);
     } catch (requestError) {
       showToast(requestError.message || 'Unable to update announcement.');
@@ -345,10 +345,10 @@ export default function CircleDetailView() {
 
   const handleFeature = async (contentType, contentId) => {
     try {
-      await apiPost(`/circles/${circle._id}/featured`, { contentType, contentId });
-      const response = await apiGet(`/circles/${circle._id}/home`);
+      await apiPost(`/circles/${circle.id}/featured`, { contentType, contentId });
+      const response = await apiGet(`/circles/${circle.id}/home`);
       setTab('Home');
-      setTabState({ circleId: circle._id, tab: 'Home', data: response, error: '' });
+      setTabState({ circleId: circle.id, tab: 'Home', data: response, error: '' });
       showToast('Content featured in the Circle.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to feature this content.');
@@ -359,7 +359,7 @@ export default function CircleDetailView() {
     const reason = window.prompt(`Why are you reporting this ${targetType}?`);
     if (!reason?.trim()) return;
     try {
-      await apiPost(`/circles/${circle._id}/reports`, {
+      await apiPost(`/circles/${circle.id}/reports`, {
         targetType,
         targetId,
         reason: reason.trim(),
@@ -374,16 +374,16 @@ export default function CircleDetailView() {
     const reason = window.prompt(`Why are you removing this ${contentType}?`);
     if (!reason?.trim()) return;
     try {
-      await apiPost(`/circles/${circle._id}/moderation/content/${contentType}/${contentId}/delete`, { reason: reason.trim() });
+      await apiPost(`/circles/${circle.id}/moderation/content/${contentType}/${contentId}/delete`, { reason: reason.trim() });
       setTabState((previous) => ({
         ...previous,
         data: previous.data ? {
           ...previous.data,
-          posts: previous.data.posts?.filter((item) => item._id !== contentId),
-          discussions: previous.data.discussions?.filter((item) => item._id !== contentId),
-          knowledge: previous.data.knowledge?.filter((item) => item._id !== contentId),
+          posts: previous.data.posts?.filter((item) => item.id !== contentId),
+          discussions: previous.data.discussions?.filter((item) => item.id !== contentId),
+          knowledge: previous.data.knowledge?.filter((item) => item.id !== contentId),
           featured: previous.data.featured?.filter((item) =>
-            item.contentId?.toString() !== contentId && item.content?._id?.toString() !== contentId
+            item.contentId?.toString() !== contentId && item.content?.id?.toString() !== contentId
           ),
         } : previous.data,
       }));
@@ -397,21 +397,21 @@ export default function CircleDetailView() {
     if (updatedPost.status === 'deleted') {
       setTabState((previous) => ({
         ...previous,
-        data: previous.data ? { ...previous.data, posts: previous.data.posts?.filter((item) => item._id !== updatedPost._id) } : previous.data,
+        data: previous.data ? { ...previous.data, posts: previous.data.posts?.filter((item) => item.id !== updatedPost.id) } : previous.data,
       }));
       return;
     }
     setTabState((previous) => ({
       ...previous,
-      data: previous.data ? { ...previous.data, posts: previous.data.posts?.map((item) => item._id === updatedPost._id ? updatedPost : item) } : previous.data,
+      data: previous.data ? { ...previous.data, posts: previous.data.posts?.map((item) => item.id === updatedPost.id ? updatedPost : item) } : previous.data,
     }));
   };
 
   const handleUnfeature = async (featuredId) => {
     try {
-      await apiDelete(`/circles/${circle._id}/featured/${featuredId}`);
-      const response = await apiGet(`/circles/${circle._id}/home`);
-      setTabState({ circleId: circle._id, tab: 'Home', data: response, error: '' });
+      await apiDelete(`/circles/${circle.id}/featured/${featuredId}`);
+      const response = await apiGet(`/circles/${circle.id}/home`);
+      setTabState({ circleId: circle.id, tab: 'Home', data: response, error: '' });
       showToast('Featured content removed.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to remove featured content.');
@@ -424,11 +424,11 @@ export default function CircleDetailView() {
     if (nextIndex < 0 || nextIndex >= reordered.length) return;
     [reordered[index], reordered[nextIndex]] = [reordered[nextIndex], reordered[index]];
     try {
-      await apiPatch(`/circles/${circle._id}/featured/order`, {
-        orderedIds: reordered.map((item) => item._id),
+      await apiPatch(`/circles/${circle.id}/featured/order`, {
+        orderedIds: reordered.map((item) => item.id),
       });
-      const response = await apiGet(`/circles/${circle._id}/home`);
-      setTabState({ circleId: circle._id, tab: 'Home', data: response, error: '' });
+      const response = await apiGet(`/circles/${circle.id}/home`);
+      setTabState({ circleId: circle.id, tab: 'Home', data: response, error: '' });
     } catch (requestError) {
       showToast(requestError.message || 'Unable to reorder featured content.');
     }
@@ -436,8 +436,8 @@ export default function CircleDetailView() {
 
   const handleUnbanMember = async (userId) => {
     try {
-      await apiPost(`/circles/${circle._id}/members/${userId}/unban`, {});
-      setBannedMembers((previous) => previous.filter((member) => member.userId?._id !== userId));
+      await apiPost(`/circles/${circle.id}/members/${userId}/unban`, {});
+      setBannedMembers((previous) => previous.filter((member) => member.userId?.id !== userId));
       showToast('Member unbanned.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to unban this member.');
@@ -449,17 +449,17 @@ export default function CircleDetailView() {
     if (!muted && !reason?.trim()) return;
     try {
       if (muted) {
-        await apiPost(`/circles/${circle._id}/members/${userId}/unmute`, {});
+        await apiPost(`/circles/${circle.id}/members/${userId}/unmute`, {});
       } else {
         const durationHours = Number(window.prompt('Mute duration in hours (1–720)', '24'));
         if (!Number.isFinite(durationHours) || durationHours < 1 || durationHours > 720) return;
-        await apiPost(`/circles/${circle._id}/members/${userId}/mute`, {
+        await apiPost(`/circles/${circle.id}/members/${userId}/mute`, {
           reason: reason.trim(),
           durationMs: durationHours * 60 * 60 * 1000,
         });
       }
-      const response = await apiGet(`/circles/${circle._id}/members`);
-      setTabState({ circleId: circle._id, tab: 'Members', data: response, error: '' });
+      const response = await apiGet(`/circles/${circle.id}/members`);
+      setTabState({ circleId: circle.id, tab: 'Members', data: response, error: '' });
       showToast(muted ? 'Member unmuted.' : 'Member muted.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to update member mute.');
@@ -468,8 +468,8 @@ export default function CircleDetailView() {
 
   const handleCancelInvitation = async (invitationId) => {
     try {
-      await apiDelete(`/circles/${circle._id}/invitations/${invitationId}`);
-      setInvitations((previous) => previous.filter((item) => item._id !== invitationId));
+      await apiDelete(`/circles/${circle.id}/invitations/${invitationId}`);
+      setInvitations((previous) => previous.filter((item) => item.id !== invitationId));
       showToast('Invitation cancelled.');
     } catch (requestError) {
       showToast(requestError.message || 'Unable to cancel this invitation.');
@@ -506,11 +506,11 @@ export default function CircleDetailView() {
       updates.settings = settings;
     }
     try {
-      const response = await apiPatch(`/circles/${circle._id}`, updates);
+      const response = await apiPatch(`/circles/${circle.id}`, updates);
       setCircleState((previous) => ({ ...previous, circle: { ...previous.circle, ...response.circle } }));
       setCircleImageUploads((previous) => ({
         ...previous,
-        [circle._id]: { avatar: null, coverImage: null },
+        [circle.id]: { avatar: null, coverImage: null },
       }));
       showToast('Circle settings saved.');
     } catch (requestError) {
@@ -521,7 +521,7 @@ export default function CircleDetailView() {
   const setCircleImageUpload = (field, image) => {
     setCircleImageUploads((previous) => ({
       ...previous,
-      [circle._id]: { ...previous[circle._id], [field]: image },
+      [circle.id]: { ...previous[circle.id], [field]: image },
     }));
   };
 
@@ -539,7 +539,7 @@ export default function CircleDetailView() {
   const handleArchiveCircle = async () => {
     if (!window.confirm('Archive this Circle? Members will no longer be able to access it.')) return;
     try {
-      await apiDelete(`/circles/${circle._id}`);
+      await apiDelete(`/circles/${circle.id}`);
       showToast('Circle archived.');
       navigate('/circles');
     } catch (requestError) {
@@ -552,12 +552,12 @@ export default function CircleDetailView() {
       const body = action === 'remove_content'
         ? { action, actionTaken: reason }
         : { status: 'dismissed', actionTaken: reason };
-      const response = await apiPatch(`/circles/${circle._id}/reports/${report._id}`, body);
+      const response = await apiPatch(`/circles/${circle.id}/reports/${report.id}`, body);
       setTabState((previous) => ({
         ...previous,
         data: {
           ...previous.data,
-          reports: previous.data.reports.filter((item) => item._id !== report._id),
+          reports: previous.data.reports.filter((item) => item.id !== report.id),
           actions: [response.moderationAction, ...(previous.data.actions || [])].filter(Boolean).slice(0, 100),
         },
       }));
@@ -614,7 +614,7 @@ export default function CircleDetailView() {
   if (isManager(circle.role)) tabs.push('Invitations', 'Analytics');
   if (isModerator(circle.role)) tabs.push('Settings');
   const isStaticTab = ['About', 'Settings'].includes(tab);
-  const tabLoading = !isStaticTab && (tabState.circleId !== circle._id || tabState.tab !== tab);
+  const tabLoading = !isStaticTab && (tabState.circleId !== circle.id || tabState.tab !== tab);
   const data = tabLoading ? null : tabState.data;
   const error = tabLoading || isStaticTab ? '' : tabState.error;
   const posts = data?.posts || [];
@@ -721,13 +721,13 @@ export default function CircleDetailView() {
           {circle.joined && ['Posts', 'Discussions', 'Knowledge'].includes(tab) && (
             <div className="flex flex-wrap gap-2">
               {['Post', 'Discussion'].map((type) => (
-                <button key={type} onClick={() => onOpenCreate(type, circle._id)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#3f5ce8] px-3 py-2 text-xs font-bold text-white">
+                <button key={type} onClick={() => onOpenCreate(type, circle.id)} className="inline-flex items-center gap-1.5 rounded-xl bg-[#3f5ce8] px-3 py-2 text-xs font-bold text-white">
                   <Plus className="w-3.5 h-3.5" /> Create {type}
                 </button>
               ))}
               <button
                 type="button"
-                onClick={() => navigate(`/knowledge/studio?circleId=${encodeURIComponent(circle._id)}`)}
+                onClick={() => navigate(`/knowledge/studio?circleId=${encodeURIComponent(circle.id)}`)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#3f5ce8] px-3 py-2 text-xs font-bold text-white"
               >
                 <Plus className="w-3.5 h-3.5" /> Create Knowledge article
@@ -742,12 +742,12 @@ export default function CircleDetailView() {
                   <h2 className="text-sm font-bold text-[#17213f] dark:text-white">Featured in this Circle</h2>
                   <div className="mt-2 space-y-2">
                     {data.featured.map((item, index) => (
-                      <div key={item._id} className="flex items-start gap-2">
+                      <div key={item.id} className="flex items-start gap-2">
                         <ContentList items={[item.content]} type={item.contentType} />
                         {isManager(circle.role) && <div className="flex shrink-0 flex-col gap-1">
                           <button disabled={index === 0} onClick={() => handleFeaturedOrder(data.featured, index, -1)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] disabled:opacity-40">↑</button>
                           <button disabled={index === data.featured.length - 1} onClick={() => handleFeaturedOrder(data.featured, index, 1)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] disabled:opacity-40">↓</button>
-                          <button onClick={() => handleUnfeature(item._id)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] text-red-600">Remove</button>
+                          <button onClick={() => handleUnfeature(item.id)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] text-red-600">Remove</button>
                         </div>}
                       </div>
                     ))}
@@ -763,11 +763,11 @@ export default function CircleDetailView() {
                 </form>
               )}
               {(data?.announcements || []).map((announcement) => (
-                <article key={announcement._id} className="rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
+                <article key={announcement.id} className="rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
                   <h2 className="text-sm font-bold text-[#17213f] dark:text-white">{announcement.title}</h2>
                   <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-slate-600 dark:text-slate-300">{announcement.body}</p>
                   {announcement.pinned && <span className="mt-2 inline-block text-[10px] font-bold text-indigo-600 dark:text-indigo-300">Pinned</span>}
-                  {(isManager(circle.role) || announcement.authorId?.toString() === (user?._id || user?.id)?.toString()) && <div className="mt-3 flex gap-3 text-[10px] font-bold">
+                  {(isManager(circle.role) || announcement.authorId?.toString() === user?.id?.toString()) && <div className="mt-3 flex gap-3 text-[10px] font-bold">
                     <button onClick={() => handleAnnouncementAction(announcement, 'edit')} className="text-indigo-600 dark:text-indigo-300">Edit</button>
                     {isManager(circle.role) && <button onClick={() => handleAnnouncementAction(announcement, 'pin')} className="text-indigo-600 dark:text-indigo-300">{announcement.pinned ? 'Unpin' : 'Pin'}</button>}
                     <button onClick={() => handleAnnouncementAction(announcement, 'delete')} className="text-red-600 dark:text-red-400">Delete</button>
@@ -792,24 +792,24 @@ export default function CircleDetailView() {
                     <input value={inviteSearch} onChange={(event) => setInviteSearch(event.target.value)} placeholder="Search by name or username" className="mt-2 w-full rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-transparent px-3 py-2 text-xs font-normal text-[#17213f] dark:text-white" />
                   </label>
                   {inviteSearch.trim() && inviteSearchState.query !== inviteSearch && <p className="mt-2 text-[10px] text-slate-500">Searching…</p>}
-                  {inviteSearchState.query === inviteSearch && inviteSearchState.users.length > 0 && <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">{inviteSearchState.users.map((candidate) => <div key={candidate._id} className="flex items-center justify-between gap-2 py-2"><span className="text-xs text-slate-700 dark:text-slate-300">{candidate.displayName} · @{candidate.username}</span><button onClick={() => handleInvite(candidate._id)} className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Invite</button></div>)}</div>}
+                  {inviteSearchState.query === inviteSearch && inviteSearchState.users.length > 0 && <div className="mt-2 divide-y divide-slate-100 dark:divide-slate-800">{inviteSearchState.users.map((candidate) => <div key={candidate.id} className="flex items-center justify-between gap-2 py-2"><span className="text-xs text-slate-700 dark:text-slate-300">{candidate.displayName} · @{candidate.username}</span><button onClick={() => handleInvite(candidate.id)} className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Invite</button></div>)}</div>}
                 </div>
               )}
               {(data?.members || []).filter((member) => {
                 const query = memberSearch.trim().toLowerCase();
                 return !query || `${member.userId?.displayName || ''} ${member.userId?.username || ''}`.toLowerCase().includes(query);
               }).map((member) => (
-                <div key={member._id} className="flex items-center justify-between rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+                <div key={member.id} className="flex items-center justify-between rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
                   <div><p className="text-xs font-bold text-[#17213f] dark:text-white">{member.userId?.displayName || 'Member'}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">@{member.userId?.username || 'member'}</p></div>
                   <div className="flex items-center gap-2">
                     {isManager(circle.role) && member.role !== 'owner' && (circle.role === 'owner' || member.role !== 'admin') ? (
-                      <select value={member.role} onChange={(event) => handleChangeRole(member.userId?._id, event.target.value)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[10px] capitalize text-slate-600 dark:text-slate-300">
+                      <select value={member.role} onChange={(event) => handleChangeRole(member.userId?.id, event.target.value)} className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[10px] capitalize text-slate-600 dark:text-slate-300">
                         {['member', 'moderator', ...(circle.role === 'owner' ? ['admin'] : [])].map((role) => <option key={role} value={role}>{role}</option>)}
                       </select>
                     ) : <span className="text-[10px] font-semibold capitalize text-slate-500 dark:text-slate-400">{member.role}</span>}
-                    {(circle.role === 'owner' || circle.role === 'admin' || (circle.role === 'moderator' && circle.settings?.allowModeratorRemoval)) && member.role === 'member' && <button onClick={() => handleRemoveMember(member.userId?._id)} className="text-[10px] font-bold text-red-500">Remove</button>}
-                    {isManager(circle.role) && member.role === 'member' && <button onClick={() => handleRemoveMember(member.userId?._id, true)} className="text-[10px] font-bold text-red-500">Ban</button>}
-                    {isModerator(circle.role) && member.role === 'member' && <button onClick={() => handleMuteMember(member.userId?._id, Boolean(member.mutedUntil && new Date(member.mutedUntil) > new Date()))} className="text-[10px] font-bold text-amber-600 dark:text-amber-400">{member.mutedUntil && new Date(member.mutedUntil) > new Date() ? 'Unmute' : 'Mute'}</button>}
+                    {(circle.role === 'owner' || circle.role === 'admin' || (circle.role === 'moderator' && circle.settings?.allowModeratorRemoval)) && member.role === 'member' && <button onClick={() => handleRemoveMember(member.userId?.id)} className="text-[10px] font-bold text-red-500">Remove</button>}
+                    {isManager(circle.role) && member.role === 'member' && <button onClick={() => handleRemoveMember(member.userId?.id, true)} className="text-[10px] font-bold text-red-500">Ban</button>}
+                    {isModerator(circle.role) && member.role === 'member' && <button onClick={() => handleMuteMember(member.userId?.id, Boolean(member.mutedUntil && new Date(member.mutedUntil) > new Date()))} className="text-[10px] font-bold text-amber-600 dark:text-amber-400">{member.mutedUntil && new Date(member.mutedUntil) > new Date() ? 'Unmute' : 'Mute'}</button>}
                   </div>
                 </div>
               ))}
@@ -817,13 +817,13 @@ export default function CircleDetailView() {
               {isManager(circle.role) && requests.length > 0 && (
                 <div className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 p-4 space-y-2">
                   <h2 className="text-sm font-bold text-[#17213f] dark:text-white">Membership requests</h2>
-                  {requests.map((request) => <div key={request._id} className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><span>{request.userId?.displayName || 'Member'}</span><div className="flex gap-2"><button onClick={() => handleRequest(request._id, 'approve')} className="font-bold text-emerald-600">Approve</button><button onClick={() => handleRequest(request._id, 'reject')} className="font-bold text-red-600">Decline</button></div></div>)}
+                  {requests.map((request) => <div key={request.id} className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><span>{request.userId?.displayName || 'Member'}</span><div className="flex gap-2"><button onClick={() => handleRequest(request.id, 'approve')} className="font-bold text-emerald-600">Approve</button><button onClick={() => handleRequest(request.id, 'reject')} className="font-bold text-red-600">Decline</button></div></div>)}
                 </div>
               )}
               {isManager(circle.role) && bannedMembers.length > 0 && (
                 <div className="rounded-2xl border border-red-100 dark:border-red-900/40 p-4 space-y-2">
                   <h2 className="text-sm font-bold text-[#17213f] dark:text-white">Banned members</h2>
-                  {bannedMembers.map((member) => <div key={member._id} className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><span>{member.userId?.displayName || member.userId?.username || 'Member'}</span><button onClick={() => handleUnbanMember(member.userId?._id)} className="font-bold text-indigo-600 dark:text-indigo-400">Unban</button></div>)}
+                  {bannedMembers.map((member) => <div key={member.id} className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><span>{member.userId?.displayName || member.userId?.username || 'Member'}</span><button onClick={() => handleUnbanMember(member.userId?.id)} className="font-bold text-indigo-600 dark:text-indigo-400">Unban</button></div>)}
                 </div>
               )}
             </div>
@@ -842,7 +842,7 @@ export default function CircleDetailView() {
             </section>
           </div>}
           {tab === 'Invitations' && isManager(circle.role) && <div className="space-y-2">
-            {invitations.map((invitation) => <article key={invitation._id} className="flex items-center justify-between rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3"><div><p className="text-xs font-bold text-[#17213f] dark:text-white">{invitation.inviteeId?.displayName || 'Invited member'}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">@{invitation.inviteeId?.username || 'member'} · expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div><button onClick={() => handleCancelInvitation(invitation._id)} className="text-[10px] font-bold text-red-600">Cancel</button></article>)}
+            {invitations.map((invitation) => <article key={invitation.id} className="flex items-center justify-between rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3"><div><p className="text-xs font-bold text-[#17213f] dark:text-white">{invitation.inviteeId?.displayName || 'Invited member'}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">@{invitation.inviteeId?.username || 'member'} · expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div><button onClick={() => handleCancelInvitation(invitation.id)} className="text-[10px] font-bold text-red-600">Cancel</button></article>)}
             {invitations.length === 0 && <EmptyState text="No pending invitations." />}
           </div>}
           {tab === 'Settings' && isModerator(circle.role) && <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
@@ -885,7 +885,7 @@ export default function CircleDetailView() {
             <button className="rounded-lg bg-[#3f5ce8] px-4 py-2 text-xs font-bold text-white">Save settings</button>
             {circle.role === 'owner' && <button type="button" onClick={handleArchiveCircle} className="ml-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white">Archive Circle</button>}
           </form>}
-          {tab === 'Activity' && <div className="space-y-2">{(data?.activity || []).map((item) => <div key={`${item.type}-${item._id}`} className="rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-3"><p className="text-xs font-bold text-[#17213f] dark:text-white">{item.title || item.authorName || item.username || 'Circle activity'}</p><p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{item.type.replace('_', ' ')} · {new Date(item.createdAt).toLocaleString()}</p></div>)}</div>}
+          {tab === 'Activity' && <div className="space-y-2">{(data?.activity || []).map((item) => <div key={`${item.type}-${item.id}`} className="rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-3"><p className="text-xs font-bold text-[#17213f] dark:text-white">{item.title || item.authorName || item.username || 'Circle activity'}</p><p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{item.type.replace('_', ' ')} · {new Date(item.createdAt).toLocaleString()}</p></div>)}</div>}
           {tab === 'Moderation' && <div className="space-y-3">
             {reportedPost && (
               <div className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
@@ -909,7 +909,7 @@ export default function CircleDetailView() {
                     }}
                     onPostDeleted={(id) => {
                       setReportedPost(null);
-                      handlePostUpdated({ _id: id, status: 'deleted' });
+                      handlePostUpdated({ id: id, status: 'deleted' });
                     }}
                   />
                 </div>
@@ -917,14 +917,14 @@ export default function CircleDetailView() {
             )}
             {(data?.reports || []).map((report) => (
               <ReportModerationCard
-                key={report._id}
+                key={report.id}
                 report={report}
                 onOpenPost={handleOpenReportedPost}
                 onAction={handleReportAction}
               />
             ))}
             {(data?.reports || []).length === 0 && <EmptyState text="No pending Circle reports." />}
-            {(data?.actions || []).length > 0 && <section className="mt-6 space-y-2"><h2 className="text-sm font-bold text-[#17213f] dark:text-white">Moderation history</h2>{data.actions.map((action) => <article key={action._id} className="rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-3"><p className="text-xs font-bold text-[#17213f] dark:text-white">{action.action.replaceAll('_', ' ')}</p><p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{action.reason || 'No reason recorded'} · {new Date(action.createdAt).toLocaleString()}</p></article>)}</section>}
+            {(data?.actions || []).length > 0 && <section className="mt-6 space-y-2"><h2 className="text-sm font-bold text-[#17213f] dark:text-white">Moderation history</h2>{data.actions.map((action) => <article key={action.id} className="rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-3"><p className="text-xs font-bold text-[#17213f] dark:text-white">{action.action.replaceAll('_', ' ')}</p><p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{action.reason || 'No reason recorded'} · {new Date(action.createdAt).toLocaleString()}</p></article>)}</section>}
           </div>}
           {tab === 'Analytics' && <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{Object.entries(data?.analytics || {}).map(([key, value]) => <div key={key} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4"><p className="text-2xl font-extrabold text-[#17213f] dark:text-white">{value}</p><p className="text-[10px] capitalize text-slate-500 dark:text-slate-400">{key.replace(/([A-Z])/g, ' $1')}</p></div>)}</div>}
         </section>
@@ -941,23 +941,23 @@ function ContentList({ title, items = [], type, onFeature, onReport, onModerateD
       {items.map((item) => {
         if (type === 'post') {
           return (
-            <div key={item._id} className="max-w-[596px] space-y-2">
+            <div key={item.id} className="max-w-[596px] space-y-2">
               <PostCard
                 post={item}
                 onPostUpdated={onPostUpdated}
-                onPostDeleted={(id) => onPostUpdated?.({ _id: id, status: 'deleted' })}
+                onPostDeleted={(id) => onPostUpdated?.({ id: id, status: 'deleted' })}
               />
               {(onFeature || onReport || onModerateDelete) && (
                 <div className="flex gap-3 px-2">
-                  {onFeature && <button onClick={() => onFeature(type, item._id)} className="text-[10px] font-bold text-[#e66c68] hover:underline">Feature in Circle</button>}
-                  {onReport && <button onClick={() => onReport(type, item._id)} className="text-[10px] font-bold text-red-600 dark:text-red-400 hover:underline">Report</button>}
-                  {onModerateDelete && <button onClick={() => onModerateDelete(type, item._id)} className="text-[10px] font-bold text-red-700 dark:text-red-300 hover:underline">Remove</button>}
+                  {onFeature && <button onClick={() => onFeature(type, item.id)} className="text-[10px] font-bold text-[#e66c68] hover:underline">Feature in Circle</button>}
+                  {onReport && <button onClick={() => onReport(type, item.id)} className="text-[10px] font-bold text-red-600 dark:text-red-400 hover:underline">Report</button>}
+                  {onModerateDelete && <button onClick={() => onModerateDelete(type, item.id)} className="text-[10px] font-bold text-red-700 dark:text-red-300 hover:underline">Remove</button>}
                 </div>
               )}
             </div>
           );
         }
-        const href = type === 'knowledge' ? `/knowledge/${item._id}` : type === 'discussion' ? `/discussions/${item._id}` : null;
+        const href = type === 'knowledge' ? `/knowledge/${item.id}` : type === 'discussion' ? `/discussions/${item.id}` : null;
         const timestamp = item.createdAt || item.publishedAt;
         const publishedDate = timestamp ? new Date(timestamp).toLocaleDateString() : '';
         const rawBody = type === 'knowledge'
@@ -971,14 +971,14 @@ function ContentList({ title, items = [], type, onFeature, onReport, onModerateD
           .replace(/!\[[^\]]*\]\(https?:\/\/[^)]+\)/g, '')
           .trim();
         const content = <>{imageUrl && <img src={imageUrl} alt={item.title || 'Circle content image'} className="mb-3 max-h-64 w-full rounded-xl bg-slate-100 object-cover dark:bg-slate-800" onError={(event) => { event.currentTarget.hidden = true; }} />}<p className="text-sm font-bold text-[#17213f] dark:text-white">{item.title || 'Community post'}</p><p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">{body}</p><p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">{item.authorName || 'Circle member'} · {publishedDate}</p></>;
-        return <div key={item._id}>
+        return <div key={item.id}>
           {href
             ? <Link to={href} className="block rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</Link>
             : <article className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</article>}
           <div className="flex gap-3 px-2">
-            {onFeature && <button onClick={() => onFeature(type, item._id)} className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Feature in Circle</button>}
-            {onReport && <button onClick={() => onReport(type, item._id)} className="text-[10px] font-bold text-red-600 dark:text-red-400">Report</button>}
-            {onModerateDelete && <button onClick={() => onModerateDelete(type, item._id)} className="text-[10px] font-bold text-red-700 dark:text-red-300">Remove</button>}
+            {onFeature && <button onClick={() => onFeature(type, item.id)} className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Feature in Circle</button>}
+            {onReport && <button onClick={() => onReport(type, item.id)} className="text-[10px] font-bold text-red-600 dark:text-red-400">Report</button>}
+            {onModerateDelete && <button onClick={() => onModerateDelete(type, item.id)} className="text-[10px] font-bold text-red-700 dark:text-red-300">Remove</button>}
           </div>
         </div>;
       })}

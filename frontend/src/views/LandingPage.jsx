@@ -120,7 +120,7 @@ const HOW_IT_HELPS = [
 
 const FALLBACK_GUIDES = [
   {
-    _id: 'preview-k-1',
+    id: 'preview-k-1',
     title: 'How Small Teams Ship Reliable Software Without Burnout',
     summary:
       'Simple habits for clearer handoffs, calmer launches, and keeping systems easy to maintain.',
@@ -129,7 +129,7 @@ const FALLBACK_GUIDES = [
     readTime: '6 min read',
   },
   {
-    _id: 'preview-k-2',
+    id: 'preview-k-2',
     title: 'Building a Friendly Remote Team Culture That Actually Feels Human',
     summary:
       'Replace endless status meetings with clear notes, trust, and space for real conversations.',
@@ -138,7 +138,7 @@ const FALLBACK_GUIDES = [
     readTime: '5 min read',
   },
   {
-    _id: 'preview-k-3',
+    id: 'preview-k-3',
     title: 'Everyday Mental Models for Making Better Decisions',
     summary:
       'Easy ways to break down big problems and spot what really matters before you jump in.',
@@ -150,7 +150,7 @@ const FALLBACK_GUIDES = [
 
 const FALLBACK_CIRCLES = [
   {
-    _id: 'preview-c-1',
+    id: 'preview-c-1',
     slug: 'tech-enthusiasts',
     name: 'Tech Enthusiasts',
     category: 'Technology',
@@ -158,7 +158,7 @@ const FALLBACK_CIRCLES = [
     membersCount: 42,
   },
   {
-    _id: 'preview-c-2',
+    id: 'preview-c-2',
     slug: 'design-lovers',
     name: 'Design Lovers',
     category: 'Design',
@@ -166,7 +166,7 @@ const FALLBACK_CIRCLES = [
     membersCount: 31,
   },
   {
-    _id: 'preview-c-3',
+    id: 'preview-c-3',
     slug: 'ai-and-future',
     name: 'AI & Future',
     category: 'Everyday Tech',
@@ -635,8 +635,8 @@ export default function LandingPage() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 {guides.map((guide) => (
                   <Link
-                    key={guide._id}
-                    to={guide._id.startsWith('preview-') ? '/knowledge' : `/knowledge/${guide._id}`}
+                    key={guide.id}
+                    to={guide.id.startsWith('preview-') ? '/knowledge' : `/knowledge/${guide.id}`}
                     className="group flex flex-col justify-between rounded-lg border border-[#e9e9ed] dark:border-white/10 bg-white dark:bg-[#1b1726] p-5 transition-colors hover:border-[#3f5ce8]/60"
                   >
                     <div className="space-y-2">
@@ -686,11 +686,11 @@ export default function LandingPage() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 {circles.map((circle) => (
                   <Link
-                    key={circle._id}
+                    key={circle.id}
                     to={
-                      circle._id.startsWith('preview-')
+                      circle.id.startsWith('preview-')
                         ? '/circles'
-                        : `/circles/${encodeURIComponent(circle.slug || circle._id)}`
+                        : `/circles/${encodeURIComponent(circle.slug || circle.id)}`
                     }
                     className="group rounded-lg border border-[#e9e9ed] dark:border-white/10 bg-white dark:bg-[#1b1726] p-5 space-y-2 transition-colors hover:border-[#3f5ce8]/60"
                   >

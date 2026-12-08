@@ -15,7 +15,7 @@ export default function CirclesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [invitationState, setInvitationState] = useState({ userId: null, invitations: [] });
-  const userId = (user?._id || user?.id)?.toString() || null;
+  const userId = user?.id?.toString() || null;
   const invitations = invitationState.userId === userId ? invitationState.invitations : [];
 
   useEffect(() => {
@@ -63,8 +63,8 @@ export default function CirclesView() {
 
   const handleJoin = async (circle) => {
     try {
-      const response = await apiPost(`/circles/${circle._id}/join`, {});
-      setCircles((previous) => previous.map((item) => item._id === circle._id
+      const response = await apiPost(`/circles/${circle.id}/join`, {});
+      setCircles((previous) => previous.map((item) => item.id === circle.id
         ? { ...item, joined: response.joined, membershipStatus: response.status, membersCount: response.membersCount ?? item.membersCount }
         : item));
       showToast(response.status === 'pending' ? 'Join request sent.' : 'Joined Circle!');
@@ -75,10 +75,10 @@ export default function CirclesView() {
 
   const handleInvitation = async (invitation, decision) => {
     try {
-      await apiPost(`/circles/${invitation.circleId._id}/invitations/${invitation._id}/${decision}`, {});
+      await apiPost(`/circles/${invitation.circleId.id}/invitations/${invitation.id}/${decision}`, {});
       setInvitationState((previous) => ({
         ...previous,
-        invitations: previous.invitations.filter((item) => item._id !== invitation._id),
+        invitations: previous.invitations.filter((item) => item.id !== invitation.id),
       }));
       showToast(decision === 'accept' ? 'Circle invitation accepted.' : 'Invitation declined.');
     } catch (requestError) {
@@ -140,7 +140,7 @@ export default function CirclesView() {
           <h2 className="text-sm font-extrabold text-[#17213f] dark:text-white">Circle invitations</h2>
           <div className="mt-3 space-y-2">
             {invitations.map((invitation) => (
-              <div key={invitation._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-white/70 dark:bg-slate-900/60 p-3">
+              <div key={invitation.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-white/70 dark:bg-slate-900/60 p-3">
                 <div><p className="text-xs font-bold text-[#17213f] dark:text-white">{invitation.circleId?.name || 'Circle'}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">{invitation.circleId?.description}</p></div>
                 <div className="flex gap-2"><button onClick={() => handleInvitation(invitation, 'accept')} className="rounded-lg bg-[#3f5ce8] px-3 py-1.5 text-[10px] font-bold text-white">Accept</button><button onClick={() => handleInvitation(invitation, 'decline')} className="rounded-lg bg-slate-100 dark:bg-slate-800 px-3 py-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">Decline</button></div>
               </div>
@@ -173,8 +173,8 @@ export default function CirclesView() {
             <p className="mt-1">Try another search or create the first community.</p>
           </div>
         ) : circles.map((circle) => (
-          <article key={circle._id} className="border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
-            <Link to={`/circles/${circle.slug || circle._id}`} className="block">
+          <article key={circle.id} className="border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
+            <Link to={`/circles/${circle.slug || circle.id}`} className="block">
               <div className="h-24 flex items-center justify-between px-5 bg-gradient-to-r from-[#e9a49a] to-[#536be0] text-white">
                 {circle.coverImage
                   ? <img src={circle.coverImage} alt="" className="w-full h-full object-cover" />
@@ -199,7 +199,7 @@ export default function CirclesView() {
                 {circle.membershipStatus === 'pending' ? 'Request pending' : circle.joinPolicy === 'invite_only' ? 'Invite only' : circle.joinPolicy === 'approval_required' ? 'Approval required' : 'Open to join'}
               </span>
               {circle.joined ? (
-                <Link to={`/circles/${circle.slug || circle._id}`} className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#f0f1f4] dark:bg-slate-800 text-[#737b8d] dark:text-slate-300">View Circle</Link>
+                <Link to={`/circles/${circle.slug || circle.id}`} className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#f0f1f4] dark:bg-slate-800 text-[#737b8d] dark:text-slate-300">View Circle</Link>
               ) : circle.membershipStatus === 'pending' ? (
                 <button disabled className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">Requested</button>
               ) : (

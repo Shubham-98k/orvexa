@@ -1,68 +1,179 @@
-import { Report, AuditLog, Notification } from '../models/Notification.js';
-import { User } from '../models/User.js';
-import { Post } from '../models/Post.js';
-import { Discussion } from '../models/Discussion.js';
-import { KnowledgeArticle } from '../models/KnowledgeArticle.js';
-import { Circle } from '../models/Circle.js';
-import { DiscussionContribution } from '../models/DiscussionContribution.js';
-import { removeReportedContent } from '../services/reportModerationService.js';
-import { addReportNavigationDetails } from '../services/reportPresentationService.js';
-import mongoose from 'mongoose';
+import { query, withTransaction } from '../db/client.js';
 
-const isStaff = (user) => {
-  return (
-    user?.platformRole === 'admin' ||
-    user?.platformRole === 'moderator' ||
-    user?.role === 'admin' ||
-    user?.role === 'moderator'
-  );
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isStaff = (user) => ['admin', 'moderator'].includes(user?.platformRole) || ['admin', 'moderator'].includes(user?.role);
+const isAdmin = (user) => user?.platformRole === 'admin' || user?.role === 'admin';
+const parsePage = (value, fallback, maximum) => Math.min(
+  maximum,
+  Math.max(1, Number.parseInt(value, 10) || fallback)
+);
+const reportSelect = `
+  r.id::text AS "id",
+  jsonb_build_object('id', u.id::text, 'displayName', u.display_name, 'username', u.username) AS "reporterId",
+  COALESCE(NULLIF(u.display_name, ''), u.username, 'Member') AS "reporterName",
+  r.target_type AS "targetType", r.circle_id::text AS "circleId",
+  r.target_id::text AS "targetId", r.reason, r.details, r.status,
+  r.action_taken AS "actionTaken", r.moderator_id::text AS "moderatorId",
+  r.created_at AS "createdAt", r.updated_at AS "updatedAt",
+  CASE r.target_type
+    WHEN 'contribution' THEN (SELECT discussion_id::text FROM discussion_contributions WHERE id = r.target_id)
+    WHEN 'message' THEN (SELECT conversation_id::text FROM messages WHERE id = r.target_id)
+    ELSE NULL
+  END AS "targetParentId"`;
+
+const contentRemoval = {
+  post: { table: 'posts', status: 'deleted', label: 'post', author: 'author_id' },
+  discussion: { table: 'discussions', status: 'removed', label: 'discussion', author: 'author_id' },
+  contribution: { table: 'discussion_contributions', status: 'removed', label: 'discussion contribution', author: 'author_id' },
+  knowledge: { table: 'knowledge_articles', status: 'archived', label: 'Knowledge article', author: 'author_id' },
+  message: { table: 'messages', status: 'removed', label: 'message', author: 'sender_id' },
 };
 
-const isAdmin = (user) => {
-  return user?.platformRole === 'admin' || user?.role === 'admin';
+const removeGlobalReportedContent = async (client, report, actor, reason) => {
+  const config = contentRemoval[report.targetType];
+  if (!config) {
+    return { error: `Reported ${report.targetType} content cannot be removed from this queue.`, status: 400 };
+  }
+  let content;
+  let conversationId = null;
+  if (report.targetType === 'contribution') {
+    const result = await client.query(
+      `SELECT dc.author_id::text AS "authorId", dc.status AS "previousStatus",
+              d.circle_id::text AS "circleId"
+       FROM discussion_contributions dc
+       JOIN discussions d ON d.id = dc.discussion_id
+       WHERE dc.id = $1 FOR UPDATE OF dc`,
+      [report.targetId]
+    );
+    content = result.rows[0];
+  } else if (report.targetType === 'message') {
+    const result = await client.query(
+      `SELECT m.sender_id::text AS "authorId", m.moderation_status AS "previousStatus",
+              c.circle_id::text AS "circleId", c.id::text AS "conversationId",
+              c.last_message_id::text AS "lastMessageId", c.created_at AS "conversationCreatedAt"
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id
+       WHERE m.id = $1 AND c.type = 'direct'
+       FOR UPDATE OF m, c`,
+      [report.targetId]
+    );
+    content = result.rows[0];
+    conversationId = content?.conversationId;
+  } else {
+    const result = await client.query(
+      `SELECT author_id::text AS "authorId", circle_id::text AS "circleId",
+              status AS "previousStatus"
+       FROM ${config.table} WHERE id = $1 FOR UPDATE`,
+      [report.targetId]
+    );
+    content = result.rows[0];
+    if (report.targetType === 'knowledge' && !content?.circleId) {
+      const origin = await client.query(
+        'SELECT origin_circle_id::text AS id FROM knowledge_articles WHERE id = $1',
+        [report.targetId]
+      );
+      if (content) content.circleId = origin.rows[0]?.id ?? null;
+    }
+  }
+  if (!content) return { error: 'Reported content was not found.', status: 404 };
+  if (content.circleId) {
+    return { error: 'Circle content must be moderated by that Circle’s staff.', status: 403 };
+  }
+
+  if (report.targetType === 'message') {
+    await client.query(
+      `UPDATE messages SET moderation_status = 'removed', deleted_at = NOW(),
+              deleted_by = $2, updated_at = NOW() WHERE id = $1`,
+      [report.targetId, actor.id]
+    );
+    if (content.lastMessageId === report.targetId) {
+      const latestResult = await client.query(
+        `SELECT id, body, sender_id, created_at
+         FROM messages
+         WHERE conversation_id = $1 AND moderation_status = 'active'
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [conversationId]
+      );
+      const latest = latestResult.rows[0];
+      await client.query(
+        `UPDATE conversations SET last_message = $2, last_message_id = $3,
+                last_message_sender_id = $4, last_message_at = COALESCE($5, $6),
+                updated_at = NOW()
+         WHERE id = $1`,
+        [
+          conversationId, latest?.body || '', latest?.id ?? null,
+          latest?.sender_id ?? null, latest?.created_at ?? null,
+          content.conversationCreatedAt,
+        ]
+      );
+    }
+  } else {
+    await client.query(
+      `UPDATE ${config.table} SET status = $2, updated_at = NOW() WHERE id = $1`,
+      [report.targetId, config.status]
+    );
+  }
+  if (!content.authorId) return { error: 'The author of the reported content could not be identified.', status: 409 };
+  if (content.authorId !== actor.id) {
+    await client.query(
+      `INSERT INTO notifications (
+         recipient_id, actor_id, actor_name, actor_initials, actor_color,
+         type, title, message, reason, target_type, target_id
+       ) VALUES ($1, $2, $3, $4, $5, 'content_deleted', $6, $7, $7, $8, $9)`,
+      [
+        content.authorId, actor.id,
+        actor.displayName || actor.username || 'Moderation Team',
+        actor.initials || 'MOD', actor.avatarColor || 'purple',
+        `${config.label} removed by moderation`, reason,
+        report.targetType, report.targetId,
+      ]
+    );
+  }
+  return {
+    previousStatus: content.previousStatus || 'active',
+    newStatus: config.status,
+    authorId: content.authorId,
+  };
 };
 
 export const getAdminOverview = async (req, res, next) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ error: 'Admin access required' });
-    }
-
-    const globalReportFilter = { circleId: null };
-    const [userCount, postCount, discussionCount, knowledgeCount, circleCount, pendingReports] = await Promise.all([
-      User.countDocuments(),
-      Post.countDocuments(),
-      Discussion.countDocuments(),
-      KnowledgeArticle.countDocuments(),
-      Circle.countDocuments(),
-      Report.countDocuments({ ...globalReportFilter, status: 'pending' }),
+    if (!isStaff(req.user)) return res.status(403).json({ error: 'Admin access required' });
+    const [counts, reports, audit] = await Promise.all([
+      query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM users) AS users,
+           (SELECT COUNT(*)::int FROM posts) AS posts,
+           (SELECT COUNT(*)::int FROM discussions) AS discussions,
+           (SELECT COUNT(*)::int FROM knowledge_articles) AS knowledge,
+           (SELECT COUNT(*)::int FROM circles) AS circles,
+           (SELECT COUNT(*)::int FROM reports WHERE circle_id IS NULL AND status = 'pending') AS "pendingReports"`
+      ),
+      query(
+        `SELECT ${reportSelect}
+         FROM reports r JOIN users u ON u.id = r.reporter_id
+         WHERE r.circle_id IS NULL
+         ORDER BY r.created_at DESC LIMIT 10`
+      ),
+      query(
+        `SELECT id::text AS "id", actor_id::text AS "actorId",
+                actor_name AS "actorName", actor_role AS "actorRole",
+                action, target_type AS "targetType", target_id::text AS "targetId",
+                reason, metadata, created_at AS "createdAt"
+         FROM audit_logs ORDER BY created_at DESC LIMIT 10`
+      ),
     ]);
-
-    const reportRecords = await Report.find(globalReportFilter)
-      .populate('reporterId', 'displayName username')
-      .sort({ createdAt: -1 })
-      .limit(10)
-      .lean();
-    const recentReports = await addReportNavigationDetails(reportRecords);
-    const recentAudit = await AuditLog.find().sort({ createdAt: -1 }).limit(10).lean();
-
+    const stats = counts.rows[0];
     res.json({
-      stats: {
-        users: userCount,
-        posts: postCount,
-        discussions: discussionCount,
-        knowledge: knowledgeCount,
-        circles: circleCount,
-        pendingReports,
-      },
-      users: userCount,
-      posts: postCount,
-      discussions: discussionCount,
-      knowledge: knowledgeCount,
-      circles: circleCount,
-      reports: pendingReports,
-      recentReports,
-      recentAudit,
+      stats,
+      users: stats.users,
+      posts: stats.posts,
+      discussions: stats.discussions,
+      knowledge: stats.knowledge,
+      circles: stats.circles,
+      reports: stats.pendingReports,
+      recentReports: reports.rows,
+      recentAudit: audit.rows,
     });
   } catch (err) {
     next(err);
@@ -71,39 +182,35 @@ export const getAdminOverview = async (req, res, next) => {
 
 export const getAdminUsers = async (req, res, next) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ error: 'Staff access required' });
+    if (!isStaff(req.user)) return res.status(403).json({ error: 'Staff access required' });
+    const page = parsePage(req.query.page, 1, Number.MAX_SAFE_INTEGER);
+    const limit = parsePage(req.query.limit, 50, 100);
+    const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const role = typeof req.query.role === 'string' && req.query.role !== 'all' ? req.query.role : null;
+    if (role && !['user', 'moderator', 'admin'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid platform role' });
     }
-
-    const { q, role, page = 1, limit = 50 } = req.query;
-    let query = {};
-
-    if (q && q.trim()) {
-      const regex = new RegExp(q.trim(), 'i');
-      query.$or = [{ username: regex }, { displayName: regex }, { email: regex }];
-    }
-    if (role && role !== 'all') {
-      query.platformRole = role;
-    }
-
-    const skip = (Math.max(1, parseInt(page, 10)) - 1) * Math.min(100, parseInt(limit, 10));
-
-    const users = await User.find(query)
-      .select('username displayName email platformRole accountStatus followersCount followingCount createdAt')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(Math.min(100, parseInt(limit, 10)))
-      .lean();
-
-    const total = await User.countDocuments(query);
-
+    const params = [search || null, role];
+    const predicate = `($1::text IS NULL OR position(lower($1) IN lower(username)) > 0
+                       OR position(lower($1) IN lower(display_name)) > 0
+                       OR position(lower($1) IN lower(email)) > 0)
+                       AND ($2::text IS NULL OR platform_role::text = $2)`;
+    const [users, total] = await Promise.all([
+      query(
+        `SELECT id::text AS "id", username,
+                display_name AS "displayName", email, platform_role AS "platformRole",
+                account_status AS "accountStatus", followers_count AS "followersCount",
+                following_count AS "followingCount", created_at AS "createdAt"
+         FROM users WHERE ${predicate}
+         ORDER BY created_at DESC LIMIT $3 OFFSET $4`,
+        [...params, limit, (page - 1) * limit]
+      ),
+      query(`SELECT COUNT(*)::int AS total FROM users WHERE ${predicate}`, params),
+    ]);
     res.json({
-      users: users.map((u) => ({
-        ...u,
-        role: u.platformRole,
-      })),
-      total,
-      page: parseInt(page, 10),
+      users: users.rows.map((user) => ({ ...user, role: user.platformRole })),
+      total: total.rows[0].total,
+      page,
     });
   } catch (err) {
     next(err);
@@ -112,81 +219,129 @@ export const getAdminUsers = async (req, res, next) => {
 
 export const getAdminUserContent = async (req, res, next) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ error: 'Staff access required' });
-    }
+    if (!isStaff(req.user)) return res.status(403).json({ error: 'Staff access required' });
     const { userId } = req.params;
-    const targetUser = await User.findById(userId)
-      .select('username displayName email avatar avatarColor initials bio headline platformRole accountStatus createdAt')
-      .lean();
-
-    if (!targetUser) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-
+    if (!UUID.test(userId)) return res.status(404).json({ error: 'User not found' });
+    const userResult = await query(
+      `SELECT id::text AS "id", username, display_name AS "displayName",
+              email, avatar, avatar_color AS "avatarColor", initials, bio, headline,
+              platform_role AS "platformRole", account_status AS "accountStatus",
+              created_at AS "createdAt"
+       FROM users WHERE id = $1`,
+      [userId]
+    );
+    const targetUser = userResult.rows[0];
+    if (!targetUser) return res.status(404).json({ error: 'User not found' });
     const [posts, discussions, knowledge] = await Promise.all([
-      Post.find({ authorId: userId, status: { $ne: 'deleted' } }).sort({ createdAt: -1 }).lean(),
-      Discussion.find({ authorId: userId, status: { $ne: 'deleted' } }).sort({ createdAt: -1 }).lean(),
-      KnowledgeArticle.find({ authorId: userId, status: { $ne: 'deleted' } }).sort({ createdAt: -1 }).lean(),
+      query(
+        `SELECT p.id::text AS "id", p.author_id::text AS "authorId",
+                COALESCE(p.author_name, u.display_name) AS "authorName",
+                COALESCE(p.author_initials, u.initials) AS "authorInitials",
+                COALESCE(p.author_color, u.avatar_color) AS "authorColor",
+                p.circle_id::text AS "circleId", p.title, p.body, p.image_url AS "imageUrl",
+                p.tags, p.visibility, p.status, p.like_count AS "likeCount",
+                p.comment_count AS "commentCount", p.save_count AS "saveCount",
+                p.created_at AS "createdAt", p.updated_at AS "updatedAt"
+         FROM posts p JOIN users u ON u.id = p.author_id
+         WHERE p.author_id = $1 AND p.status <> 'deleted'
+         ORDER BY p.created_at DESC`,
+        [userId]
+      ),
+      query(
+        `SELECT d.id::text AS "id", d.author_id::text AS "authorId",
+                COALESCE(d.author_name, u.display_name) AS "authorName",
+                COALESCE(d.author_initials, u.initials) AS "authorInitials",
+                COALESCE(d.author_color, u.avatar_color) AS "authorColor",
+                d.circle_id::text AS "circleId", d.title, d.body, d.image_url AS "imageUrl",
+                d.category, d.tags, d.visibility, d.status, d.votes,
+                d.comments_count AS "commentsCount", d.contributors_count AS "contributorsCount",
+                d.created_at AS "createdAt", d.updated_at AS "updatedAt"
+         FROM discussions d JOIN users u ON u.id = d.author_id
+         WHERE d.author_id = $1
+         ORDER BY d.created_at DESC`,
+        [userId]
+      ),
+      query(
+        `SELECT k.id::text AS "id", k.author_id::text AS "authorId",
+                COALESCE(k.author_name, u.display_name) AS "authorName",
+                COALESCE(k.author_initials, u.initials) AS "authorInitials",
+                COALESCE(k.author_color, u.avatar_color) AS "authorColor",
+                k.circle_id::text AS "circleId", k.title, k.subtitle, k.summary,
+                k.content, k.body, k.cover_image AS "coverImage", k.format, k.category,
+                k.topics, k.tags, k.read_time AS "readTime",
+                k.reading_time_minutes AS "readingTimeMinutes", k.status,
+                k.helpful_votes AS "helpfulCount", k.save_count AS "savesCount",
+                k.published_at AS "publishedAt", k.created_at AS "createdAt",
+                k.updated_at AS "updatedAt"
+         FROM knowledge_articles k JOIN users u ON u.id = k.author_id
+         WHERE k.author_id = $1
+         ORDER BY k.created_at DESC`,
+        [userId]
+      ),
     ]);
-
-    res.json({
-      user: targetUser,
-      posts,
-      discussions,
-      knowledge,
-    });
+    res.json({ user: targetUser, posts: posts.rows, discussions: discussions.rows, knowledge: knowledge.rows });
   } catch (err) {
     next(err);
   }
 };
 
+const moderateDeleteContent = async ({
+  req, res, table, contentType, contentId, status, title, defaultReason, successMessage,
+}) => {
+  if (!isStaff(req.user)) return res.status(403).json({ error: 'Moderation privileges required' });
+  if (!UUID.test(contentId)) return res.status(404).json({ error: 'Content not found' });
+  const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
+    ? req.body.reason.trim()
+    : defaultReason;
+  const result = await withTransaction(async (client) => {
+    const content = await client.query(
+      `SELECT author_id::text AS "authorId", status AS "previousStatus"
+       FROM ${table} WHERE id = $1 FOR UPDATE`,
+      [contentId]
+    );
+    const row = content.rows[0];
+    if (!row) return { error: 'Content not found', statusCode: 404 };
+    await client.query(
+      `UPDATE ${table} SET status = $2, updated_at = NOW() WHERE id = $1`,
+      [contentId, status]
+    );
+    if (row.authorId !== req.user.id) {
+      await client.query(
+        `INSERT INTO notifications (
+           recipient_id, actor_id, actor_name, actor_initials, type, title,
+           message, reason, target_type, target_id, time_text
+         ) VALUES ($1, $2, $3, $4, 'content_deleted', $5, $6, $6, $7, $8, 'Just now')`,
+        [
+          row.authorId, req.user.id,
+          req.user.displayName || req.user.username || 'Moderation Team',
+          req.user.initials || 'MOD', title, reason, contentType, contentId,
+        ]
+      );
+    }
+    await client.query(
+      `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata)
+       VALUES ($1, $2, $3, 'content_deleted', $4, $5, $6, $7::jsonb)`,
+      [
+        req.user.id, req.user.displayName || req.user.username,
+        req.user.platformRole || req.user.role, contentType, contentId, reason,
+        JSON.stringify({ previousStatus: row.previousStatus, newStatus: status }),
+      ]
+    );
+    return { success: true };
+  });
+  if (result.error) return res.status(result.statusCode).json({ error: result.error });
+  return res.json({ success: true, message: successMessage });
+};
+
 export const moderateDeleteKnowledgeArticle = async (req, res, next) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ error: 'Moderation privileges required' });
-    }
-
-    const article = await KnowledgeArticle.findById(req.params.articleId);
-    if (!article) return res.status(404).json({ error: 'Article not found' });
-
-    const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
-      ? req.body.reason.trim()
-      : 'Your article was removed by moderation for violating community standards.';
-    article.status = 'archived';
-    await article.save();
-
-    if (article.authorId && article.authorId.toString() !== req.user._id.toString()) {
-      try {
-        await Notification.create({
-          recipientId: article.authorId,
-          actorId: req.user._id,
-          actorName: req.user.displayName || req.user.username || 'Moderation Team',
-          actorInitials: req.user.initials || 'MOD',
-          type: 'content_deleted',
-          title: 'Article removed by moderation',
-          message: reason,
-          reason,
-          targetType: 'knowledge',
-          targetId: article._id,
-          timeText: 'Just now',
-        });
-      } catch (notificationError) {
-        console.error('Failed to create moderation notification:', notificationError);
-      }
-    }
-
-    await AuditLog.create({
-      actorId: req.user._id,
-      actorName: req.user.displayName || req.user.username,
-      actorRole: req.user.platformRole || req.user.role,
-      action: 'content_deleted',
-      targetType: 'knowledge',
-      targetId: article._id,
-      reason,
+    return await moderateDeleteContent({
+      req, res, table: 'knowledge_articles', contentType: 'knowledge',
+      contentId: req.params.articleId, status: 'archived',
+      title: 'Article removed by moderation',
+      defaultReason: 'Your article was removed by moderation for violating community standards.',
+      successMessage: 'Knowledge article removed by moderation',
     });
-
-    res.json({ success: true, message: 'Knowledge article removed by moderation' });
   } catch (err) {
     next(err);
   }
@@ -194,50 +349,13 @@ export const moderateDeleteKnowledgeArticle = async (req, res, next) => {
 
 export const moderateDeleteDiscussion = async (req, res, next) => {
   try {
-    if (!isStaff(req.user)) {
-      return res.status(403).json({ error: 'Moderation privileges required' });
-    }
-
-    const discussion = await Discussion.findById(req.params.discussionId);
-    if (!discussion) return res.status(404).json({ error: 'Discussion not found' });
-
-    const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
-      ? req.body.reason.trim()
-      : 'Your discussion was removed by moderation for violating community standards.';
-    discussion.status = 'removed';
-    await discussion.save();
-
-    if (discussion.authorId && discussion.authorId.toString() !== req.user._id.toString()) {
-      try {
-        await Notification.create({
-          recipientId: discussion.authorId,
-          actorId: req.user._id,
-          actorName: req.user.displayName || req.user.username || 'Moderation Team',
-          actorInitials: req.user.initials || 'MOD',
-          type: 'content_deleted',
-          title: 'Discussion removed by moderation',
-          message: reason,
-          reason,
-          targetType: 'discussion',
-          targetId: discussion._id,
-          timeText: 'Just now',
-        });
-      } catch (notificationError) {
-        console.error('Failed to create moderation notification:', notificationError);
-      }
-    }
-
-    await AuditLog.create({
-      actorId: req.user._id,
-      actorName: req.user.displayName || req.user.username,
-      actorRole: req.user.platformRole || req.user.role,
-      action: 'content_deleted',
-      targetType: 'discussion',
-      targetId: discussion._id,
-      reason,
+    return await moderateDeleteContent({
+      req, res, table: 'discussions', contentType: 'discussion',
+      contentId: req.params.discussionId, status: 'removed',
+      title: 'Discussion removed by moderation',
+      defaultReason: 'Your discussion was removed by moderation for violating community standards.',
+      successMessage: 'Discussion removed by moderation',
     });
-
-    res.json({ success: true, message: 'Discussion removed by moderation' });
   } catch (err) {
     next(err);
   }
@@ -248,36 +366,33 @@ export const updateUserRole = async (req, res, next) => {
     if (!isAdmin(req.user)) {
       return res.status(403).json({ error: 'Only full administrators can change user roles' });
     }
-
     const { userId } = req.params;
-    const { role } = req.body;
-
+    const { role } = req.body || {};
     if (!['user', 'moderator', 'admin'].includes(role)) {
       return res.status(400).json({ error: 'Invalid platform role' });
     }
-
-    if (userId === req.user._id.toString() && role !== 'admin') {
+    if (userId === req.user.id && role !== 'admin') {
       return res.status(400).json({ error: 'You cannot revoke your own admin status' });
     }
-
-    const user = await User.findById(userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
-
-    const previousRole = user.platformRole;
-    user.platformRole = role;
-    await user.save();
-
-    await AuditLog.create({
-      actorId: req.user._id,
-      actorName: req.user.displayName,
-      actorRole: 'admin',
-      action: 'update_user_role',
-      targetType: 'user',
-      targetId: user._id,
-      reason: `Changed role from ${previousRole} to ${role}`,
+    if (!UUID.test(userId)) return res.status(404).json({ error: 'User not found' });
+    const result = await withTransaction(async (client) => {
+      const updated = await client.query(
+        `UPDATE users SET platform_role = $2, updated_at = NOW()
+         WHERE id = $1
+         RETURNING id::text AS id, username, platform_role AS "platformRole"`,
+        [userId, role]
+      );
+      const user = updated.rows[0];
+      if (!user) return null;
+      await client.query(
+        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason)
+         VALUES ($1, $2, 'admin', 'update_user_role', 'user', $3, $4)`,
+        [req.user.id, req.user.displayName || req.user.username, userId, `Changed role to ${role}`]
+      );
+      return user;
     });
-
-    res.json({ success: true, user: { id: user._id, username: user.username, platformRole: user.platformRole, role: user.platformRole } });
+    if (!result) return res.status(404).json({ error: 'User not found' });
+    res.json({ success: true, user: { ...result, role: result.platformRole } });
   } catch (err) {
     next(err);
   }
@@ -285,38 +400,32 @@ export const updateUserRole = async (req, res, next) => {
 
 export const updateUserStatus = async (req, res, next) => {
   try {
-    if (req.user?.platformRole !== 'admin' && req.user?.role !== 'admin') {
-      return res.status(403).json({ error: 'Admin access required' });
-    }
-
+    if (!isAdmin(req.user)) return res.status(403).json({ error: 'Admin access required' });
     const { userId } = req.params;
-    const { status } = req.body;
-
+    const { status } = req.body || {};
     if (!['active', 'restricted', 'suspended', 'banned'].includes(status)) {
       return res.status(400).json({ error: 'Invalid account status' });
     }
-
-    if (userId === req.user._id.toString()) {
-      return res.status(400).json({ error: 'You cannot suspend or ban your own account' });
-    }
-
-    const user = await User.findById(userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
-
-    user.accountStatus = status;
-    await user.save();
-
-    await AuditLog.create({
-      actorId: req.user._id,
-      actorName: req.user.displayName,
-      actorRole: 'admin',
-      action: 'update_account_status',
-      targetType: 'user',
-      targetId: user._id,
-      reason: `Account status set to ${status}`,
+    if (userId === req.user.id) return res.status(400).json({ error: 'You cannot suspend or ban your own account' });
+    if (!UUID.test(userId)) return res.status(404).json({ error: 'User not found' });
+    const result = await withTransaction(async (client) => {
+      const updated = await client.query(
+        `UPDATE users SET account_status = $2, updated_at = NOW()
+         WHERE id = $1
+         RETURNING id::text AS id, username, account_status AS "accountStatus"`,
+        [userId, status]
+      );
+      const user = updated.rows[0];
+      if (!user) return null;
+      await client.query(
+        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason)
+         VALUES ($1, $2, 'admin', 'update_account_status', 'user', $3, $4)`,
+        [req.user.id, req.user.displayName || req.user.username, userId, `Account status set to ${status}`]
+      );
+      return user;
     });
-
-    res.json({ success: true, user: { id: user._id, username: user.username, accountStatus: user.accountStatus } });
+    if (!result) return res.status(404).json({ error: 'User not found' });
+    res.json({ success: true, user: result });
   } catch (err) {
     next(err);
   }
@@ -324,52 +433,74 @@ export const updateUserStatus = async (req, res, next) => {
 
 export const updateReport = async (req, res, next) => {
   try {
-    if (req.user?.platformRole !== 'admin' && req.user?.platformRole !== 'moderator') {
+    if (!['admin', 'moderator'].includes(req.user?.platformRole)) {
       return res.status(403).json({ error: 'Moderation privileges required' });
     }
-
     const { reportId } = req.params;
-    const { status, actionTaken, action } = req.body;
-    const isRemoval = action === 'remove_content';
+    const { status, action, actionTaken } = req.body || {};
+    const removeContent = action === 'remove_content';
     const reason = typeof actionTaken === 'string' ? actionTaken.trim().slice(0, 1000) : '';
-
-    if (action !== undefined && !isRemoval) {
-      return res.status(400).json({ error: 'Invalid moderation action' });
-    }
-    if (!isRemoval && !['in_review', 'actioned', 'dismissed'].includes(status)) {
+    if (action !== undefined && !removeContent) return res.status(400).json({ error: 'Invalid moderation action' });
+    if (!removeContent && !['in_review', 'actioned', 'dismissed'].includes(status)) {
       return res.status(400).json({ error: 'Invalid report status' });
     }
-    if (isRemoval && !reason) {
+    if (removeContent && !reason) {
       return res.status(400).json({ error: 'A removal reason is required and will be sent to the content author' });
     }
-
-    const report = await Report.findById(reportId);
-    if (!report) return res.status(404).json({ error: 'Report not found' });
-    if (report.circleId) {
-      return res.status(403).json({ error: 'Circle reports must be handled by that Circle’s moderators' });
-    }
-
-    const removal = isRemoval
-      ? await removeReportedContent({ report, actor: req.user, reason })
-      : null;
-    const finalStatus = isRemoval ? 'actioned' : status;
-    report.status = finalStatus;
-    report.actionTaken = reason || actionTaken || '';
-    report.moderatorId = req.user._id;
-    await report.save();
-
-    await AuditLog.create({
-      actorId: req.user._id,
-      actorName: req.user.displayName,
-      actorRole: req.user.platformRole,
-      action: isRemoval ? 'report_content_removed' : `report_${finalStatus}`,
-      targetType: report.targetType,
-      targetId: report.targetId,
-      reason: reason || `Report marked as ${finalStatus}`,
-      ...(removal ? { metadata: { previousStatus: removal.previousStatus, newStatus: removal.newStatus } } : {}),
+    if (!UUID.test(reportId)) return res.status(404).json({ error: 'Report not found' });
+    const result = await withTransaction(async (client) => {
+      const selected = await client.query(
+        `SELECT id::text AS id, reporter_id::text AS "reporterId",
+                target_type AS "targetType", target_id::text AS "targetId",
+                circle_id::text AS "circleId", reason, details, status,
+                action_taken AS "actionTaken"
+         FROM reports WHERE id = $1 FOR UPDATE`,
+        [reportId]
+      );
+      const report = selected.rows[0];
+      if (!report) return { error: 'Report not found', statusCode: 404 };
+      if (report.circleId) {
+        return { error: 'Circle reports must be handled by that Circle’s moderators', statusCode: 403 };
+      }
+      const removal = removeContent
+        ? await removeGlobalReportedContent(client, report, req.user, reason)
+        : null;
+      if (removal?.error) return { error: removal.error, statusCode: removal.status };
+      const finalStatus = removeContent ? 'actioned' : status;
+      const actionReason = reason || actionTaken || '';
+      const updated = await client.query(
+        `UPDATE reports SET status = $2, action_taken = $3,
+                moderator_id = $4, updated_at = NOW()
+         WHERE id = $1
+         RETURNING id::text AS "id",
+                   reporter_id::text AS "reporterId", target_type AS "targetType",
+                   target_id::text AS "targetId", circle_id::text AS "circleId",
+                   reason, details, status, action_taken AS "actionTaken",
+                   moderator_id::text AS "moderatorId", created_at AS "createdAt",
+                   updated_at AS "updatedAt"`,
+        [reportId, finalStatus, actionReason, req.user.id]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (
+           actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+        [
+          req.user.id, req.user.displayName || req.user.username, req.user.platformRole,
+          removeContent ? 'report_content_removed' : `report_${finalStatus}`,
+          report.targetType, report.targetId,
+          actionReason || `Report marked as ${finalStatus}`,
+          JSON.stringify({
+            ...(removal ? { previousStatus: removal.previousStatus, newStatus: removal.newStatus } : {}),
+          }),
+        ]
+      );
+      return {
+        report: updated.rows[0],
+        ...(removal ? { removedStatus: removal.newStatus } : {}),
+      };
     });
-
-    res.json({ success: true, report, ...(removal ? { removedStatus: removal.newStatus } : {}) });
+    if (result.error) return res.status(result.statusCode).json({ error: result.error });
+    res.json({ success: true, ...result });
   } catch (err) {
     next(err);
   }
@@ -377,18 +508,9 @@ export const updateReport = async (req, res, next) => {
 
 export const submitReport = async (req, res, next) => {
   try {
-    const { targetType, targetId, reason, details } = req.body;
-    const targetModels = new Map([
-      ['post', Post],
-      ['discussion', Discussion],
-      ['contribution', DiscussionContribution],
-      ['knowledge', KnowledgeArticle],
-      ['circle', Circle],
-      ['user', User],
-    ]);
-    const TargetModel = targetModels.get(targetType);
-
-    if (!TargetModel || !mongoose.Types.ObjectId.isValid(targetId)) {
+    const { targetType, targetId, reason, details } = req.body || {};
+    const allowed = ['post', 'discussion', 'contribution', 'knowledge', 'circle', 'user'];
+    if (!allowed.includes(targetType) || !UUID.test(String(targetId || ''))) {
       return res.status(400).json({ error: 'Invalid report target' });
     }
     if (typeof reason !== 'string' || !reason.trim() || reason.trim().length > 100) {
@@ -397,37 +519,40 @@ export const submitReport = async (req, res, next) => {
     if (details !== undefined && (typeof details !== 'string' || details.length > 1000)) {
       return res.status(400).json({ error: 'Report details must be 1000 characters or fewer' });
     }
-
-    const target = await TargetModel.findById(targetId);
+    const targetSql = {
+      post: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM posts WHERE id = $1`,
+      discussion: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM discussions WHERE id = $1`,
+      contribution: `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId"
+                     FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id
+                     WHERE dc.id = $1`,
+      knowledge: `SELECT author_id::text AS "authorId",
+                         COALESCE(circle_id, origin_circle_id)::text AS "circleId"
+                  FROM knowledge_articles WHERE id = $1`,
+      circle: 'SELECT NULL::text AS "authorId", NULL::text AS "circleId" FROM circles WHERE id = $1',
+      user: 'SELECT NULL::text AS "authorId", NULL::text AS "circleId" FROM users WHERE id = $1',
+    }[targetType];
+    const targetResult = await query(targetSql, [targetId]);
+    const target = targetResult.rows[0];
     if (!target) return res.status(404).json({ error: 'Report target not found' });
-
-    if (
-      ['post', 'discussion', 'contribution', 'knowledge'].includes(targetType) &&
-      target.authorId?.toString() === req.user._id.toString()
-    ) {
+    if (['post', 'discussion', 'contribution', 'knowledge'].includes(targetType) && target.authorId === req.user.id) {
       return res.status(400).json({ error: 'You cannot report your own content' });
     }
-
-    let targetCircleId = target.circleId || (targetType === 'knowledge' ? target.origin?.circleId : null);
-    if (targetType === 'contribution') {
-      const discussion = await Discussion.findById(target.discussionId).select('circleId').lean();
-      targetCircleId = discussion?.circleId || null;
-    }
-    if (targetCircleId) {
+    if (target.circleId) {
       return res.status(400).json({
         error: 'This content belongs to a Circle. Report it through the Circle so its moderators receive the report.',
         code: 'CIRCLE_REPORT_REQUIRED',
       });
     }
-
-    const report = await Report.create({
-      reporterId: req.user._id,
-      targetType,
-      targetId: target._id,
-      reason: reason.trim(),
-      details: details?.trim() || '',
-    });
-    res.status(201).json({ report, message: 'Report submitted for moderation review' });
+    const result = await query(
+      `INSERT INTO reports (reporter_id, target_type, target_id, reason, details)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id::text AS "id",
+                 reporter_id::text AS "reporterId", target_type AS "targetType",
+                 target_id::text AS "targetId", circle_id::text AS "circleId",
+                 reason, details, status, created_at AS "createdAt"`,
+      [req.user.id, targetType, targetId, reason.trim(), details?.trim() || '']
+    );
+    res.status(201).json({ report: result.rows[0], message: 'Report submitted for moderation review' });
   } catch (err) {
     next(err);
   }

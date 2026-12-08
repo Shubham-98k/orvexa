@@ -1,5 +1,7 @@
 import jwt from 'jsonwebtoken';
-import { User } from '../models/User.js';
+import { findUserById } from '../repositories/userRepo.js';
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const generateToken = (userId) => {
   const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
@@ -9,21 +11,27 @@ export const generateToken = (userId) => {
 };
 
 export const requireAuth = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+
+  if (!token) {
+    return res.status(401).json({ error: 'Authentication required. Please log in.' });
+  }
+
+  let decoded;
   try {
-    let token = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.split(' ')[1];
-    }
-
-    if (!token) {
-      return res.status(401).json({ error: 'Authentication required. Please log in.' });
-    }
-
     const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
-    const decoded = jwt.verify(token, secret);
-    const user = await User.findById(decoded.id).select('-passwordHash');
+    decoded = jwt.verify(token, secret);
+  } catch (error) {
+    return res.status(401).json({ error: 'Invalid or expired session. Please log in.' });
+  }
 
+  if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string' || !uuidPattern.test(decoded.id)) {
+    return res.status(401).json({ error: 'User session invalid. Please log in again.' });
+  }
+
+  try {
+    const user = await findUserById(decoded.id);
     if (!user) {
       return res.status(401).json({ error: 'User session invalid. Please log in again.' });
     }
@@ -33,26 +41,33 @@ export const requireAuth = async (req, res, next) => {
     }
 
     req.user = user;
-    next();
+    return next();
   } catch (error) {
-    return res.status(401).json({ error: 'Invalid or expired session. Please log in.' });
+    return next(error);
   }
 };
 
 export const optionalAuth = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) return next();
+
+  let decoded;
   try {
-    let token = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.split(' ')[1];
-    }
-    if (token) {
-      const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
-      const decoded = jwt.verify(token, secret);
-      req.user = await User.findById(decoded.id).select('-passwordHash');
-    }
-  } catch {
-    // Continue as guest
+    const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
+    decoded = jwt.verify(token, secret);
+  } catch (error) {
+    return next();
   }
-  next();
+
+  if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string' || !uuidPattern.test(decoded.id)) {
+    return next();
+  }
+
+  try {
+    req.user = await findUserById(decoded.id) ?? undefined;
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 };

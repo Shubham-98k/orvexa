@@ -23,7 +23,7 @@ export default function PeopleView() {
         .then((res) => {
           const raw = res?.users || [];
           // Exclude current user from results if logged in
-          const filtered = user ? raw.filter((p) => p._id !== user.id && p._id !== user._id && p.username !== user.username) : raw;
+          const filtered = user ? raw.filter((p) => p.id !== user.id && p.username !== user.username) : raw;
           setPeople(filtered);
         })
         .catch((err) => {
@@ -44,7 +44,7 @@ export default function PeopleView() {
       const res = await apiPost(`/users/${targetUserId}/follow`, {});
       setPeople((prev) =>
         prev.map((p) =>
-          p._id === targetUserId
+          p.id === targetUserId
             ? { ...p, isFollowing: res.isFollowing, followersCount: res.followersCount }
             : p
         )
@@ -115,10 +115,10 @@ export default function PeopleView() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {people.map((person) => {
-            const isSelf = user && (user.id === person._id || user._id === person._id);
+            const isSelf = user && user.id === person.id;
             return (
               <div
-                key={person._id}
+                key={person.id}
                 className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between space-y-4 shadow-2xs hover:shadow-sm transition-shadow"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -144,7 +144,7 @@ export default function PeopleView() {
 
                   {!isSelf && (
                     <button
-                      onClick={() => handleToggleFollowUser(person._id)}
+                      onClick={() => handleToggleFollowUser(person.id)}
                       className={`text-xs font-bold px-3.5 py-1.5 rounded-xl flex items-center gap-1 transition-all cursor-pointer ${
                         person.isFollowing
                           ? 'bg-[#f7f7f8] dark:bg-slate-800 hover:bg-[#fee2e2] dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 text-[#17213f] dark:text-slate-200 border border-[#e9e9ed] dark:border-slate-700'

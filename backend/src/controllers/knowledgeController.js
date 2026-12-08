@@ -1,125 +1,744 @@
-import { KnowledgeArticle, parseKnowledgeContentToBlocks } from '../models/KnowledgeArticle.js';
-import { KnowledgeDraft } from '../models/KnowledgeDraft.js';
-import { KnowledgeVersion } from '../models/KnowledgeVersion.js';
-import { SourceSnapshot } from '../models/SourceSnapshot.js';
-import { SourceAnalysis } from '../models/SourceAnalysis.js';
-import { Discussion } from '../models/Discussion.js';
-import { DiscussionContribution } from '../models/DiscussionContribution.js';
-import { Post } from '../models/Post.js';
-import { PostReply } from '../models/PostReply.js';
-import { Save } from '../models/Notification.js';
-import { User } from '../models/User.js';
-import { Circle } from '../models/Circle.js';
-import { createSourceSnapshot } from '../services/sourceIngestionService.js';
+import { query, withTransaction } from '../db/client.js';
+import { accessibleContentSql, authorizeCircleContentSql } from '../repositories/contentAccess.js';
 import { runZeroCostAnalysis } from '../services/analysisPipelineService.js';
-import { authorizeCircleContent, getCircleContentFilter, withCircleContentAccess } from '../services/circleAccessService.js';
 
-const findAccessibleKnowledge = async (articleId, userId) =>
-  KnowledgeArticle.findOne(await withCircleContentAccess({ _id: articleId }, userId));
-const MAX_SOURCE_MANIFEST_ITEMS = 300;
-const presentSourceSnapshot = (snapshot) => {
-  if (!snapshot) return null;
-  const data = typeof snapshot.toObject === 'function' ? snapshot.toObject() : snapshot;
-  const safeSnapshot = { ...data };
-  delete safeSnapshot.sourceText;
-  safeSnapshot.sourceManifest = (data.sourceManifest || []).map((item) => {
-    const safeItem = { ...(typeof item.toObject === 'function' ? item.toObject() : item) };
-    delete safeItem.sourceText;
-    return safeItem;
-  });
-  return safeSnapshot;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const pageValue = (value, fallback, maximum) => Math.min(
+  maximum,
+  Math.max(1, Number.parseInt(value, 10) || fallback)
+);
+const articleSelect = (alias = 'k') => `
+  ${alias}.id::text AS "id",
+  ${alias}.author_id::text AS "authorId",
+  COALESCE(${alias}.author_name, u.display_name) AS "authorName",
+  COALESCE(${alias}.author_initials, u.initials) AS "authorInitials",
+  COALESCE(${alias}.author_color, u.avatar_color) AS "authorColor",
+  u.username AS "authorUsername",
+  ${alias}.circle_id::text AS "circleId",
+  ${alias}.visibility, ${alias}.title, ${alias}.subtitle, ${alias}.summary,
+  ${alias}.content, ${alias}.body, ${alias}.cover_image AS "coverImage",
+  ${alias}.format, ${alias}.category, ${alias}.topics, ${alias}.tags,
+  ${alias}.read_time AS "readTime",
+  ${alias}.reading_time_minutes AS "readingTimeMinutes",
+  jsonb_build_object(
+    'type', ${alias}.origin_type,
+    'postId', ${alias}.origin_post_id::text,
+    'discussionId', ${alias}.origin_discussion_id::text,
+    'circleId', ${alias}.origin_circle_id::text
+  ) AS origin,
+  ${alias}.source AS source,
+  ${alias}.source_snapshot_id::text AS "sourceSnapshotId",
+  ${alias}.source_references AS "sourceReferences",
+  ${alias}.contributors_credited AS "contributorsCredited",
+  ${alias}.external_references AS "references",
+  ${alias}.ai_assisted AS "aiAssisted", ${alias}.ai_disclosure AS "aiDisclosure",
+  ${alias}.status,
+  GREATEST(${alias}.helpful_votes, (
+    SELECT COUNT(*)::int FROM knowledge_helpful_votes hv WHERE hv.article_id = ${alias}.id
+  )) AS "helpfulCount",
+  (SELECT ARRAY_AGG(hv.user_id::text) FROM knowledge_helpful_votes hv
+   WHERE hv.article_id = ${alias}.id) AS "helpfulVoters",
+  ${alias}.save_count AS "savesCount",
+  ${alias}.version AS version,
+  ${alias}.published_at AS "publishedAt",
+  ${alias}.created_at AS "createdAt",
+  ${alias}.updated_at AS "updatedAt"`;
+const articleFrom = `FROM knowledge_articles k JOIN users u ON u.id = k.author_id`;
+const draftSelect = `
+  d.id::text AS "id", d.author_id::text AS "authorId",
+  d.circle_id::text AS "circleId", d.visibility, d.title, d.subtitle, d.summary,
+  d.format, d.category, d.topics, d.tags, d.cover_image AS "coverImage",
+  d.body, d.outline,
+  jsonb_build_object(
+    'type', d.source_type,
+    'postId', CASE WHEN d.source_type = 'post' THEN d.source_id::text ELSE NULL END,
+    'discussionId', CASE WHEN d.source_type = 'discussion' THEN d.source_id::text ELSE NULL END,
+    'circleId', COALESCE(d.origin_circle_id, d.circle_id)::text
+  ) AS origin,
+  d.source_id::text AS "sourceId",
+  d.source_snapshot_id::text AS "sourceSnapshotId",
+  d.source_analysis_id::text AS "sourceAnalysisId",
+  d.use_source_context AS "useSourceContext",
+  d.source_references AS "sourceReferences",
+  d.ai_assisted AS "aiAssisted", d.ai_disclosure AS "aiDisclosure",
+  d.version_number AS "versionNumber",
+  d.published_article_id::text AS "publishedArticleId", d.status,
+  d.created_at AS "createdAt", d.updated_at AS "updatedAt"`;
+
+const addExcerpt = (article) => ({
+  ...article,
+  excerpt: article.summary || (article.content ? `${article.content.slice(0, 160)}...` : ''),
+  saveCount: article.savesCount || 0,
+  helpfulVotes: article.helpfulCount || 0,
+});
+
+const getAccessibleArticle = async (articleId, viewerId, { publishedOnly = false } = {}) => {
+  if (!UUID.test(String(articleId || ''))) return null;
+  const result = await query(
+    `SELECT ${articleSelect()}
+     ${articleFrom}
+     WHERE k.id = $1 ${publishedOnly ? "AND k.status = 'published'" : ''}
+       AND ${accessibleContentSql('k', 2)}`,
+    [articleId, viewerId || null]
+  );
+  return result.rows[0] ? addExcerpt(result.rows[0]) : null;
 };
 
-// ==========================================
-// 1. PUBLISHED KNOWLEDGE BROWSING & DETAIL
-// ==========================================
+const parseContentBlocks = (content) => {
+  const blocks = [];
+  let paragraph = [];
+  const flush = () => {
+    const text = paragraph.join('\n').trim();
+    if (text) blocks.push({ id: `block-${blocks.length + 1}`, type: 'paragraph', content: text, data: {} });
+    paragraph = [];
+  };
+  for (const line of String(content || '').split(/\r?\n/)) {
+    const heading = line.match(/^\s*(#{1,3})\s+(.+?)\s*$/);
+    if (heading) {
+      flush();
+      blocks.push({
+        id: `block-${blocks.length + 1}`,
+        type: `heading${heading[1].length}`,
+        content: heading[2],
+        data: {},
+      });
+    } else if (line.trim()) paragraph.push(line);
+    else flush();
+  }
+  flush();
+  return blocks;
+};
+
+const presentSnapshot = (snapshot) => snapshot && ({
+  ...snapshot,
+  sourceText: undefined,
+  sourceManifest: (snapshot.sourceManifest || []).map(({ sourceText, ...item }) => item),
+});
+
+const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria = {} }, viewerId) => {
+  const includeReplies = selectionCriteria.includeReplies !== false;
+  const rootTable = sourceType === 'discussion' ? 'discussions' : 'posts';
+  const rootStatus = sourceType === 'discussion'
+    ? `d.status NOT IN ('removed', 'closed')`
+    : `p.status = 'published'`;
+  const rootAlias = sourceType === 'discussion' ? 'd' : 'p';
+  const rootCategory = sourceType === 'discussion' ? `${rootAlias}.category` : 'NULL::varchar';
+  const rootResult = await query(
+    `SELECT ${rootAlias}.id::text AS "id",
+            ${rootAlias}.author_id::text AS "authorId",
+            COALESCE(${rootAlias}.author_name, u.display_name) AS "authorName",
+            COALESCE(${rootAlias}.author_initials, u.initials) AS "authorInitials",
+            COALESCE(${rootAlias}.author_color, u.avatar_color) AS "authorColor",
+            ${rootAlias}.title, ${rootAlias}.body, ${rootCategory} AS category,
+            ${rootAlias}.tags, ${rootAlias}.circle_id::text AS "circleId",
+            c.name AS "circleName",
+            ${rootAlias}.visibility, ${rootAlias}.created_at AS "createdAt"
+     FROM ${rootTable} ${rootAlias}
+     JOIN users u ON u.id = ${rootAlias}.author_id
+     LEFT JOIN circles c ON c.id = ${rootAlias}.circle_id
+     WHERE ${rootAlias}.id = $1 AND ${rootStatus}
+       AND ${accessibleContentSql(rootAlias, 2)}`,
+    [sourceId, viewerId]
+  );
+  const sourceRecord = rootResult.rows[0];
+  if (!sourceRecord) return null;
+  const boundary = new Date();
+  const rawItems = [];
+  let totalEligibleSources = 0;
+  if (sourceType === 'discussion') {
+    const [count, contributors, records] = await Promise.all([
+      query(
+        `SELECT COUNT(*)::int AS total FROM discussion_contributions
+         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2`,
+        [sourceId, boundary]
+      ),
+      query(
+        `SELECT COUNT(DISTINCT author_id)::int AS total FROM discussion_contributions
+         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2`,
+        [sourceId, boundary]
+      ),
+      query(
+        `SELECT dc.id::text AS "sourceId", dc.parent_contribution_id::text AS "parentSourceId",
+                dc.author_id::text AS "authorId",
+                COALESCE(dc.author_name, u.display_name) AS "authorName",
+                COALESCE(dc.author_initials, u.initials) AS "authorInitials",
+                COALESCE(dc.author_color, u.avatar_color) AS "authorColor",
+                dc.body, dc.votes AS "voteCount", dc.created_at AS "createdAt"
+         FROM discussion_contributions dc JOIN users u ON u.id = dc.author_id
+         WHERE dc.discussion_id = $1 AND dc.status = 'active' AND dc.created_at <= $2
+         ORDER BY dc.created_at, dc.id LIMIT 300`,
+        [sourceId, boundary]
+      ),
+    ]);
+    totalEligibleSources = count.rows[0].total;
+    for (const contribution of records.rows) {
+      rawItems.push({
+        ...contribution,
+        sourceType: 'discussionContribution',
+        fullBody: String(contribution.body || '').slice(0, 1200),
+        contentPreview: String(contribution.body || '').slice(0, 200),
+      });
+    }
+    sourceRecord.uniqueContributors = contributors.rows[0].total;
+  } else if (sourceType === 'post') {
+    const postBody = String(sourceRecord.body || '');
+    rawItems.push({
+      sourceType: 'post',
+      sourceId: sourceRecord.id,
+      parentSourceId: null,
+      authorId: sourceRecord.authorId,
+      authorName: sourceRecord.authorName,
+      authorInitials: sourceRecord.authorInitials,
+      authorColor: sourceRecord.authorColor,
+      body: postBody,
+      fullBody: postBody.slice(0, 1200),
+      contentPreview: postBody.slice(0, 200),
+      voteCount: 0,
+      createdAt: sourceRecord.createdAt,
+      selectionReason: 'original_post',
+    });
+    totalEligibleSources = 1;
+    let replyRows = [];
+    if (includeReplies) {
+      const [count, replies] = await Promise.all([
+        query(
+          `SELECT COUNT(*)::int AS total FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
+          [sourceId, boundary]
+        ),
+        query(
+          `SELECT pr.id::text AS "sourceId", pr.parent_reply_id::text AS "parentSourceId",
+                  pr.author_id::text AS "authorId",
+                  COALESCE(pr.author_name, u.display_name) AS "authorName",
+                  COALESCE(pr.author_initials, u.initials) AS "authorInitials",
+                  COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
+                  pr.body, pr.created_at AS "createdAt"
+           FROM post_replies pr JOIN users u ON u.id = pr.author_id
+           WHERE pr.post_id = $1 AND pr.created_at <= $2
+           ORDER BY pr.created_at, pr.id LIMIT 299`,
+          [sourceId, boundary]
+        ),
+      ]);
+      replyRows = replies.rows;
+      totalEligibleSources += count.rows[0].total;
+      for (const reply of replyRows) {
+        rawItems.push({
+          ...reply,
+          sourceType: 'postReply',
+          fullBody: String(reply.body || '').slice(0, 1200),
+          contentPreview: String(reply.body || '').slice(0, 200),
+          voteCount: 0,
+        });
+      }
+    }
+    const contributorResult = includeReplies
+      ? await query(
+        `SELECT COUNT(DISTINCT author_id)::int AS total,
+                BOOL_OR(author_id = $2) AS "sourceAuthorReplied"
+         FROM post_replies WHERE post_id = $1 AND created_at <= $3`,
+        [sourceId, sourceRecord.authorId, boundary]
+      )
+      : { rows: [{ total: 0, sourceAuthorReplied: false }] };
+    sourceRecord.uniqueContributors = contributorResult.rows[0].total
+      + (contributorResult.rows[0].sourceAuthorReplied ? 0 : 1);
+  } else {
+    throw new Error(`Unsupported sourceType: ${sourceType}`);
+  }
+  const sourceTitle = sourceType === 'post'
+    ? sourceRecord.title || `${String(sourceRecord.body || '').slice(0, 60)}...`
+    : sourceRecord.title;
+  const manifest = rawItems.map((item, index) => ({
+    sourceType: item.sourceType,
+    sourceId: item.sourceId || item.id,
+    parentSourceId: item.parentSourceId || null,
+    authorId: item.authorId,
+    authorName: item.authorName,
+    authorInitials: item.authorInitials,
+    authorColor: item.authorColor,
+    contentPreview: item.contentPreview,
+    sourceText: item.fullBody || item.contentPreview || '',
+    voteCount: item.voteCount || 0,
+    selectionReason: item.selectionReason
+      || (item.voteCount > 5 ? 'high_engagement' : index < 20 ? 'representative' : 'chronological_sample'),
+    createdAt: item.createdAt,
+  }));
+  const criteria = {
+    includeReplies,
+    focus: selectionCriteria.focus || 'all_themes',
+    dateRange: selectionCriteria.dateRange || null,
+  };
+  const inserted = await query(
+    `INSERT INTO source_snapshots (
+       source_type, source_id, source_title, source_text, source_author_id,
+       source_author_name, snapshot_boundary_time, selection_criteria,
+       source_manifest, total_eligible_sources, unique_contributors, selected_count, status
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, 'active')
+     RETURNING id::text AS "id", source_type AS "sourceType",
+               source_id::text AS "sourceId", source_title AS "sourceTitle",
+               source_text AS "sourceText", source_author_id::text AS "sourceAuthorId",
+               source_author_name AS "sourceAuthorName",
+               snapshot_boundary_time AS "snapshotBoundaryTime",
+               selection_criteria AS "selectionCriteria", source_manifest AS "sourceManifest",
+               total_eligible_sources AS "totalEligibleSources",
+               unique_contributors AS "uniqueContributors", selected_count AS "selectedCount",
+               status, created_at AS "createdAt"`,
+    [
+      sourceType, sourceId, sourceTitle, String(sourceRecord.body || '').slice(0, 1200),
+      sourceRecord.authorId, sourceRecord.authorName || '', boundary,
+      JSON.stringify(criteria), JSON.stringify(manifest), totalEligibleSources,
+      sourceRecord.uniqueContributors || 0, manifest.length,
+    ]
+  );
+  return { snapshot: inserted.rows[0], rawItems, sourceRecord };
+};
+
+const createDraftFromSource = async (req, sourceType, sourceId, selectionCriteria) => {
+  const source = await createSourceSnapshotSql({ sourceType, sourceId, selectionCriteria }, req.user.id);
+  if (!source) return null;
+  const analysis = await runZeroCostAnalysis({
+    snapshot: source.snapshot,
+    rawItems: source.rawItems,
+    persistToPostgres: true,
+  });
+  const root = source.sourceRecord;
+  const isCircleOnly = root.visibility === 'circle';
+  const title = sourceType === 'post'
+    ? root.title || `${String(root.body || '').slice(0, 50)}...`
+    : root.title;
+  const format = sourceType === 'discussion'
+    ? 'synthesis'
+    : selectionCriteria.includeReplies !== false && source.snapshot.totalEligibleSources > 1
+      ? 'synthesis' : 'freeform';
+  const inserted = await query(
+    `INSERT INTO knowledge_drafts (
+       author_id, circle_id, origin_circle_id, visibility, title, subtitle, summary, format,
+       category, topics, body, outline, source_type, source_id,
+       source_snapshot_id, source_analysis_id, status, version_number
+     )
+     VALUES ($1, $2, $3, $4, $5, '', '', $6, $7, $8, '[]'::jsonb, '[]'::jsonb,
+             $9, $10, $11, $12, 'active', 1)
+     RETURNING id::text AS id`,
+    [
+      req.user.id, isCircleOnly ? root.circleId : null, root.circleId || null,
+      isCircleOnly ? 'circle' : 'public', title, format,
+      sourceType === 'post' && root.circleName ? 'Community' : root.category || 'Thinking',
+      root.tags || [], sourceType, sourceId, source.snapshot.id, analysis.id,
+    ]
+  );
+  return {
+    draft: await draftById(inserted.rows[0].id),
+    snapshot: source.snapshot,
+    analysis,
+  };
+};
+
+export const createDraftFromDiscussion = async (req, res, next) => {
+  try {
+    const { focus = 'all_themes', selectionCriteria = {} } = req.body || {};
+    const result = await createDraftFromSource(
+      req, 'discussion', req.params.discussionId, { focus, ...selectionCriteria }
+    );
+    if (!result) return res.status(404).json({ error: 'Discussion not found' });
+    res.status(201).json({
+      ...result,
+      snapshot: presentSnapshot(result.snapshot),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createDraftFromPost = async (req, res, next) => {
+  try {
+    const { includeReplies = true, focus = 'all_themes' } = req.body || {};
+    const result = await createDraftFromSource(
+      req, 'post', req.params.postId, { includeReplies, focus }
+    );
+    if (!result) return res.status(404).json({ error: 'Post not found' });
+    res.status(201).json({
+      ...result,
+      snapshot: presentSnapshot(result.snapshot),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getArticleSources = async (req, res, next) => {
+  try {
+    const article = await getAccessibleArticle(req.params.articleId, req.user?.id);
+    if (!article) return res.status(404).json({ error: 'Article not found' });
+    const references = Array.isArray(article.sourceReferences) ? article.sourceReferences : [];
+    const contributionIds = references
+      .filter((item) => item.sourceType === 'discussionContribution' && UUID.test(String(item.sourceId || '')))
+      .map((item) => item.sourceId);
+    const replyIds = references
+      .filter((item) => item.sourceType === 'postReply' && UUID.test(String(item.sourceId || '')))
+      .map((item) => item.sourceId);
+    const [contributions, replies] = await Promise.all([
+      contributionIds.length
+        ? query(
+          `SELECT dc.id::text AS "id", dc.author_id::text AS "authorId",
+                  COALESCE(dc.author_name, u.display_name) AS "authorName",
+                  COALESCE(dc.author_initials, u.initials) AS "authorInitials",
+                  COALESCE(dc.author_color, u.avatar_color) AS "authorColor",
+                  dc.body, dc.created_at AS "createdAt", dc.votes
+           FROM discussion_contributions dc
+           JOIN discussions d ON d.id = dc.discussion_id
+           JOIN users u ON u.id = dc.author_id
+           WHERE dc.id = ANY($1::uuid[]) AND dc.status = 'active'
+             AND ${accessibleContentSql('d', 2)}`,
+          [contributionIds, req.user?.id ?? null]
+        )
+        : Promise.resolve({ rows: [] }),
+      replyIds.length
+        ? query(
+          `SELECT pr.id::text AS "id", pr.author_id::text AS "authorId",
+                  COALESCE(pr.author_name, u.display_name) AS "authorName",
+                  COALESCE(pr.author_initials, u.initials) AS "authorInitials",
+                  COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
+                  pr.body, pr.created_at AS "createdAt"
+           FROM post_replies pr
+           JOIN posts p ON p.id = pr.post_id
+           JOIN users u ON u.id = pr.author_id
+           WHERE pr.id = ANY($1::uuid[]) AND p.status = 'published'
+             AND ${accessibleContentSql('p', 2)}`,
+          [replyIds, req.user?.id ?? null]
+        )
+        : Promise.resolve({ rows: [] }),
+    ]);
+    const liveById = new Map([
+      ...contributions.rows.map((row) => [row.id, { ...row, type: 'contribution' }]),
+      ...replies.rows.map((row) => [row.id, { ...row, type: 'reply' }]),
+    ]);
+    const resolved = references.map((reference) => {
+      const live = liveById.get(String(reference.sourceId));
+      if (!live) {
+        return {
+          ...reference,
+          isAvailable: false,
+          unavailableNotice: 'Source contribution is unavailable or removed.',
+        };
+      }
+      return {
+        ...reference,
+        isAvailable: true,
+        authorName: live.authorName,
+        authorInitials: live.authorInitials,
+        authorColor: live.authorColor,
+        previewText: String(live.body || '').slice(0, 200),
+        createdAt: live.createdAt,
+      };
+    });
+    if (!resolved.length && article.origin?.type === 'post' && article.origin.postId) {
+      const post = await query(
+        `SELECT p.id::text AS id, p.title, p.body,
+                COALESCE(p.author_name, u.display_name) AS "authorName",
+                COALESCE(p.author_initials, u.initials) AS "authorInitials",
+                COALESCE(p.author_color, u.avatar_color) AS "authorColor",
+                p.created_at AS "createdAt"
+         FROM posts p JOIN users u ON u.id = p.author_id
+         WHERE p.id = $1 AND p.status = 'published'
+           AND ${accessibleContentSql('p', 2)}`,
+        [article.origin.postId, req.user?.id ?? null]
+      );
+      if (post.rows[0]) {
+        const source = post.rows[0];
+        resolved.push({
+          sourceId: source.id,
+          sourceType: 'post',
+          isAvailable: true,
+          authorName: source.authorName,
+          authorInitials: source.authorInitials,
+          authorColor: source.authorColor,
+          previewText: String(source.body || '').slice(0, 200) || source.title || 'Original post content',
+          quoteText: String(source.body || '').slice(0, 140) || source.title,
+          createdAt: source.createdAt,
+          role: 'Catalyst / Original Post Author',
+        });
+      }
+    } else if (!resolved.length && article.origin?.type === 'discussion' && article.origin.discussionId) {
+      const discussion = await query(
+        `SELECT d.id::text AS id, d.title, d.body,
+                COALESCE(d.author_name, u.display_name) AS "authorName",
+                COALESCE(d.author_initials, u.initials) AS "authorInitials",
+                COALESCE(d.author_color, u.avatar_color) AS "authorColor",
+                d.created_at AS "createdAt"
+         FROM discussions d JOIN users u ON u.id = d.author_id
+         WHERE d.id = $1 AND d.status NOT IN ('removed', 'closed')
+           AND ${accessibleContentSql('d', 2)}`,
+        [article.origin.discussionId, req.user?.id ?? null]
+      );
+      if (discussion.rows[0]) {
+        const source = discussion.rows[0];
+        resolved.push({
+          sourceId: source.id,
+          sourceType: 'discussion',
+          isAvailable: true,
+          authorName: source.authorName,
+          authorInitials: source.authorInitials,
+          authorColor: source.authorColor,
+          previewText: String(source.body || '').slice(0, 200) || source.title || 'Discussion prompt',
+          quoteText: String(source.body || '').slice(0, 140) || source.title,
+          createdAt: source.createdAt,
+          role: 'Discussion Catalyst',
+        });
+      }
+    }
+    res.json({ sources: resolved });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateDraftSources = async (req, res, next) => {
+  try {
+    const draft = await getDraft(req.params.draftId, req.user.id);
+    if (!draft) {
+      const exists = await draftById(req.params.draftId);
+      if (!exists) return res.status(404).json({ error: 'Draft not found' });
+      return res.status(403).json({ error: 'Unauthorized draft modification' });
+    }
+    if (!draft.sourceSnapshotId) {
+      return res.status(400).json({ error: 'This draft does not have an attached source snapshot.' });
+    }
+    const snapshotResult = await query(
+      `SELECT id::text AS "id", source_type AS "sourceType",
+              source_id::text AS "sourceId", source_title AS "sourceTitle",
+              source_text AS "sourceText", snapshot_boundary_time AS "snapshotBoundaryTime",
+              selection_criteria AS "selectionCriteria", source_manifest AS "sourceManifest",
+              total_eligible_sources AS "totalEligibleSources",
+              unique_contributors AS "uniqueContributors", selected_count AS "selectedCount",
+              status, created_at AS "createdAt"
+       FROM source_snapshots WHERE id = $1`,
+      [draft.sourceSnapshotId]
+    );
+    const snapshot = snapshotResult.rows[0];
+    if (!snapshot) return res.status(404).json({ error: 'Source snapshot not found' });
+    const rootTable = snapshot.sourceType === 'discussion' ? 'discussions' : 'posts';
+    const rootAlias = snapshot.sourceType === 'discussion' ? 'd' : 'p';
+    const rootStatus = snapshot.sourceType === 'discussion'
+      ? `d.status NOT IN ('removed', 'closed')`
+      : `p.status = 'published'`;
+    const accessibleRoot = await query(
+      `SELECT ${rootAlias}.id
+       FROM ${rootTable} ${rootAlias}
+       WHERE ${rootAlias}.id = $1 AND ${rootStatus}
+         AND ${accessibleContentSql(rootAlias, 2)}`,
+      [snapshot.sourceId, req.user.id]
+    );
+    if (!accessibleRoot.rowCount) {
+      return res.status(403).json({ error: 'The source is no longer available to this account.' });
+    }
+    const now = new Date();
+    const lastBoundary = snapshot.snapshotBoundaryTime || snapshot.createdAt;
+    const isDiscussion = snapshot.sourceType === 'discussion';
+    const additions = isDiscussion
+      ? await query(
+        `SELECT dc.id::text AS "sourceId", dc.parent_contribution_id::text AS "parentSourceId",
+                dc.author_id::text AS "authorId",
+                COALESCE(dc.author_name, u.display_name) AS "authorName",
+                COALESCE(dc.author_initials, u.initials) AS "authorInitials",
+                COALESCE(dc.author_color, u.avatar_color) AS "authorColor",
+                dc.body, dc.votes AS "voteCount", dc.created_at AS "createdAt"
+         FROM discussion_contributions dc JOIN users u ON u.id = dc.author_id
+         WHERE dc.discussion_id = $1 AND dc.status = 'active'
+           AND dc.created_at > $2 AND dc.created_at <= $3
+         ORDER BY dc.created_at, dc.id LIMIT 300`,
+        [snapshot.sourceId, lastBoundary, now]
+      )
+      : await query(
+        `SELECT pr.id::text AS "sourceId", pr.parent_reply_id::text AS "parentSourceId",
+                pr.author_id::text AS "authorId",
+                COALESCE(pr.author_name, u.display_name) AS "authorName",
+                COALESCE(pr.author_initials, u.initials) AS "authorInitials",
+                COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
+                pr.body, 0 AS "voteCount", pr.created_at AS "createdAt"
+         FROM post_replies pr JOIN users u ON u.id = pr.author_id
+         WHERE pr.post_id = $1 AND pr.created_at > $2 AND pr.created_at <= $3
+         ORDER BY pr.created_at, pr.id LIMIT 300`,
+        [snapshot.sourceId, lastBoundary, now]
+      );
+    const countResult = isDiscussion
+      ? await query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(DISTINCT author_id)::int AS contributors
+         FROM discussion_contributions
+         WHERE discussion_id = $1 AND status = 'active'
+           AND created_at > $2 AND created_at <= $3`,
+        [snapshot.sourceId, lastBoundary, now]
+      )
+      : await query(
+        `SELECT COUNT(*)::int AS total FROM post_replies
+         WHERE post_id = $1 AND created_at > $2 AND created_at <= $3`,
+        [snapshot.sourceId, lastBoundary, now]
+      );
+    const newItemsCount = countResult.rows[0].total;
+    if (!newItemsCount) {
+      return res.json({
+        hasNewContributions: false,
+        newContributionsCount: 0,
+        message: 'No new contributions were added since the last snapshot.',
+      });
+    }
+    const newManifest = additions.rows.map((item) => ({
+      sourceType: isDiscussion ? 'discussionContribution' : 'postReply',
+      sourceId: item.sourceId,
+      parentSourceId: item.parentSourceId,
+      authorId: item.authorId,
+      authorName: item.authorName,
+      authorInitials: item.authorInitials,
+      authorColor: item.authorColor,
+      contentPreview: String(item.body || '').slice(0, 200),
+      sourceText: String(item.body || '').slice(0, 1200),
+      voteCount: item.voteCount || 0,
+      selectionReason: 'novel',
+      createdAt: item.createdAt,
+    }));
+    const oldManifest = snapshot.sourceManifest || [];
+    const rootPost = !isDiscussion ? oldManifest.find((item) => item.sourceType === 'post') : null;
+    const otherItems = [
+      ...oldManifest.filter((item) => item.sourceType !== 'post'),
+      ...newManifest,
+    ];
+    const maxManifest = 300;
+    snapshot.sourceManifest = [
+      ...(rootPost ? [rootPost] : []),
+      ...otherItems.slice(-(maxManifest - (rootPost ? 1 : 0))),
+    ];
+    snapshot.selectedCount = snapshot.sourceManifest.length;
+    snapshot.totalEligibleSources = (snapshot.totalEligibleSources || 0) + newItemsCount;
+    snapshot.snapshotBoundaryTime = now;
+    if (isDiscussion) {
+      const total = await query(
+        `SELECT COUNT(DISTINCT author_id)::int AS contributors
+         FROM discussion_contributions
+         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2`,
+        [snapshot.sourceId, now]
+      );
+      snapshot.uniqueContributors = total.rows[0].contributors;
+    } else {
+      const [replies, rootAuthor] = await Promise.all([
+        query(
+          `SELECT COUNT(DISTINCT author_id)::int AS contributors
+           FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
+          [snapshot.sourceId, now]
+        ),
+        query('SELECT author_id::text AS id FROM posts WHERE id = $1', [snapshot.sourceId]),
+      ]);
+      const authorReplied = await query(
+        `SELECT EXISTS (SELECT 1 FROM post_replies
+         WHERE post_id = $1 AND author_id = $2 AND created_at <= $3) AS exists`,
+        [snapshot.sourceId, rootAuthor.rows[0]?.id, now]
+      );
+      snapshot.uniqueContributors = replies.rows[0].contributors + (authorReplied.rows[0].exists ? 0 : 1);
+    }
+    await query(
+      `UPDATE source_snapshots
+       SET source_manifest = $2::jsonb, selected_count = $3,
+           total_eligible_sources = $4, unique_contributors = $5,
+           snapshot_boundary_time = $6
+       WHERE id = $1`,
+      [
+        snapshot.id, JSON.stringify(snapshot.sourceManifest), snapshot.selectedCount,
+        snapshot.totalEligibleSources, snapshot.uniqueContributors, snapshot.snapshotBoundaryTime,
+      ]
+    );
+    const analysis = await runZeroCostAnalysis({
+      snapshot,
+      rawItems: snapshot.sourceManifest.map((item) => ({
+        ...item,
+        fullBody: item.sourceText || item.contentPreview || '',
+      })),
+      persistToPostgres: true,
+    });
+    await query(
+      `UPDATE knowledge_drafts SET source_analysis_id = $3, updated_at = NOW()
+       WHERE id = $1 AND author_id = $2`,
+      [draft.id, req.user.id, analysis.id]
+    );
+    res.json({
+      hasNewContributions: true,
+      newContributionsCount: newItemsCount,
+      message: `Incorporated ${newItemsCount} new community contributions into the analysis.`,
+      updatedAnalysis: analysis,
+      snapshot: presentSnapshot(snapshot),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
 
 export const getKnowledgeArticles = async (req, res, next) => {
   try {
-    const { category, format, topic, search, sort = 'newest', mode, page = 1, limit = 12 } = req.query;
-    const query = {
-      $and: [
-        { status: 'published' },
-        await getCircleContentFilter(req.user?._id),
-      ],
+    const category = req.query.category;
+    const format = req.query.format;
+    const topic = req.query.topic;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const sort = req.query.sort || 'newest';
+    const mode = req.query.mode;
+    const page = pageValue(req.query.page, 1, Number.MAX_SAFE_INTEGER);
+    const limit = pageValue(req.query.limit, 12, 50);
+    const viewerId = req.user?.id ?? null;
+    if (mode === 'following' && !viewerId) {
+      return res.status(401).json({
+        error: 'Please log in to view knowledge from people you follow.',
+        code: 'AUTHENTICATION_REQUIRED',
+      });
+    }
+
+    const values = [viewerId];
+    const where = [`k.status = 'published'`, accessibleContentSql('k', 1)];
+    let searchParam = null;
+    const bind = (value) => {
+      values.push(value);
+      return `$${values.length}`;
     };
-
-    if (category && category !== 'All' && category !== 'All topics') {
-      query.$and[0].category = category;
+    if (category && !['All', 'All topics'].includes(category)) where.push(`k.category = ${bind(category)}`);
+    if (format && format !== 'All') where.push(`k.format = ${bind(String(format).toLowerCase())}`);
+    if (topic) where.push(`${bind(topic)} = ANY(k.topics)`);
+    if (search) {
+      searchParam = bind(search);
+      where.push(`to_tsvector('english', COALESCE(k.title, '') || ' ' || COALESCE(k.subtitle, '') || ' ' || COALESCE(k.summary, '') || ' ' || COALESCE(k.content, '')) @@ websearch_to_tsquery('english', ${searchParam})`);
     }
-    if (format && format !== 'All') {
-      query.$and[0].format = format.toLowerCase();
-    }
-    if (topic) {
-      query.$and[0].topics = topic;
-    }
-    if (search && search.trim()) {
-      query.$and[0].$text = { $search: search.trim() };
-    }
-
-    // Following mode: requires authenticated user
     if (mode === 'following') {
-      if (!req.user) {
-        return res.status(401).json({
-          error: 'Please log in to view knowledge from people you follow.',
-          code: 'AUTHENTICATION_REQUIRED',
-        });
-      }
-      const currentUser = await User.findById(req.user._id);
-      const followingIds = currentUser?.following || [];
-      if (followingIds.length === 0) {
-        return res.json({ articles: [], total: 0, page: 1, totalPages: 0 });
-      }
-      query.$and[0].authorId = { $in: followingIds };
+      where.push(`EXISTS (
+        SELECT 1 FROM user_followers f
+        WHERE f.follower_id = $1 AND f.following_id = k.author_id
+      )`);
     }
-
-    // Sort order
-    let sortObj = { publishedAt: -1, createdAt: -1 };
-    if (sort === 'Most saved' || sort === 'saved') {
-      sortObj = { savesCount: -1, publishedAt: -1 };
-    } else if (sort === 'Most helpful' || sort === 'helpful') {
-      sortObj = { helpfulCount: -1, publishedAt: -1 };
-    } else if (sort === 'relevance' && search) {
-      sortObj = { score: { $meta: 'textScore' } };
-    }
-
-    const pageNum = Math.max(1, parseInt(page, 10));
-    const pageSize = Math.min(50, Math.max(1, parseInt(limit, 10)));
-    const skip = (pageNum - 1) * pageSize;
-
-    const [articles, total] = await Promise.all([
-      KnowledgeArticle.find(query)
-        .sort(sortObj)
-        .skip(skip)
-        .limit(pageSize)
-        .lean(),
-      KnowledgeArticle.countDocuments(query),
+    const orderBy = sort === 'Most saved' || sort === 'saved'
+      ? 'k.save_count DESC, k.published_at DESC'
+      : sort === 'Most helpful' || sort === 'helpful'
+        ? 'k.helpful_votes DESC, k.published_at DESC'
+        : sort === 'relevance' && search
+          ? `ts_rank(to_tsvector('english', COALESCE(k.title, '') || ' ' || COALESCE(k.subtitle, '') || ' ' || COALESCE(k.summary, '') || ' ' || COALESCE(k.content, '')), websearch_to_tsquery('english', ${searchParam})) DESC, k.published_at DESC`
+          : 'k.published_at DESC, k.created_at DESC';
+    const whereSql = where.join(' AND ');
+    const [articles, count] = await Promise.all([
+      query(
+        `SELECT ${articleSelect()},
+                EXISTS (SELECT 1 FROM saves s WHERE s.user_id = $1 AND s.item_type = 'knowledge' AND s.item_id = k.id) AS "isSaved",
+                EXISTS (SELECT 1 FROM knowledge_helpful_votes hv WHERE hv.article_id = k.id AND hv.user_id = $1) AS "hasVotedHelpful"
+         ${articleFrom}
+         WHERE ${whereSql}
+         ORDER BY ${orderBy}
+         LIMIT ${bind(limit)} OFFSET ${bind((page - 1) * limit)}`,
+        values
+      ),
+      query(
+        `SELECT COUNT(*)::int AS total
+         FROM knowledge_articles k
+         WHERE ${whereSql}`,
+        values.slice(0, values.length - 2)
+      ),
     ]);
-
-    // Check saved state for authenticated user
-    let savedArticleIds = new Set();
-    if (req.user) {
-      const saves = await Save.find({
-        userId: req.user._id,
-        itemType: 'knowledge',
-        itemId: { $in: articles.map((a) => a._id) },
-      }).select('itemId').lean();
-      savedArticleIds = new Set(saves.map((s) => s.itemId.toString()));
-    }
-
-    const mappedArticles = articles.map((article) => ({
-      ...article,
-      isSaved: savedArticleIds.has(article._id.toString()),
-      hasVotedHelpful: req.user && Array.isArray(article.helpfulVoters)
-        ? article.helpfulVoters.some((v) => v.toString() === req.user._id.toString())
-        : false,
-    }));
-
+    const total = count.rows[0].total;
     res.json({
-      articles: mappedArticles,
+      articles: articles.rows.map(addExcerpt),
       total,
-      page: pageNum,
-      totalPages: Math.ceil(total / pageSize),
+      page,
+      totalPages: Math.ceil(total / limit),
     });
   } catch (err) {
     next(err);
@@ -128,120 +747,92 @@ export const getKnowledgeArticles = async (req, res, next) => {
 
 export const getKnowledgeById = async (req, res, next) => {
   try {
-    const { articleId } = req.params;
-    const article = await KnowledgeArticle.findOne(
-      await withCircleContentAccess({ _id: articleId }, req.user?._id)
-    ).lean();
+    const article = await getAccessibleArticle(req.params.articleId, req.user?.id);
     if (!article) return res.status(404).json({ error: 'Article not found' });
-    const articleAuthor = article.authorId
-      ? await User.findById(article.authorId).select('username').lean()
-      : null;
-
-    // Enforce publication visibility
-    const isAuthor = req.user && article.authorId && req.user._id.toString() === article.authorId.toString();
-    const isAdmin = req.user && (req.user.platformRole === 'admin' || req.user.role === 'admin');
+    const isAuthor = req.user?.id === article.authorId;
+    const isAdmin = req.user?.platformRole === 'admin' || req.user?.role === 'admin';
     if (article.status !== 'published' && !isAuthor && !isAdmin) {
       return res.status(404).json({ error: 'Article is not published' });
     }
-
-    // Populate saved & helpful status
-    let isSaved = false;
-    let hasVotedHelpful = false;
-    let isFollowingAuthor = false;
-
-    if (req.user) {
-      const [savedDoc, currentUser] = await Promise.all([
-        Save.exists({ userId: req.user._id, itemType: 'knowledge', itemId: article._id }),
-        User.findById(req.user._id).select('following').lean(),
-      ]);
-      isSaved = Boolean(savedDoc);
-      hasVotedHelpful = Array.isArray(article.helpfulVoters)
-        ? article.helpfulVoters.some((v) => v.toString() === req.user._id.toString())
-        : false;
-      isFollowingAuthor = currentUser?.following?.some((f) => f.toString() === article.authorId?.toString()) || false;
-    }
-
-    // Fetch related articles (same category or shared topics)
-    const relatedArticles = await KnowledgeArticle.find(await withCircleContentAccess({
-      _id: { $ne: article._id },
-      status: 'published',
-      $or: [
-        { category: article.category },
-        { topics: { $in: article.topics || [] } },
-      ],
-    }, req.user?._id))
-      .select('_id title summary category format readingTimeMinutes readTime authorName authorInitials authorColor publishedAt')
-      .limit(3)
-      .lean();
-
-    // Fetch more from author
-    const moreFromAuthor = await KnowledgeArticle.find(await withCircleContentAccess({
-      _id: { $ne: article._id },
-      authorId: article.authorId,
-      status: 'published',
-    }, req.user?._id))
-      .select('_id title summary readingTimeMinutes readTime publishedAt')
-      .limit(3)
-      .lean();
-
-    // Origin metadata if derived from Discussion or Post
-    let originDetails = null;
-    if (article.origin?.type === 'discussion' && article.origin.discussionId) {
-      const disc = await Discussion.findOne(await withCircleContentAccess(
-        { _id: article.origin.discussionId },
-        req.user?._id
-      ))
-        .select('_id title authorName commentsCount contributorsCount circleId')
-        .lean();
-      if (disc) {
-        originDetails = {
-          type: 'discussion',
-          id: disc._id,
-          title: disc.title,
-          authorName: disc.authorName,
-          contributionCount: disc.commentsCount,
-          contributorCount: disc.contributorsCount,
-          circleId: disc.circleId || null,
-        };
+    const viewerId = req.user?.id ?? null;
+    const [related, moreFromAuthor, origin, circle, state] = await Promise.all([
+      query(
+        `SELECT k.id::text AS "id", k.title, k.summary,
+                k.category, k.format, k.reading_time_minutes AS "readingTimeMinutes",
+                k.read_time AS "readTime", COALESCE(k.author_name, u.display_name) AS "authorName",
+                COALESCE(k.author_initials, u.initials) AS "authorInitials",
+                COALESCE(k.author_color, u.avatar_color) AS "authorColor",
+                k.published_at AS "publishedAt"
+         FROM knowledge_articles k JOIN users u ON u.id = k.author_id
+         WHERE k.id <> $1 AND k.status = 'published'
+           AND (k.category = $2 OR k.topics && $3::text[])
+           AND ${accessibleContentSql('k', 4)}
+         ORDER BY k.published_at DESC LIMIT 3`,
+        [article.id, article.category, article.topics || [], viewerId]
+      ),
+      query(
+        `SELECT k.id::text AS "id", k.title, k.summary,
+                k.reading_time_minutes AS "readingTimeMinutes", k.read_time AS "readTime",
+                k.published_at AS "publishedAt"
+         FROM knowledge_articles k
+         WHERE k.id <> $1 AND k.author_id = $2 AND k.status = 'published'
+           AND ${accessibleContentSql('k', 3)}
+         ORDER BY k.published_at DESC LIMIT 3`,
+        [article.id, article.authorId, viewerId]
+      ),
+      article.origin?.type === 'discussion' && article.origin.discussionId
+        ? query(
+          `SELECT d.id::text AS id, d.title,
+                  COALESCE(d.author_name, u.display_name) AS "authorName",
+                  d.comments_count AS "contributionCount",
+                  d.contributors_count AS "contributorCount", d.circle_id::text AS "circleId"
+           FROM discussions d JOIN users u ON u.id = d.author_id
+           WHERE d.id = $1 AND ${accessibleContentSql('d', 2)}`,
+          [article.origin.discussionId, viewerId]
+        )
+        : article.origin?.type === 'post' && article.origin.postId
+          ? query(
+            `SELECT p.id::text AS id, COALESCE(NULLIF(p.title, ''), LEFT(p.body, 70)) AS title,
+                    COALESCE(p.author_name, u.display_name) AS "authorName",
+                    p.comment_count AS "commentCount", p.circle_id::text AS "circleId"
+             FROM posts p JOIN users u ON u.id = p.author_id
+             WHERE p.id = $1 AND ${accessibleContentSql('p', 2)}`,
+            [article.origin.postId, viewerId]
+          )
+          : Promise.resolve({ rows: [] }),
+      query(
+        `SELECT id::text AS "id", name, slug FROM circles
+         WHERE id = $1`,
+        [article.origin?.circleId || article.circleId || null]
+      ),
+      viewerId
+        ? query(
+          `SELECT
+             EXISTS (SELECT 1 FROM saves WHERE user_id = $1 AND item_type = 'knowledge' AND item_id = $2) AS "isSaved",
+             EXISTS (SELECT 1 FROM knowledge_helpful_votes WHERE user_id = $1 AND article_id = $2) AS "hasVotedHelpful",
+             EXISTS (SELECT 1 FROM user_followers WHERE follower_id = $1 AND following_id = $3) AS "isFollowingAuthor"`,
+          [viewerId, article.id, article.authorId]
+        )
+        : Promise.resolve({ rows: [{ isSaved: false, hasVotedHelpful: false, isFollowingAuthor: false }] }),
+    ]);
+    const originRow = origin.rows[0];
+    const originDetails = originRow
+      ? {
+        type: article.origin.type,
+        ...originRow,
       }
-    } else if (article.origin?.type === 'post' && article.origin.postId) {
-      const post = await Post.findOne(await withCircleContentAccess(
-        { _id: article.origin.postId },
-        req.user?._id
-      ))
-        .select('_id title body authorName commentCount likeCount circleId')
-        .lean();
-      if (post) {
-        originDetails = {
-          type: 'post',
-          id: post._id,
-          title: post.title || post.body.slice(0, 70),
-          authorName: post.authorName,
-          commentCount: post.commentCount,
-          circleId: post.circleId || null,
-        };
-      }
-    }
-
-    const sourceCircleId = article.origin?.circleId || originDetails?.circleId || article.circleId;
-    const circle = sourceCircleId
-      ? await Circle.findById(sourceCircleId).select('_id name slug').lean()
       : null;
-
     res.json({
       article: {
         ...article,
-        authorUsername: articleAuthor?.username || null,
-        circleDetails: circle
-          ? { _id: circle._id, name: circle.name, slug: circle.slug }
-          : null,
-        isSaved,
-        hasVotedHelpful,
-        isFollowingAuthor,
+        circleDetails: circle.rows[0] || null,
+        isSaved: state.rows[0].isSaved,
+        hasVotedHelpful: state.rows[0].hasVotedHelpful,
+        isFollowingAuthor: state.rows[0].isFollowingAuthor,
         originDetails,
       },
-      relatedArticles,
-      moreFromAuthor,
+      relatedArticles: related.rows,
+      moreFromAuthor: moreFromAuthor.rows,
     });
   } catch (err) {
     next(err);
@@ -250,30 +841,33 @@ export const getKnowledgeById = async (req, res, next) => {
 
 export const voteHelpful = async (req, res, next) => {
   try {
-    const { articleId } = req.params;
-    const userId = req.user._id;
-
-    const article = await findAccessibleKnowledge(articleId, userId);
+    const article = await getAccessibleArticle(req.params.articleId, req.user.id);
     if (!article) return res.status(404).json({ error: 'Article not found' });
-
-    if (!Array.isArray(article.helpfulVoters)) {
-      article.helpfulVoters = [];
-    }
-
-    const idx = article.helpfulVoters.findIndex((v) => v.toString() === userId.toString());
-    let helpful = false;
-    if (idx === -1) {
-      article.helpfulVoters.push(userId);
-      article.helpfulCount = (article.helpfulCount || 0) + 1;
-      helpful = true;
-    } else {
-      article.helpfulVoters.splice(idx, 1);
-      article.helpfulCount = Math.max(0, (article.helpfulCount || 0) - 1);
-      helpful = false;
-    }
-
-    await article.save();
-    res.json({ helpful, helpfulCount: article.helpfulCount });
+    const result = await withTransaction(async (client) => {
+      await client.query('SELECT id FROM knowledge_articles WHERE id = $1 FOR UPDATE', [article.id]);
+      const removed = await client.query(
+        `DELETE FROM knowledge_helpful_votes
+         WHERE article_id = $1 AND user_id = $2 RETURNING article_id`,
+        [article.id, req.user.id]
+      );
+      const helpful = removed.rowCount === 0;
+      if (helpful) {
+        await client.query(
+          `INSERT INTO knowledge_helpful_votes (article_id, user_id)
+           VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+          [article.id, req.user.id]
+        );
+      }
+      const count = await client.query(
+        `UPDATE knowledge_articles SET helpful_votes = (
+           SELECT COUNT(*)::int FROM knowledge_helpful_votes WHERE article_id = $1
+         ), updated_at = NOW()
+         WHERE id = $1 RETURNING helpful_votes AS "helpfulCount"`,
+        [article.id]
+      );
+      return { helpful, helpfulCount: count.rows[0].helpfulCount };
+    });
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -281,32 +875,43 @@ export const voteHelpful = async (req, res, next) => {
 
 export const saveKnowledge = async (req, res, next) => {
   try {
-    const { articleId } = req.params;
-    const article = await findAccessibleKnowledge(articleId, req.user._id);
+    const article = await getAccessibleArticle(req.params.articleId, req.user.id);
     if (!article) return res.status(404).json({ error: 'Article not found' });
-
-    const existing = await Save.findOne({ userId: req.user._id, itemType: 'knowledge', itemId: articleId });
-    if (existing) {
-      await Save.deleteOne({ _id: existing._id });
-      article.savesCount = Math.max(0, (article.savesCount || 0) - 1);
-      await article.save();
-      return res.json({ saved: false, message: 'Removed from Reading List' });
-    }
-
-    await Save.create({
-      userId: req.user._id,
-      itemType: 'knowledge',
-      itemId: articleId,
-      title: article.title,
-      description: article.summary,
-      author: article.authorName,
-      category: article.category,
-      metadata: { readTime: article.readTime, format: article.format },
+    const result = await withTransaction(async (client) => {
+      await client.query('SELECT id FROM knowledge_articles WHERE id = $1 FOR UPDATE', [article.id]);
+      const removed = await client.query(
+        `DELETE FROM saves WHERE user_id = $1 AND item_type = 'knowledge' AND item_id = $2
+         RETURNING id`,
+        [req.user.id, article.id]
+      );
+      if (removed.rowCount) {
+        const count = await client.query(
+          `UPDATE knowledge_articles SET save_count = GREATEST(0, (
+             SELECT COUNT(*)::int FROM saves WHERE item_type = 'knowledge' AND item_id = $1
+           )), updated_at = NOW() WHERE id = $1`,
+          [article.id]
+        );
+        return { saved: false, message: 'Removed from Reading List' };
+      }
+      await client.query(
+        `INSERT INTO saves (user_id, item_type, item_id, title, description, author, category, metadata)
+         VALUES ($1, 'knowledge', $2, $3, $4, $5, $6, $7::jsonb)
+         ON CONFLICT (user_id, item_type, item_id) DO NOTHING`,
+        [
+          req.user.id, article.id, article.title, article.summary,
+          article.authorName, article.category,
+          JSON.stringify({ readTime: article.readTime, format: article.format }),
+        ]
+      );
+      await client.query(
+        `UPDATE knowledge_articles SET save_count = (
+           SELECT COUNT(*)::int FROM saves WHERE item_type = 'knowledge' AND item_id = $1
+         ), updated_at = NOW() WHERE id = $1`,
+        [article.id]
+      );
+      return { saved: true, message: 'Saved to your Reading List' };
     });
-    article.savesCount = (article.savesCount || 0) + 1;
-    await article.save();
-
-    res.json({ saved: true, message: 'Saved to your Reading List' });
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -314,160 +919,70 @@ export const saveKnowledge = async (req, res, next) => {
 
 export const deleteKnowledgeArticle = async (req, res, next) => {
   try {
-    const { articleId } = req.params;
-    const article = await KnowledgeArticle.findById(articleId);
-    if (!article) {
-      return res.status(404).json({ error: 'Article not found' });
-    }
-
-    const isOwner = req.user && String(article.authorId) === String(req.user._id);
-    if (!isOwner) {
+    const articleId = req.params.articleId;
+    if (!UUID.test(articleId)) return res.status(404).json({ error: 'Article not found' });
+    const result = await query(
+      `UPDATE knowledge_articles SET status = 'archived', updated_at = NOW()
+       WHERE id = $1 AND author_id = $2
+       RETURNING id`,
+      [articleId, req.user.id]
+    );
+    if (!result.rowCount) {
+      const exists = await query('SELECT id FROM knowledge_articles WHERE id = $1', [articleId]);
+      if (!exists.rowCount) return res.status(404).json({ error: 'Article not found' });
       return res.status(403).json({ error: 'Unauthorized to delete this knowledge article' });
     }
-
-    article.status = 'archived';
-    await article.save();
-
     res.json({ success: true, message: 'Knowledge article removed successfully' });
   } catch (err) {
     next(err);
   }
 };
 
-// ==========================================
-// 2. KNOWLEDGE DRAFTS (CREATION & STUDIO)
-// ==========================================
+const getDraft = async (draftId, userId, client = null, lock = false) => {
+  if (!UUID.test(String(draftId || ''))) return null;
+  const execute = client ? client.query.bind(client) : query;
+  const result = await execute(
+    `SELECT ${draftSelect}
+     FROM knowledge_drafts d
+     WHERE d.id = $1 AND d.author_id = $2
+     ${lock ? 'FOR UPDATE' : ''}`,
+    [draftId, userId]
+  );
+  return result.rows[0] ?? null;
+};
+
+const draftById = async (draftId) => {
+  if (!UUID.test(String(draftId || ''))) return null;
+  const result = await query(
+    `SELECT ${draftSelect} FROM knowledge_drafts d WHERE d.id = $1`,
+    [draftId]
+  );
+  return result.rows[0] ?? null;
+};
 
 export const createIndependentDraft = async (req, res, next) => {
   try {
-    const { title, format = 'guide', category = 'Thinking', topics = [], circleId, visibility } = req.body || {};
-    const circleAccess = await authorizeCircleContent({
-      circleId,
-      userId: req.user._id,
-      contentType: 'knowledge',
-      visibility,
+    const {
+      title, format = 'guide', category = 'Thinking',
+      topics = [], circleId, visibility,
+    } = req.body || {};
+    const access = await authorizeCircleContentSql({
+      circleId, userId: req.user.id, contentType: 'knowledge', visibility,
     });
-    if (circleAccess.error) return res.status(circleAccess.status).json({ error: circleAccess.error });
-
-    const draft = await KnowledgeDraft.create({
-      authorId: req.user._id,
-      circleId: circleAccess.circle?._id || null,
-      visibility: circleAccess.visibility,
-      title: typeof title === 'string' ? title.trim() : '',
-      format,
-      category,
-      topics,
-      body: [],
-      origin: { type: 'independent' },
-      status: 'active',
-      versionNumber: 1,
-    });
-
-    res.status(201).json({ draft });
-  } catch (err) {
-    next(err);
-  }
-};
-
-export const createDraftFromDiscussion = async (req, res, next) => {
-  try {
-    const { discussionId } = req.params;
-    const { focus = 'all_themes', selectionCriteria = {} } = req.body || {};
-    const sourceDiscussion = await Discussion.findOne(
-      await withCircleContentAccess({ _id: discussionId }, req.user._id)
-    ).lean();
-    if (!sourceDiscussion) return res.status(404).json({ error: 'Discussion not found' });
-
-    // 1. Create reproducible source snapshot using cursor batching
-    const { snapshot, rawItems, sourceRecord } = await createSourceSnapshot({
-      sourceType: 'discussion',
-      sourceId: discussionId,
-      selectionCriteria: { focus, ...selectionCriteria },
-    });
-
-    // Keep measurable source analysis separate from the author's editable outline.
-    const analysis = await runZeroCostAnalysis({
-      snapshot,
-      rawItems,
-    });
-
-    // Create a blank editor with its provenance attached; no generated copy is implied.
-    const draft = await KnowledgeDraft.create({
-      authorId: req.user._id,
-      circleId: sourceDiscussion.visibility === 'circle' ? sourceDiscussion.circleId : null,
-      visibility: sourceDiscussion.visibility === 'circle' ? 'circle' : 'public',
-      title: sourceRecord.title,
-      subtitle: '',
-      summary: '',
-      format: 'synthesis',
-      category: sourceRecord.category || 'Thinking',
-      topics: sourceRecord.tags || [],
-      body: [],
-      outline: [],
-      origin: {
-        type: 'discussion',
-        discussionId: sourceRecord._id,
-        circleId: sourceDiscussion.circleId || null,
-      },
-      sourceSnapshotId: snapshot._id,
-      sourceAnalysisId: analysis._id,
-      status: 'active',
-      versionNumber: 1,
-    });
-
-    res.status(201).json({ draft, snapshot: presentSourceSnapshot(snapshot), analysis });
-  } catch (err) {
-    next(err);
-  }
-};
-
-export const createDraftFromPost = async (req, res, next) => {
-  try {
-    const { postId } = req.params;
-    const { includeReplies = true, focus = 'all_themes' } = req.body || {};
-    const sourcePost = await Post.findOne(
-      await withCircleContentAccess({ _id: postId }, req.user._id)
-    ).lean();
-    if (!sourcePost) return res.status(404).json({ error: 'Post not found' });
-
-    // 1. Create source snapshot for post (handles 0 replies cleanly)
-    const { snapshot, rawItems, sourceRecord } = await createSourceSnapshot({
-      sourceType: 'post',
-      sourceId: postId,
-      selectionCriteria: { includeReplies, focus },
-    });
-
-    // 2. Run Zero-Cost Analysis
-    const analysis = await runZeroCostAnalysis({
-      snapshot,
-      rawItems,
-    });
-
-    const title = sourceRecord.title || `${sourceRecord.body.slice(0, 50)}...`;
-    const draft = await KnowledgeDraft.create({
-      authorId: req.user._id,
-      circleId: sourcePost.visibility === 'circle' ? sourcePost.circleId : null,
-      visibility: sourcePost.visibility,
-      title,
-      subtitle: '',
-      summary: '',
-      format: includeReplies && snapshot.totalEligibleSources > 1 ? 'synthesis' : 'freeform',
-      category: sourceRecord.circleName ? 'Community' : 'Thinking',
-      topics: sourceRecord.tags || [],
-      body: [],
-      outline: [],
-      origin: {
-        type: 'post',
-        postId: sourceRecord._id,
-        circleId: sourcePost.circleId || null,
-      },
-      sourceSnapshotId: snapshot._id,
-      sourceAnalysisId: analysis._id,
-      status: 'active',
-      versionNumber: 1,
-    });
-
-    res.status(201).json({ draft, snapshot: presentSourceSnapshot(snapshot), analysis });
+    if (access.error) return res.status(access.status).json({ error: access.error });
+    const inserted = await query(
+      `INSERT INTO knowledge_drafts (
+         author_id, circle_id, visibility, title, format, category, topics,
+         body, source_type, status, version_number
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, '[]'::jsonb, 'independent', 'active', 1)
+       RETURNING id::text AS id`,
+      [
+        req.user.id, access.circle?.id || null, access.visibility,
+        typeof title === 'string' ? title.trim() : '', format, category, topics,
+      ]
+    );
+    res.status(201).json({ draft: await draftById(inserted.rows[0].id) });
   } catch (err) {
     next(err);
   }
@@ -475,68 +990,14 @@ export const createDraftFromPost = async (req, res, next) => {
 
 export const getUserDrafts = async (req, res, next) => {
   try {
-    const drafts = await KnowledgeDraft.find({
-      authorId: req.user._id,
-      status: 'active',
-    })
-      .sort({ updatedAt: -1 })
-      .lean();
-
-    res.json({ drafts });
-  } catch (err) {
-    next(err);
-  }
-};
-
-export const createArticleEditingDraft = async (req, res, next) => {
-  try {
-    const article = await KnowledgeArticle.findById(req.params.articleId);
-    if (!article || article.status !== 'published') {
-      return res.status(404).json({ error: 'Published Knowledge article not found' });
-    }
-    if (String(article.authorId) !== String(req.user._id)) {
-      return res.status(403).json({ error: 'Only the article author can edit it' });
-    }
-
-    let draft = await KnowledgeDraft.findOne({
-      authorId: req.user._id,
-      publishedArticleId: article._id,
-      status: { $ne: 'discarded' },
-    });
-
-    if (!draft) {
-      const latestVersion = await KnowledgeVersion.findOne({ articleId: article._id })
-        .sort({ versionNumber: -1 })
-        .lean();
-      const body = Array.isArray(article.body) && article.body.length
-        ? article.body.map((block) => (typeof block.toObject === 'function' ? block.toObject() : block))
-        : parseKnowledgeContentToBlocks(article.content || '');
-      draft = await KnowledgeDraft.create({
-        authorId: article.authorId,
-        circleId: article.circleId || null,
-        visibility: article.visibility || 'public',
-        title: article.title,
-        subtitle: article.subtitle || '',
-        summary: article.summary || '',
-        format: article.format || 'guide',
-        category: article.category || 'Thinking',
-        topics: article.topics || [],
-        tags: article.tags || [],
-        coverImage: article.coverImage || '',
-        body,
-        outline: latestVersion?.outline || [],
-        origin: article.origin || { type: 'independent' },
-        sourceSnapshotId: article.sourceSnapshotId || null,
-        sourceReferences: article.sourceReferences || [],
-        aiAssisted: article.aiAssisted || false,
-        aiDisclosure: article.aiDisclosure || '',
-        versionNumber: article.version || 1,
-        publishedArticleId: article._id,
-        status: 'active',
-      });
-    }
-
-    res.json({ draft });
+    const result = await query(
+      `SELECT ${draftSelect}
+       FROM knowledge_drafts d
+       WHERE d.author_id = $1 AND d.status = 'active'
+       ORDER BY d.updated_at DESC`,
+      [req.user.id]
+    );
+    res.json({ drafts: result.rows });
   } catch (err) {
     next(err);
   }
@@ -544,27 +1005,42 @@ export const createArticleEditingDraft = async (req, res, next) => {
 
 export const getDraftById = async (req, res, next) => {
   try {
-    const { draftId } = req.params;
-    const draft = await KnowledgeDraft.findById(draftId).lean();
+    const draft = await draftById(req.params.draftId);
     if (!draft) return res.status(404).json({ error: 'Draft not found' });
-
-    // Enforce author ownership
-    if (draft.authorId.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ error: 'Unauthorized draft access' });
+    if (draft.authorId !== req.user.id) return res.status(403).json({ error: 'Unauthorized draft access' });
+    const [snapshotResult, analysisResult] = await Promise.all([
+      draft.sourceSnapshotId
+        ? query(
+          `SELECT id::text AS "id", source_type AS "sourceType",
+                  source_id::text AS "sourceId", source_title AS "sourceTitle",
+                  source_author_id::text AS "sourceAuthorId", source_author_name AS "sourceAuthorName",
+                  snapshot_boundary_time AS "snapshotBoundaryTime",
+                  selection_criteria AS "selectionCriteria",
+                  total_eligible_sources AS "totalEligibleSources",
+                  unique_contributors AS "uniqueContributors", selected_count AS "selectedCount",
+                  source_manifest AS "sourceManifest", status,
+                  created_at AS "createdAt"
+           FROM source_snapshots WHERE id = $1`,
+          [draft.sourceSnapshotId]
+        )
+        : Promise.resolve({ rows: [] }),
+      draft.sourceAnalysisId
+        ? query(
+          `SELECT id::text AS "id", snapshot_id::text AS "snapshotId",
+                  source_type AS "sourceType", source_id::text AS "sourceId",
+                  algorithm_version AS "algorithmVersion", stats, themes,
+                  suggested_outline AS "suggestedOutline", status, error,
+                  created_at AS "createdAt", updated_at AS "updatedAt"
+           FROM source_analyses WHERE id = $1`,
+          [draft.sourceAnalysisId]
+        )
+        : Promise.resolve({ rows: [] }),
+    ]);
+    const snapshot = snapshotResult.rows[0] || null;
+    if (snapshot) {
+      snapshot.sourceManifest = (snapshot.sourceManifest || []).map(({ sourceText, ...item }) => item);
     }
-
-    // Optional snapshot & analysis
-    let snapshot = null;
-    let analysis = null;
-    if (draft.sourceSnapshotId) {
-      const storedSnapshot = await SourceSnapshot.findById(draft.sourceSnapshotId).lean();
-      snapshot = presentSourceSnapshot(storedSnapshot);
-    }
-    if (draft.sourceAnalysisId) {
-      analysis = await SourceAnalysis.findById(draft.sourceAnalysisId).lean();
-    }
-
-    res.json({ draft, snapshot, analysis });
+    res.json({ draft, snapshot, analysis: analysisResult.rows[0] || null });
   } catch (err) {
     next(err);
   }
@@ -572,72 +1048,72 @@ export const getDraftById = async (req, res, next) => {
 
 export const updateDraft = async (req, res, next) => {
   try {
-    const { draftId } = req.params;
-    const draft = await KnowledgeDraft.findById(draftId);
-    if (!draft) return res.status(404).json({ error: 'Draft not found' });
-
-    if (draft.authorId.toString() !== req.user._id.toString()) {
+    const draft = await getDraft(req.params.draftId, req.user.id);
+    if (!draft) {
+      const exists = await draftById(req.params.draftId);
+      if (!exists) return res.status(404).json({ error: 'Draft not found' });
       return res.status(403).json({ error: 'Unauthorized draft modification' });
     }
-
-    const {
-      title,
-      subtitle,
-      summary,
-      body,
-      outline,
-      format,
-      category,
-      topics,
-      tags,
-      coverImage,
-      sourceReferences,
-      useSourceContext,
-      aiAssisted,
-      aiDisclosure,
-    } = req.body;
-
-    if (title !== undefined) {
-      if (typeof title !== 'string') return res.status(400).json({ error: 'Title must be text' });
-      draft.title = title.trim();
+    const body = req.body || {};
+    const updates = new Map();
+    const textFields = [
+      ['title', 'title', 'Title'],
+      ['subtitle', 'subtitle', 'Subtitle'],
+      ['summary', 'summary', 'Summary'],
+    ];
+    for (const [input, column, label] of textFields) {
+      if (body[input] === undefined) continue;
+      if (typeof body[input] !== 'string') return res.status(400).json({ error: `${label} must be text` });
+      updates.set(column, body[input].trim());
     }
-    if (subtitle !== undefined) {
-      if (typeof subtitle !== 'string') return res.status(400).json({ error: 'Subtitle must be text' });
-      draft.subtitle = subtitle.trim();
-    }
-    if (summary !== undefined) {
-      if (typeof summary !== 'string') return res.status(400).json({ error: 'Summary must be text' });
-      draft.summary = summary.trim();
-    }
-    if (body !== undefined && Array.isArray(body)) {
-      const imageBlocks = body.filter((block) => block?.type === 'image');
-      if (imageBlocks.length > 8) {
-        return res.status(400).json({ error: 'Articles can contain at most 8 inline images.' });
-      }
-      if (imageBlocks.some((block) => typeof block.content !== 'string' || block.content.length > 1_050_000)) {
+    if (body.body !== undefined && Array.isArray(body.body)) {
+      const images = body.body.filter((block) => block?.type === 'image');
+      if (images.length > 8) return res.status(400).json({ error: 'Articles can contain at most 8 inline images.' });
+      if (images.some((block) => typeof block.content !== 'string' || block.content.length > 1_050_000)) {
         return res.status(400).json({ error: 'Each inline image must be uploaded as a compressed JPG, PNG, or WebP under 750 KB.' });
       }
-      draft.body = body;
+      updates.set('body', JSON.stringify(body.body));
     }
-    if (outline !== undefined && Array.isArray(outline)) {
-      draft.outline = outline
+    if (body.outline !== undefined && Array.isArray(body.outline)) {
+      const outline = body.outline
         .filter((section) => typeof section?.heading === 'string' && section.heading.trim())
         .map((section, index) => ({ ...section, heading: section.heading.trim(), order: index + 1 }));
+      updates.set('outline', JSON.stringify(outline));
     }
-    if (format !== undefined) draft.format = format;
-    if (category !== undefined) draft.category = category;
-    if (topics !== undefined) draft.topics = topics;
-    if (tags !== undefined) draft.tags = tags;
-    if (coverImage !== undefined) draft.coverImage = coverImage;
-    if (sourceReferences !== undefined) draft.sourceReferences = sourceReferences;
-    if (useSourceContext !== undefined) draft.useSourceContext = Boolean(useSourceContext);
-    if (aiAssisted !== undefined) draft.aiAssisted = aiAssisted;
-    if (aiDisclosure !== undefined) draft.aiDisclosure = aiDisclosure;
-
-    draft.versionNumber = (draft.versionNumber || 1) + 1;
-    await draft.save();
-
-    res.json({ draft, savedAt: draft.updatedAt });
+    const fields = [
+      ['format', 'format'], ['category', 'category'], ['topics', 'topics'],
+      ['tags', 'tags'], ['coverImage', 'cover_image'], ['sourceReferences', 'source_references'],
+      ['useSourceContext', 'use_source_context'], ['aiAssisted', 'ai_assisted'],
+      ['aiDisclosure', 'ai_disclosure'],
+    ];
+    for (const [input, column] of fields) {
+      if (body[input] === undefined) continue;
+      const value = input === 'sourceReferences' ? JSON.stringify(body[input])
+        : input === 'useSourceContext' || input === 'aiAssisted' ? Boolean(body[input])
+          : body[input];
+      updates.set(column, value);
+    }
+    const values = [draft.id, req.user.id];
+    const assignments = [];
+    for (const [column, value] of updates) {
+      values.push(value);
+      const placeholder = `$${values.length}`;
+      assignments.push(
+        column === 'body' || column === 'outline' || column === 'source_references'
+          ? `${column} = ${placeholder}::jsonb`
+          : `${column} = ${placeholder}`
+      );
+    }
+    const result = await query(
+      `UPDATE knowledge_drafts
+       SET ${assignments.length ? `${assignments.join(', ')},` : ''}
+           version_number = version_number + 1, updated_at = NOW()
+       WHERE id = $1 AND author_id = $2
+       RETURNING id::text AS id`,
+      values
+    );
+    const updatedDraft = await draftById(result.rows[0].id);
+    res.json({ draft: updatedDraft, savedAt: updatedDraft.updatedAt });
   } catch (err) {
     next(err);
   }
@@ -645,18 +1121,72 @@ export const updateDraft = async (req, res, next) => {
 
 export const discardDraft = async (req, res, next) => {
   try {
-    const { draftId } = req.params;
-    const draft = await KnowledgeDraft.findById(draftId);
-    if (!draft) return res.status(404).json({ error: 'Draft not found' });
-
-    if (draft.authorId.toString() !== req.user._id.toString()) {
+    const result = await query(
+      `UPDATE knowledge_drafts SET status = 'discarded', updated_at = NOW()
+       WHERE id = $1 AND author_id = $2 RETURNING id`,
+      [req.params.draftId, req.user.id]
+    );
+    if (!result.rowCount) {
+      const draft = await draftById(req.params.draftId);
+      if (!draft) return res.status(404).json({ error: 'Draft not found' });
       return res.status(403).json({ error: 'Unauthorized draft deletion' });
     }
-
-    draft.status = 'discarded';
-    await draft.save();
-
     res.json({ success: true, message: 'Draft moved to discarded' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createArticleEditingDraft = async (req, res, next) => {
+  try {
+    const article = await getAccessibleArticle(req.params.articleId, req.user.id, { publishedOnly: true });
+    if (!article) return res.status(404).json({ error: 'Published Knowledge article not found' });
+    if (article.authorId !== req.user.id) return res.status(403).json({ error: 'Only the article author can edit it' });
+    const result = await withTransaction(async (client) => {
+      await client.query('SELECT id FROM knowledge_articles WHERE id = $1 FOR UPDATE', [article.id]);
+      const existing = await client.query(
+        `SELECT id::text AS id FROM knowledge_drafts
+         WHERE author_id = $1 AND published_article_id = $2 AND status <> 'discarded'
+         LIMIT 1`,
+        [req.user.id, article.id]
+      );
+      if (existing.rows[0]) return existing.rows[0].id;
+      const latestVersion = await client.query(
+        `SELECT outline FROM knowledge_versions WHERE article_id = $1
+         ORDER BY version_number DESC LIMIT 1`,
+        [article.id]
+      );
+      const blocks = Array.isArray(article.body) && article.body.length
+        ? article.body
+        : parseContentBlocks(article.content || '');
+      const sourceType = article.origin?.type || 'independent';
+      const sourceId = sourceType === 'post' ? article.origin?.postId
+        : sourceType === 'discussion' ? article.origin?.discussionId : null;
+      const inserted = await client.query(
+        `INSERT INTO knowledge_drafts (
+           author_id, circle_id, origin_circle_id, visibility, title, subtitle, summary, format,
+           category, topics, tags, cover_image, body, outline, source_type, source_id,
+           source_snapshot_id, source_references, ai_assisted, ai_disclosure,
+           version_number, published_article_id, status
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb,
+                 $14::jsonb, $15, $16, $17, $18::jsonb, $19, $20, $21, $22, 'active')
+         RETURNING id::text AS id`,
+        [
+          article.authorId, article.circleId, article.origin?.circleId || article.circleId,
+          article.visibility, article.title,
+          article.subtitle || '', article.summary || '', article.format || 'guide',
+          article.category || 'Thinking', article.topics || [], article.tags || [],
+          article.coverImage || '', JSON.stringify(blocks),
+          JSON.stringify(latestVersion.rows[0]?.outline || []), sourceType,
+          sourceId || null, article.sourceSnapshotId || null,
+          JSON.stringify(article.sourceReferences || []), article.aiAssisted || false,
+          article.aiDisclosure || '', article.version || 1, article.id,
+        ]
+      );
+      return inserted.rows[0].id;
+    });
+    res.json({ draft: await draftById(result) });
   } catch (err) {
     next(err);
   }
@@ -664,284 +1194,203 @@ export const discardDraft = async (req, res, next) => {
 
 export const publishDraft = async (req, res, next) => {
   try {
-    const { draftId } = req.params;
-    const draft = await KnowledgeDraft.findById(draftId);
-    if (!draft) return res.status(404).json({ error: 'Draft not found' });
-
-    if (draft.authorId.toString() !== req.user._id.toString()) {
+    const draft = await getDraft(req.params.draftId, req.user.id);
+    if (!draft) {
+      const exists = await draftById(req.params.draftId);
+      if (!exists) return res.status(404).json({ error: 'Draft not found' });
       return res.status(403).json({ error: 'Unauthorized publish attempt' });
     }
-    const circleAccess = await authorizeCircleContent({
+    const circleAccess = await authorizeCircleContentSql({
       circleId: draft.circleId,
-      userId: req.user._id,
+      userId: req.user.id,
       contentType: 'knowledge',
       visibility: draft.visibility,
     });
     if (circleAccess.error) return res.status(circleAccess.status).json({ error: circleAccess.error });
-
-    if (
-      !draft.title ||
-      !draft.title.trim() ||
-      ['Untitled Draft', 'Untitled Knowledge Article', 'Untitled Knowledge Draft'].includes(draft.title.trim())
-    ) {
+    const title = String(draft.title || '').trim();
+    if (!title || ['Untitled Draft', 'Untitled Knowledge Article', 'Untitled Knowledge Draft'].includes(title)) {
       return res.status(400).json({ error: 'Please provide a clear title before publishing.' });
     }
-
-    const blocks = draft.body || [];
-    if (blocks.length === 0) {
-      return res.status(400).json({ error: 'An article cannot be published with empty content.' });
-    }
-
-    // Generate summary fallback if not provided
+    const blocks = Array.isArray(draft.body) ? draft.body : [];
+    if (!blocks.length) return res.status(400).json({ error: 'An article cannot be published with empty content.' });
     const textContent = blocks
       .filter((block) => block.type !== 'image')
       .map((block) => block.content)
       .filter(Boolean)
       .join('\n\n');
-    if (!textContent.trim()) {
-      return res.status(400).json({ error: 'Add article text before publishing.' });
-    }
-    const summary = draft.summary?.trim() || textContent.slice(0, 160);
+    if (!textContent.trim()) return res.status(400).json({ error: 'Add article text before publishing.' });
+    const summary = String(draft.summary || '').trim() || textContent.slice(0, 160);
+    const sourceType = draft.origin?.type || 'independent';
+    const postId = sourceType === 'post' ? draft.origin?.postId : null;
+    const discussionId = sourceType === 'discussion' ? draft.origin?.discussionId : null;
+    const sourceCircleId = draft.origin?.circleId || draft.circleId || null;
+    const source = sourceType === 'discussion'
+      ? 'Developed from an Idea'
+      : sourceType === 'post' ? 'Developed from a Post' : 'Independent article';
+    const wordCount = `${textContent} ${summary}`.trim().split(/\s+/).filter(Boolean).length;
+    const minutes = Math.max(1, Math.ceil(wordCount / 200));
 
-    // Create or update published article
-    let article;
-    if (draft.publishedArticleId) {
-      article = await KnowledgeArticle.findById(draft.publishedArticleId);
-    }
-
-    if (!article) {
-      article = new KnowledgeArticle({
-        authorId: req.user._id,
-        authorName: req.user.displayName,
-        authorInitials: req.user.initials,
-        authorColor: req.user.avatarColor,
-        status: 'published',
-        publishedAt: new Date(),
-      });
-    }
-
-    article.title = draft.title;
-    article.circleId = circleAccess.circle?._id || null;
-    article.visibility = circleAccess.visibility;
-    article.subtitle = draft.subtitle || '';
-    article.summary = summary;
-    article.body = blocks;
-    article.content = textContent;
-    article.format = draft.format || 'guide';
-    article.category = draft.category || 'Thinking';
-    article.topics = draft.topics || [];
-    article.tags = draft.tags || [];
-    article.coverImage = draft.coverImage || '';
-    article.origin = draft.origin || { type: 'independent' };
-    article.sourceSnapshotId = draft.sourceSnapshotId || null;
-    article.sourceReferences = draft.sourceReferences || [];
-    article.aiAssisted = draft.aiAssisted || false;
-    article.aiDisclosure = draft.aiDisclosure || '';
-    article.version = (article.version || 0) + 1;
-
-    // Link back to discussion/post if applicable
-    if (draft.origin?.type === 'discussion' && draft.origin.discussionId) {
-      article.sourceDiscussionId = draft.origin.discussionId;
-      article.source = 'Developed from an Idea';
-    } else if (draft.origin?.type === 'post' && draft.origin.postId) {
-      article.sourcePostId = draft.origin.postId;
-      article.source = 'Developed from a Post';
-    } else {
-      article.source = 'Independent article';
-    }
-
-    await article.save();
-
-    // Mark draft as published
-    draft.status = 'published';
-    draft.publishedArticleId = article._id;
-    await draft.save();
-
-    // Create immutable version checkpoint
-    await KnowledgeVersion.create({
-      draftId: draft._id,
-      articleId: article._id,
-      versionNumber: article.version,
-      title: article.title,
-      subtitle: article.subtitle,
-      summary: article.summary,
-      body: article.body,
-      outline: draft.outline,
-      sourceReferences: article.sourceReferences,
-      changeSummary: 'Published version checkpoint',
-      authorId: req.user._id,
-      isPublishedSnapshot: true,
+    const articleId = await withTransaction(async (client) => {
+      const lockedDraft = await client.query(
+        `SELECT id::text AS id, published_article_id::text AS "publishedArticleId"
+         FROM knowledge_drafts
+         WHERE id = $1 AND author_id = $2 FOR UPDATE`,
+        [draft.id, req.user.id]
+      );
+      if (!lockedDraft.rows[0]) return null;
+      let id = lockedDraft.rows[0].publishedArticleId;
+      if (id) {
+        const updated = await client.query(
+          `UPDATE knowledge_articles AS k
+           SET circle_id = $2, visibility = $3, title = $4, subtitle = $5,
+               summary = $6, content = $7, body = $8::jsonb, cover_image = $9,
+               format = $10, category = $11, topics = $12, tags = $13,
+               read_time = $14, reading_time_minutes = $15,
+               origin_type = $16, origin_post_id = $17, origin_discussion_id = $18,
+               origin_circle_id = $19, source = $20, source_snapshot_id = $21,
+               source_references = $22::jsonb, ai_assisted = $23, ai_disclosure = $24,
+               status = 'published', version = k.version + 1,
+               published_at = NOW(), updated_at = NOW()
+           WHERE k.id = $1 AND k.author_id = $25
+           RETURNING k.id::text AS id, k.version`,
+          [
+            id, circleAccess.circle?.id || null, circleAccess.visibility, title,
+            draft.subtitle || '', summary, textContent, JSON.stringify(blocks),
+            draft.coverImage || '', draft.format || 'guide', draft.category || 'Thinking',
+            draft.topics || [], draft.tags || [], `${minutes} min read`, minutes,
+            sourceType, postId, discussionId, sourceCircleId, source,
+            draft.sourceSnapshotId || null, JSON.stringify(draft.sourceReferences || []),
+            Boolean(draft.aiAssisted), draft.aiDisclosure || '', req.user.id,
+          ]
+        );
+        if (!updated.rowCount) id = null;
+      }
+      if (!id) {
+        const inserted = await client.query(
+          `INSERT INTO knowledge_articles (
+             author_id, author_name, author_initials, author_color, circle_id, visibility,
+             title, subtitle, summary, content, body, cover_image, format, category,
+             topics, tags, read_time, reading_time_minutes, origin_type, origin_post_id,
+             origin_discussion_id, origin_circle_id, source, source_snapshot_id,
+             source_references, ai_assisted, ai_disclosure, status, version, published_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12,
+                   $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
+                   $25::jsonb, $26, $27, 'published', 2, NOW())
+           RETURNING id::text AS id, version`,
+          [
+            req.user.id, req.user.displayName, req.user.initials, req.user.avatarColor,
+            circleAccess.circle?.id || null, circleAccess.visibility, title,
+            draft.subtitle || '', summary, textContent, JSON.stringify(blocks),
+            draft.coverImage || '', draft.format || 'guide', draft.category || 'Thinking',
+            draft.topics || [], draft.tags || [], `${minutes} min read`, minutes,
+            sourceType, postId, discussionId, sourceCircleId, source,
+            draft.sourceSnapshotId || null, JSON.stringify(draft.sourceReferences || []),
+            Boolean(draft.aiAssisted), draft.aiDisclosure || '',
+          ]
+        );
+        id = inserted.rows[0].id;
+      }
+      const current = await client.query(
+        'SELECT version FROM knowledge_articles WHERE id = $1',
+        [id]
+      );
+      const versionNumber = current.rows[0].version;
+      await client.query(
+        `UPDATE knowledge_drafts
+         SET status = 'published', published_article_id = $3, updated_at = NOW()
+         WHERE id = $1 AND author_id = $2`,
+        [draft.id, req.user.id, id]
+      );
+      await client.query(
+        `INSERT INTO knowledge_versions (
+           draft_id, article_id, version_number, title, subtitle, summary,
+           body, outline, source_references, change_summary, author_id,
+           is_published_snapshot
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb,
+                 'Published version checkpoint', $10, TRUE)`,
+        [
+          draft.id, id, versionNumber, title, draft.subtitle || '', summary,
+          JSON.stringify(blocks), JSON.stringify(draft.outline || []),
+          JSON.stringify(draft.sourceReferences || []), req.user.id,
+        ]
+      );
+      return id;
     });
-
-    res.status(200).json({
-      success: true,
-      message: 'Article published successfully',
-      article,
-    });
+    if (!articleId) return res.status(404).json({ error: 'Draft not found' });
+    const article = await getAccessibleArticle(articleId, req.user.id);
+    res.status(200).json({ success: true, message: 'Article published successfully', article });
   } catch (err) {
     next(err);
   }
 };
 
-// ==========================================
-// 3. SOURCE METADATA & CITATIONS LOOKUP
-// ==========================================
-
-export const getArticleSources = async (req, res, next) => {
-  try {
-    const { articleId } = req.params;
-    const articleDoc = await findAccessibleKnowledge(articleId, req.user?._id);
-    const article = typeof articleDoc?.toObject === 'function' ? articleDoc.toObject() : articleDoc;
-    if (!article) return res.status(404).json({ error: 'Article not found' });
-
-    const references = article.sourceReferences || [];
-    const sourceIds = references.map((r) => r.sourceId).filter(Boolean);
-
-    // Fetch permitted active records
-    const [contributions, replies] = await Promise.all([
-      DiscussionContribution.find({ _id: { $in: sourceIds }, status: 'active' })
-        .select('_id authorName authorInitials authorColor body createdAt votes')
-        .lean(),
-      PostReply.find({ _id: { $in: sourceIds } })
-        .select('_id authorName authorInitials authorColor body createdAt')
-        .lean(),
-    ]);
-
-    const activeMap = new Map();
-    contributions.forEach((c) => activeMap.set(c._id.toString(), { ...c, type: 'contribution' }));
-    replies.forEach((r) => activeMap.set(r._id.toString(), { ...r, type: 'reply' }));
-
-    // Map references, handling unavailable/removed gracefully
-    const resolvedSources = references.map((ref) => {
-      const live = activeMap.get(ref.sourceId?.toString());
-      if (!live) {
-        return {
-          ...ref,
-          isAvailable: false,
-          unavailableNotice: 'Source contribution is unavailable or removed.',
-        };
-      }
-      return {
-        ...ref,
-        isAvailable: true,
-        authorName: live.authorName,
-        authorInitials: live.authorInitials,
-        authorColor: live.authorColor,
-        previewText: live.body?.slice(0, 200) || '',
-        createdAt: live.createdAt,
-      };
-    });
-
-    // If references were empty or origin root is present, include the root origin as a source
-    if (resolvedSources.length === 0 && article.origin) {
-      if (article.origin.type === 'post' && article.origin.postId) {
-        const originPost = await Post.findOne(await withCircleContentAccess(
-          { _id: article.origin.postId },
-          req.user?._id
-        ))
-          .select('_id authorName authorInitials authorColor body createdAt title')
-          .lean();
-        if (originPost) {
-          resolvedSources.push({
-            sourceId: originPost._id,
-            sourceType: 'post',
-            isAvailable: true,
-            authorName: originPost.authorName,
-            authorInitials: originPost.authorInitials,
-            authorColor: originPost.authorColor,
-            previewText: originPost.body?.slice(0, 200) || originPost.title || 'Original post content',
-            quoteText: originPost.body?.slice(0, 140) || originPost.title,
-            createdAt: originPost.createdAt,
-            role: 'Catalyst / Original Post Author',
-          });
-        }
-      } else if (article.origin.type === 'discussion' && article.origin.discussionId) {
-        const originDisc = await Discussion.findOne(await withCircleContentAccess(
-          { _id: article.origin.discussionId },
-          req.user?._id
-        ))
-          .select('_id authorName authorInitials authorColor body createdAt title')
-          .lean();
-        if (originDisc) {
-          resolvedSources.push({
-            sourceId: originDisc._id,
-            sourceType: 'discussion',
-            isAvailable: true,
-            authorName: originDisc.authorName,
-            authorInitials: originDisc.authorInitials,
-            authorColor: originDisc.authorColor,
-            previewText: originDisc.body?.slice(0, 200) || originDisc.title || 'Discussion prompt',
-            quoteText: originDisc.body?.slice(0, 140) || originDisc.title,
-            createdAt: originDisc.createdAt,
-            role: 'Discussion Catalyst',
-          });
-        }
-      }
-    }
-
-    res.json({ sources: resolvedSources });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// Backwards-compatible legacy create
 export const createKnowledge = async (req, res, next) => {
   try {
-    const { title, subtitle, summary, content, category, readTime, source, sourceDiscussionId, references, body, coverImage, circleId, visibility } = req.body;
-    if (!title) {
-      return res.status(400).json({ error: 'Title is required' });
-    }
-    const circleAccess = await authorizeCircleContent({
-      circleId,
-      userId: req.user._id,
-      contentType: 'knowledge',
-      visibility,
+    const {
+      title, subtitle, summary, content, category, readTime, source,
+      sourceDiscussionId, references, body, coverImage, circleId, visibility,
+    } = req.body || {};
+    if (!title) return res.status(400).json({ error: 'Title is required' });
+    const circleAccess = await authorizeCircleContentSql({
+      circleId, userId: req.user.id, contentType: 'knowledge', visibility,
     });
     if (circleAccess.error) return res.status(circleAccess.status).json({ error: circleAccess.error });
-
-    const article = await KnowledgeArticle.create({
-      authorId: req.user._id,
-      authorName: req.user.displayName,
-      authorInitials: req.user.initials,
-      authorColor: req.user.avatarColor,
-      circleId: circleAccess.circle?._id || null,
-      visibility: circleAccess.visibility,
-      title: title.trim(),
-      subtitle: subtitle || '',
-      summary: (summary || content || '').slice(0, 160).trim(),
-      content: content ? content.trim() : '',
-      body: Array.isArray(body) && body.length > 0 ? body : undefined,
-      coverImage: coverImage || '',
-      category: category || 'Thinking',
-      readTime: readTime || '5 min read',
-      source: source || 'Independent article',
-      sourceDiscussionId: sourceDiscussionId || null,
-      references: references || [],
-      status: 'published',
-    });
-
-    res.status(201).json({ article });
+    let text = typeof content === 'string' ? content.trim() : '';
+    const blocks = Array.isArray(body) && body.length ? body : parseContentBlocks(text);
+    if (!text && blocks.length) {
+      text = blocks.filter((block) => block.type !== 'image').map((block) => block.content || '').filter(Boolean).join('\n\n');
+    }
+    const articleTitle = String(title).trim();
+    const articleSummary = String(summary || content || '').slice(0, 160).trim();
+    const minutes = Math.max(1, Math.ceil(`${text} ${articleSummary}`.trim().split(/\s+/).filter(Boolean).length / 200));
+    const result = await query(
+      `      INSERT INTO knowledge_articles (
+         author_id, author_name, author_initials, author_color, circle_id, visibility,
+         title, subtitle, summary, content, body, cover_image, category, read_time,
+         reading_time_minutes, origin_type, origin_discussion_id, source,
+         external_references, status, published_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12,
+               $13, $14, $15, $16, $17, $18, $19::jsonb, 'published', NOW())
+       RETURNING id::text AS "id", author_id::text AS "authorId",
+                 author_name AS "authorName", author_initials AS "authorInitials",
+                 author_color AS "authorColor", circle_id::text AS "circleId",
+                 visibility, title, subtitle, summary, content, body, cover_image AS "coverImage",
+                 format, category, topics, tags, read_time AS "readTime",
+                 reading_time_minutes AS "readingTimeMinutes", status,
+                 published_at AS "publishedAt", created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [
+        req.user.id, req.user.displayName, req.user.initials, req.user.avatarColor,
+        circleAccess.circle?.id || null, circleAccess.visibility, articleTitle,
+        subtitle || '', articleSummary, text, JSON.stringify(blocks), coverImage || '',
+        category || 'Thinking', `${minutes} min read`, minutes,
+        sourceDiscussionId ? 'discussion' : 'independent',
+        sourceDiscussionId || null, source || (sourceDiscussionId ? 'Developed from an Idea' : 'Independent article'),
+        JSON.stringify(Array.isArray(references) ? references : []),
+      ]
+    );
+    res.status(201).json({ article: addExcerpt(result.rows[0]) });
   } catch (err) {
     next(err);
   }
 };
-
-// ==========================================
-// 4. VERSIONING & INCREMENTAL SOURCE UPDATES
-// ==========================================
 
 export const getArticleVersions = async (req, res, next) => {
   try {
-    const { articleId } = req.params;
-    const article = await findAccessibleKnowledge(articleId, req.user?._id);
+    const article = await getAccessibleArticle(req.params.articleId, req.user?.id);
     if (!article) return res.status(404).json({ error: 'Article not found' });
-    const versions = await KnowledgeVersion.find({ articleId })
-      .sort({ versionNumber: -1 })
-      .select('versionNumber title changeSummary isPublishedSnapshot createdAt authorId')
-      .lean();
-
-    res.json({ versions });
+    const versions = await query(
+      `SELECT id::text AS "id",
+              version_number AS "versionNumber", title, change_summary AS "changeSummary",
+              is_published_snapshot AS "isPublishedSnapshot",
+              created_at AS "createdAt", author_id::text AS "authorId"
+       FROM knowledge_versions WHERE article_id = $1
+       ORDER BY version_number DESC`,
+      [article.id]
+    );
+    res.json({ versions: versions.rows });
   } catch (err) {
     next(err);
   }
@@ -950,215 +1399,61 @@ export const getArticleVersions = async (req, res, next) => {
 export const restoreArticleVersion = async (req, res, next) => {
   try {
     const { articleId, versionId } = req.params;
-
-    const [article, version] = await Promise.all([
-      findAccessibleKnowledge(articleId, req.user._id),
-      KnowledgeVersion.findOne({ _id: versionId, articleId }),
-    ]);
-
-    if (!article) return res.status(404).json({ error: 'Article not found' });
-    if (!version) return res.status(404).json({ error: 'Version record not found' });
-
-    // Authorization
-    const isAuthor = article.authorId.toString() === req.user._id.toString();
-    if (!isAuthor) {
-      return res.status(403).json({ error: 'Unauthorized to restore version' });
-    }
-
-    // Apply version snapshot
-    article.title = version.title;
-    article.subtitle = version.subtitle || '';
-    article.summary = version.summary;
-    article.body = version.body || [];
-    article.sourceReferences = version.sourceReferences || [];
-    article.version = (article.version || 1) + 1;
-    await article.save();
-
-    // Create a new checkpoint recording the restoration
-    await KnowledgeVersion.create({
-      articleId: article._id,
-      versionNumber: article.version,
-      title: article.title,
-      subtitle: article.subtitle,
-      summary: article.summary,
-      body: article.body,
-      sourceReferences: article.sourceReferences,
-      changeSummary: `Restored to version ${version.versionNumber}`,
-      authorId: req.user._id,
-      isPublishedSnapshot: true,
+    if (!UUID.test(articleId) || !UUID.test(versionId)) return res.status(404).json({ error: 'Version record not found' });
+    const result = await withTransaction(async (client) => {
+      const found = await client.query(
+        `SELECT id::text AS "id", author_id::text AS "authorId", title, subtitle,
+                summary, content, body, source_references AS "sourceReferences",
+                version
+         FROM knowledge_articles WHERE id = $1 FOR UPDATE`,
+        [articleId]
+      );
+      const article = found.rows[0];
+      if (!article) return { error: 'Article not found', status: 404 };
+      if (article.authorId !== req.user.id) return { error: 'Unauthorized to restore version', status: 403 };
+      const versionResult = await client.query(
+        `SELECT version_number AS "versionNumber", title, subtitle, summary,
+                body, source_references AS "sourceReferences"
+         FROM knowledge_versions WHERE id = $1 AND article_id = $2`,
+        [versionId, articleId]
+      );
+      const version = versionResult.rows[0];
+      if (!version) return { error: 'Version record not found', status: 404 };
+      const body = version.body || [];
+      const content = body.filter((block) => block.type !== 'image').map((block) => block.content || '').filter(Boolean).join('\n\n');
+      const updated = await client.query(
+        `UPDATE knowledge_articles AS k SET title = $2, subtitle = $3, summary = $4,
+                content = $5, body = $6::jsonb, source_references = $7::jsonb,
+                version = version + 1, updated_at = NOW()
+         FROM users u
+         WHERE k.id = $1 AND u.id = k.author_id
+         RETURNING ${articleSelect()}`,
+        [
+          articleId, version.title, version.subtitle || '', version.summary || '',
+          content, JSON.stringify(body), JSON.stringify(version.sourceReferences || []),
+        ]
+      );
+      const updatedArticle = addExcerpt(updated.rows[0]);
+      await client.query(
+        `INSERT INTO knowledge_versions (
+           article_id, version_number, title, subtitle, summary, body, source_references,
+           change_summary, author_id, is_published_snapshot
+         )
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, TRUE)`,
+        [
+          articleId, updatedArticle.version, updatedArticle.title, updatedArticle.subtitle,
+          updatedArticle.summary, JSON.stringify(updatedArticle.body || []),
+          JSON.stringify(updatedArticle.sourceReferences || []),
+          `Restored to version ${version.versionNumber}`, req.user.id,
+        ]
+      );
+      return { article: updatedArticle, versionNumber: version.versionNumber };
     });
-
+    if (result.error) return res.status(result.status).json({ error: result.error });
     res.json({
       success: true,
-      message: `Successfully restored article to version ${version.versionNumber}`,
-      article,
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-export const updateDraftSources = async (req, res, next) => {
-  try {
-    const { draftId } = req.params;
-    const draft = await KnowledgeDraft.findById(draftId);
-    if (!draft) return res.status(404).json({ error: 'Draft not found' });
-
-    if (draft.authorId.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ error: 'Unauthorized draft modification' });
-    }
-
-    if (!draft.sourceSnapshotId) {
-      return res.status(400).json({ error: 'This draft does not have an attached source snapshot.' });
-    }
-
-    const snapshot = await SourceSnapshot.findById(draft.sourceSnapshotId);
-    if (!snapshot) return res.status(404).json({ error: 'Source snapshot not found' });
-
-    const lastBoundary = snapshot.snapshotBoundaryTime || snapshot.createdAt;
-    const now = new Date();
-
-    let newItemsCount = 0;
-    const newItems = [];
-
-    if (snapshot.sourceType === 'discussion') {
-      const cursor = DiscussionContribution.find({
-        discussionId: snapshot.sourceId,
-        status: 'active',
-        createdAt: { $gt: lastBoundary, $lte: now },
-      })
-        .select('authorId authorName authorInitials authorColor body votes createdAt parentContributionId')
-        .lean()
-        .cursor();
-
-      for await (const c of cursor) {
-        newItemsCount += 1;
-        if (newItems.length >= MAX_SOURCE_MANIFEST_ITEMS) continue;
-        newItems.push({
-          sourceType: 'discussionContribution',
-          sourceId: c._id,
-          parentSourceId: c.parentContributionId || null,
-          authorId: c.authorId,
-          authorName: c.authorName,
-          authorInitials: c.authorInitials,
-          authorColor: c.authorColor,
-          contentPreview: c.body?.slice(0, 200) || '',
-          fullBody: (c.body || '').slice(0, 1200),
-          voteCount: c.votes || 0,
-          createdAt: c.createdAt,
-        });
-      }
-    } else if (snapshot.sourceType === 'post') {
-      const cursor = PostReply.find({
-        postId: snapshot.sourceId,
-        createdAt: { $gt: lastBoundary, $lte: now },
-      })
-        .select('authorId authorName authorInitials authorColor body createdAt parentReplyId')
-        .lean()
-        .cursor();
-
-      for await (const r of cursor) {
-        newItemsCount += 1;
-        if (newItems.length >= MAX_SOURCE_MANIFEST_ITEMS) continue;
-        newItems.push({
-          sourceType: 'postReply',
-          sourceId: r._id,
-          parentSourceId: r.parentReplyId || null,
-          authorId: r.authorId,
-          authorName: r.authorName,
-          authorInitials: r.authorInitials,
-          authorColor: r.authorColor,
-          contentPreview: r.body?.slice(0, 200) || '',
-          fullBody: (r.body || '').slice(0, 1200),
-          voteCount: 0,
-          createdAt: r.createdAt,
-        });
-      }
-    }
-
-    if (newItemsCount === 0) {
-      return res.json({
-        hasNewContributions: false,
-        newContributionsCount: 0,
-        message: 'No new contributions were added since the last snapshot.',
-      });
-    }
-
-    // Append new items to snapshot manifest
-    const newManifestItems = newItems.map((item) => ({
-      sourceType: item.sourceType,
-      sourceId: item.sourceId,
-      parentSourceId: item.parentSourceId,
-      authorId: item.authorId,
-      authorName: item.authorName,
-      authorInitials: item.authorInitials,
-      authorColor: item.authorColor,
-      contentPreview: item.contentPreview,
-      sourceText: item.fullBody || item.contentPreview || '',
-      voteCount: item.voteCount,
-      selectionReason: 'novel',
-      createdAt: item.createdAt,
-    }));
-
-    const rootPost = snapshot.sourceType === 'post'
-      ? (snapshot.sourceManifest || []).find((item) => item.sourceType === 'post')
-      : null;
-    const combinedManifest = [
-      ...(snapshot.sourceManifest || []).filter((item) => item.sourceType !== 'post'),
-      ...newManifestItems,
-    ];
-    const availableSlots = MAX_SOURCE_MANIFEST_ITEMS - (rootPost ? 1 : 0);
-    snapshot.sourceManifest = [
-      ...(rootPost ? [rootPost] : []),
-      ...combinedManifest.slice(-availableSlots),
-    ];
-    snapshot.selectedCount = snapshot.sourceManifest.length;
-    snapshot.totalEligibleSources = (snapshot.totalEligibleSources || 0) + newItemsCount;
-    snapshot.snapshotBoundaryTime = now;
-
-    if (snapshot.sourceType === 'discussion') {
-      const [contributors] = await DiscussionContribution.aggregate([
-        {
-          $match: {
-            discussionId: snapshot.sourceId,
-            status: 'active',
-            createdAt: { $lte: now },
-          },
-        },
-        { $group: { _id: '$authorId' } },
-        { $count: 'count' },
-      ]);
-      snapshot.uniqueContributors = contributors?.count || 0;
-    } else {
-      const [replyContributors] = await PostReply.aggregate([
-        { $match: { postId: snapshot.sourceId, createdAt: { $lte: now } } },
-        { $group: { _id: '$authorId' } },
-        { $count: 'count' },
-      ]);
-      const sourcePost = await Post.findById(snapshot.sourceId).select('authorId').lean();
-      const authorReplied = sourcePost
-        ? await PostReply.exists({ postId: snapshot.sourceId, authorId: sourcePost.authorId, createdAt: { $lte: now } })
-        : false;
-      snapshot.uniqueContributors = (replyContributors?.count || 0) + (authorReplied ? 0 : 1);
-    }
-
-    await snapshot.save();
-
-    // Re-run zero-cost analysis to update themes
-    const updatedAnalysis = await runZeroCostAnalysis({
-      snapshot,
-      rawItems: snapshot.sourceManifest,
-    });
-
-    draft.sourceAnalysisId = updatedAnalysis._id;
-    await draft.save();
-
-    res.json({
-      hasNewContributions: true,
-      newContributionsCount: newItemsCount,
-      message: `Incorporated ${newItemsCount} new community contributions into the analysis.`,
-      updatedAnalysis,
-      snapshot: presentSourceSnapshot(snapshot),
+      message: `Successfully restored article to version ${result.versionNumber}`,
+      article: result.article,
     });
   } catch (err) {
     next(err);
@@ -1167,27 +1462,31 @@ export const updateDraftSources = async (req, res, next) => {
 
 export const updateKnowledgeArticle = async (req, res, next) => {
   try {
-    const { articleId } = req.params;
+    const article = await getAccessibleArticle(req.params.articleId, req.user.id);
+    if (!article) return res.status(404).json({ error: 'Knowledge article not found' });
+    if (article.authorId !== req.user.id) return res.status(403).json({ error: 'Unauthorized to edit this article' });
     const { title, summary, content, coverImage, category } = req.body || {};
-
-    const article = await findAccessibleKnowledge(articleId, req.user._id);
-    if (!article) {
-      return res.status(404).json({ error: 'Knowledge article not found' });
-    }
-
-    const isOwner = req.user && String(article.authorId) === String(req.user._id);
-    if (!isOwner) {
-      return res.status(403).json({ error: 'Unauthorized to edit this article' });
-    }
-
-    if (title !== undefined) article.title = String(title).trim();
-    if (summary !== undefined) article.summary = String(summary).trim();
-    if (content !== undefined) article.content = String(content).trim();
-    if (coverImage !== undefined) article.coverImage = coverImage ? String(coverImage).trim() : undefined;
-    if (category !== undefined) article.category = category;
-
-    await article.save();
-    res.json({ success: true, article });
+    const result = await query(
+      `UPDATE knowledge_articles AS k
+       SET title = COALESCE($2, k.title),
+           summary = COALESCE($3, k.summary),
+           content = COALESCE($4, k.content),
+           cover_image = COALESCE($5, k.cover_image),
+           category = COALESCE($6, k.category),
+           updated_at = NOW()
+       FROM users u
+       WHERE k.id = $1 AND u.id = k.author_id
+       RETURNING ${articleSelect()}`,
+      [
+        article.id,
+        title === undefined ? null : String(title).trim(),
+        summary === undefined ? null : String(summary).trim(),
+        content === undefined ? null : String(content).trim(),
+        coverImage === undefined ? null : coverImage ? String(coverImage).trim() : '',
+        category === undefined ? null : category,
+      ]
+    );
+    res.json({ success: true, article: addExcerpt(result.rows[0]) });
   } catch (err) {
     next(err);
   }

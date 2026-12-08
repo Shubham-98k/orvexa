@@ -47,7 +47,7 @@ export default function DiscussionReaderView() {
   const isDiscussionOwner = Boolean(
     user &&
     discussion?.authorId &&
-    String(user._id || user.id) === String(discussion.authorId?._id || discussion.authorId)
+    String(user.id) === String(discussion.authorId?.id || discussion.authorId)
   );
 
   const fetchDiscussionData = () => {
@@ -126,9 +126,9 @@ export default function DiscussionReaderView() {
     }
     try {
       const res = await apiPost(`/discussions/${discussionId}/knowledge-drafts`, {});
-      if (res?.draft?._id) {
+      if (res?.draft?.id) {
         showToast?.('Knowledge studio opened from discussion');
-        navigate(`/knowledge/studio/${res.draft._id}`);
+        navigate(`/knowledge/studio/${res.draft.id}`);
       }
     } catch (err) {
       alert(err.message || 'Could not initialize knowledge draft');
@@ -177,18 +177,18 @@ export default function DiscussionReaderView() {
 
   // Reddit / YouTube style contribution thread component
   const ContributionThread = ({ contribution, depth = 0 }) => {
-    const isCollapsed = Boolean(collapsedThreads[contribution._id]);
-    const isReplyingThis = replyingTo?._id === contribution._id;
+    const isCollapsed = Boolean(collapsedThreads[contribution.id]);
+    const isReplyingThis = replyingTo?.id === contribution.id;
     const [subBody, setSubBody] = useState('');
 
     const children = contributions.filter((c) => {
-      const pid = c.parentContributionId?._id || c.parentContributionId;
-      return pid?.toString() === contribution._id.toString();
+      const pid = c.parentContributionId?.id || c.parentContributionId;
+      return pid?.toString() === contribution.id.toString();
     });
 
     const isDiscussionAuthor =
-      String(contribution.authorId?._id || contribution.authorId) ===
-      String(discussion?.authorId?._id || discussion?.authorId);
+      String(contribution.authorId?.id || contribution.authorId) ===
+      String(discussion?.authorId?.id || discussion?.authorId);
 
     return (
       <div className={`text-left ${depth > 0 ? 'ml-2 sm:ml-5 pl-2 sm:pl-3.5 border-l-2 border-slate-200 hover:border-slate-300 dark:border-slate-700 transition-colors' : ''} pt-3`}>
@@ -223,7 +223,7 @@ export default function DiscussionReaderView() {
 
           <button
             type="button"
-            onClick={() => toggleCollapse(contribution._id)}
+            onClick={() => toggleCollapse(contribution.id)}
             className="ml-auto text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer"
             title={isCollapsed ? 'Expand comment thread' : 'Collapse comment thread'}
           >
@@ -258,7 +258,7 @@ export default function DiscussionReaderView() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!subBody.trim()) return;
-                    handleSubmitContribution(subBody, contribution._id);
+                    handleSubmitContribution(subBody, contribution.id);
                     setSubBody('');
                   }}
                   className="space-y-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700"
@@ -298,7 +298,7 @@ export default function DiscussionReaderView() {
             {children.length > 0 && (
               <div className="space-y-1 mt-1">
                 {children.map((child) => (
-                  <ContributionThread key={child._id} contribution={child} depth={depth + 1} />
+                  <ContributionThread key={child.id} contribution={child} depth={depth + 1} />
                 ))}
               </div>
             )}
@@ -574,7 +574,7 @@ export default function DiscussionReaderView() {
         ) : (
           <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
             {topLevelContributions.map((c) => (
-              <ContributionThread key={c._id} contribution={c} />
+              <ContributionThread key={c.id} contribution={c} />
             ))}
           </div>
         )}
@@ -582,8 +582,8 @@ export default function DiscussionReaderView() {
       {reportingDiscussion && (
         <ReportModal
           targetType="discussion"
-          targetId={discussion._id}
-          circleId={discussion.circleId?._id || discussion.circleId}
+          targetId={discussion.id}
+          circleId={discussion.circleId?.id || discussion.circleId}
           onClose={() => setReportingDiscussion(false)}
         />
       )}

@@ -41,14 +41,14 @@ export default function ProfileView() {
       navigate('/login');
       return;
     }
-    const targetId = profileData?._id || profileData?.id || effectiveUsername;
+    const targetId = profileData?.id || effectiveUsername;
     setStartingChat(true);
     try {
       const res = await apiPost('/conversations', { recipientId: targetId });
-      if (res?.conversation?._id) {
+      if (res?.conversation?.id) {
         navigate('/messages', {
           state: {
-            conversationId: res.conversation._id,
+            conversationId: res.conversation.id,
             recipient: profileData,
           },
         });
@@ -111,7 +111,7 @@ export default function ProfileView() {
       return;
     }
     try {
-      const res = await apiPost(`/users/${profileData._id || profileData.id}/follow`, {});
+      const res = await apiPost(`/users/${profileData.id}/follow`, {});
       setIsFollowing(res.isFollowing);
       setFollowersCount(res.followersCount);
     } catch (err) {
@@ -334,17 +334,17 @@ export default function ProfileView() {
             <div>
               {posts.map((post) => (
                 <PostCard
-                  key={post._id}
+                  key={post.id}
                   post={post}
                   onPostDeleted={(postId) => {
-                    setPosts((prev) => prev.filter((p) => p._id !== postId));
+                    setPosts((prev) => prev.filter((p) => p.id !== postId));
                   }}
                   onPostUpdated={(updated) => {
                     if (updated?.status === 'deleted') {
-                      setPosts((prev) => prev.filter((p) => p._id !== updated._id));
+                      setPosts((prev) => prev.filter((p) => p.id !== updated.id));
                     } else {
                       setPosts((prev) =>
-                        prev.map((p) => (p._id === updated._id ? { ...p, ...updated } : p))
+                        prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
                       );
                     }
                   }}
@@ -363,9 +363,9 @@ export default function ProfileView() {
             <div>
               {discussions.map((disc) => (
                 <DiscussionCard
-                  key={disc._id}
+                  key={disc.id}
                   discussion={disc}
-                  onOpenDetail={(d) => navigate(`/discussions/${d._id}`)}
+                  onOpenDetail={(d) => navigate(`/discussions/${d.id}`)}
                 />
               ))}
             </div>
@@ -381,9 +381,9 @@ export default function ProfileView() {
             <div>
               {knowledge.map((art) => (
                 <KnowledgeCard
-                  key={art._id}
+                  key={art.id}
                   article={art}
-                  onOpenReader={(item) => navigate(`/knowledge/${item._id}`)}
+                  onOpenReader={(item) => navigate(`/knowledge/${item.id}`)}
                 />
               ))}
             </div>

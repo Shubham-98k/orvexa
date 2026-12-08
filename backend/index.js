@@ -3,11 +3,15 @@ import http from 'http';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import app from './src/app.js';
-import { connectDB } from './src/config/db.js';
 import { clientCorsOptions } from './src/config/cors.js';
-import { User } from './src/models/User.js';
-import { emitConversationEvent, getAuthorizedConversation, saveConversationMessage } from './src/services/messageService.js';
-import { seedDatabase } from './src/seeds/seed.js';
+import { closePool, query } from './src/db/client.js';
+import { findUserById } from './src/repositories/userRepo.js';
+import {
+  createMessage,
+  getAuthorizedConversation,
+  getConversationRecipients,
+} from './src/repositories/messageRepo.js';
+import { seedDatabase } from './src/seeds/seedSql.js';
 
 const PORT = process.env.PORT || 5001;
 const server = http.createServer(app);
@@ -30,7 +34,7 @@ io.use(async (socket, next) => {
     }
     const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
     const decoded = jwt.verify(token, secret);
-    const user = await User.findById(decoded.id).select('-passwordHash');
+    const user = await findUserById(decoded.id);
     if (!user || ['banned', 'suspended'].includes(user.accountStatus)) {
       return next(new Error('User session is invalid'));
     }
@@ -42,15 +46,15 @@ io.use(async (socket, next) => {
 });
 
 io.on('connection', (socket) => {
-  socket.join(`user:${socket.data.user._id.toString()}`);
+  socket.join(`user:${socket.data.user.id.toString()}`);
   socket.data.joinedConversations = new Set();
 
   socket.on('join_conversation', async (conversationId) => {
     try {
       if (typeof conversationId !== 'string') return;
-      const access = await getAuthorizedConversation(conversationId, socket.data.user._id);
+      const access = await getAuthorizedConversation(conversationId, socket.data.user.id);
       if (access.error) return socket.emit('operation_error', { error: access.error });
-      socket.data.joinedConversations.add(access.conversation._id.toString());
+      socket.data.joinedConversations.add(access.conversation.id.toString());
     } catch (error) {
       console.error('Failed to authorize conversation room:', error);
       socket.emit('operation_error', { error: 'Unable to join conversation' });
@@ -64,18 +68,19 @@ io.on('connection', (socket) => {
   socket.on('send_message', async (data) => {
     try {
       if (!data || typeof data.conversationId !== 'string') return;
-      const access = await getAuthorizedConversation(data.conversationId, socket.data.user._id, { forSend: true });
+      const access = await getAuthorizedConversation(data.conversationId, socket.data.user.id, { forSend: true });
       if (access.error) return socket.emit('operation_error', { error: access.error });
-      const roomId = access.conversation._id.toString();
+      const roomId = access.conversation.id.toString();
       if (!socket.data.joinedConversations.has(roomId)) {
         return socket.emit('operation_error', { error: 'Join the conversation before sending messages' });
       }
-      const message = await saveConversationMessage({
+      const message = await createMessage({
         conversation: access.conversation,
         user: socket.data.user,
         body: data.body,
       });
-      await emitConversationEvent(io, access.conversation, 'new_message', message.toObject());
+      const recipients = await getConversationRecipients(access.conversation);
+      if (recipients.length > 0) io.to(recipients).emit('new_message', message);
     } catch (error) {
       if (error.status) return socket.emit('operation_error', { error: error.message });
       console.error('Failed to persist socket message:', error);
@@ -85,8 +90,8 @@ io.on('connection', (socket) => {
 });
 
 const startServer = async () => {
-  await connectDB();
-  await seedDatabase();
+  await query('SELECT 1');
+  if (process.env.SEED_DEMO_DATA === 'true') await seedDatabase();
 
   server.listen(PORT, () => {
     console.log(`[Orvexa Server] Running on http://localhost:${PORT}`);
@@ -94,4 +99,12 @@ const startServer = async () => {
   });
 };
 
-startServer();
+startServer().catch(async (error) => {
+  console.error('[Startup] Failed to initialize PostgreSQL or seed data:', error);
+  try {
+    await closePool();
+  } catch (closeError) {
+    console.error('[Startup] Failed to close PostgreSQL pool:', closeError);
+  }
+  process.exitCode = 1;
+});

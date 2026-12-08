@@ -24,7 +24,7 @@ export const createRateLimiter = ({
     // Determine client identifier: authenticated user ID > guest preview token > IP address
     const guestToken = req.headers['x-guest-preview-token'] || '';
     const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
-    const clientId = req.user?._id?.toString() || (guestToken ? `guest:${guestToken.slice(-16)}` : `ip:${ip}`);
+    const clientId = req.user?.id?.toString() || (guestToken ? `guest:${guestToken.slice(-16)}` : `ip:${ip}`);
     const key = `${endpointName}:${clientId}`;
 
     const now = Date.now();

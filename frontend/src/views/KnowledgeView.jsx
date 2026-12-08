@@ -82,7 +82,7 @@ export default function KnowledgeView() {
     if (!window.confirm('Delete this draft? This cannot be undone.')) return;
     try {
       await apiDelete(`/knowledge/drafts/${draftId}`);
-      const updated = draftsList.filter((d) => d._id !== draftId);
+      const updated = draftsList.filter((d) => d.id !== draftId);
       setDraftsList(updated);
       setDraftsCount(updated.length);
     } catch (err) {
@@ -93,8 +93,8 @@ export default function KnowledgeView() {
   const handleStartNewArticle = async () => {
     try {
       const res = await apiPost('/knowledge/drafts', { title: '' });
-      if (res?.draft?._id) {
-        navigate(`/knowledge/studio/${res.draft._id}`);
+      if (res?.draft?.id) {
+        navigate(`/knowledge/studio/${res.draft.id}`);
       } else {
         navigate('/knowledge/studio');
       }
@@ -171,7 +171,7 @@ export default function KnowledgeView() {
       {/* Featured Publication Banner */}
       {featuredArticle && !debouncedSearch && selectedCategory === 'All topics' && selectedFormat === 'All' && (
         <section
-          onClick={() => navigate(`/knowledge/${featuredArticle._id}`)}
+          onClick={() => navigate(`/knowledge/${featuredArticle.id}`)}
           className="bg-gradient-to-br from-[#4f67e0] to-[#3a52c7] text-white p-6 sm:p-8 rounded-3xl cursor-pointer hover:shadow-lg transition-all space-y-3"
         >
           <div className="flex items-center justify-between">
@@ -318,9 +318,9 @@ export default function KnowledgeView() {
           <div className={feedLayout === 'grid' ? 'lantern-grid' : ''}>
             {articles.map((item) => (
               <KnowledgeCard
-                key={item._id}
+                key={item.id}
                 article={item}
-                onOpenReader={(art) => navigate(`/knowledge/${art._id}`)}
+                onOpenReader={(art) => navigate(`/knowledge/${art.id}`)}
               />
             ))}
           </div>
@@ -400,14 +400,14 @@ export default function KnowledgeView() {
               <div className="space-y-2.5">
                 {draftsList.map((d) => (
                   <div
-                    key={d._id}
+                    key={d.id}
                     className="p-3.5 rounded-2xl border border-[#e9e9ed] dark:border-slate-700 hover:border-[#3f5ce8]/30 transition-all flex items-center justify-between gap-3 group"
                   >
                     <div
                       className="cursor-pointer flex-1 min-w-0"
                       onClick={() => {
                         setShowDraftsModal(false);
-                        navigate(`/knowledge/studio/${d._id}`);
+                        navigate(`/knowledge/studio/${d.id}`);
                       }}
                     >
                       <h4 className="text-sm font-bold text-[#17213f] dark:text-white group-hover:text-[#3f5ce8] truncate transition-colors">
@@ -427,7 +427,7 @@ export default function KnowledgeView() {
                         type="button"
                         onClick={() => {
                           setShowDraftsModal(false);
-                          navigate(`/knowledge/studio/${d._id}`);
+                          navigate(`/knowledge/studio/${d.id}`);
                         }}
                         className="px-3 py-1.5 bg-[#f0f4ff] hover:bg-[#e6edff] text-[#3f5ce8] dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-indigo-300 text-xs font-bold rounded-xl cursor-pointer transition-colors"
                       >
@@ -435,7 +435,7 @@ export default function KnowledgeView() {
                       </button>
                       <button
                         type="button"
-                        onClick={(e) => handleDeleteDraft(e, d._id)}
+                        onClick={(e) => handleDeleteDraft(e, d.id)}
                         className="p-1.5 text-[#8b92a1] dark:text-slate-400 hover:text-[#d6554f] hover:bg-[#fff0ee] dark:hover:bg-red-950/30 rounded-xl cursor-pointer transition-colors"
                         title="Delete draft"
                       >
