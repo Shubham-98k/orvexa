@@ -72,6 +72,8 @@ export default function RightSidebar({
   onOpenCreateIdea,
   onOpenCreateCircle,
   onPinnedChange = noop,
+  onMouseEnter = () => {},
+  onMouseLeave = () => {},
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -149,8 +151,14 @@ export default function RightSidebar({
   return (
     <div
       className={`lantern-right-slot hidden lg:block ${isExpanded ? 'is-expanded' : ''} ${pinned ? 'is-pinned' : ''}`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseEnter={() => {
+        setHovered(true);
+        onMouseEnter();
+      }}
+      onMouseLeave={() => {
+        setHovered(false);
+        onMouseLeave();
+      }}
     >
       <aside className="lantern-right-panel no-scrollbar" aria-label="Community Highlights">
         <div className="flex items-center justify-start gap-2.5 px-2.5 py-1">

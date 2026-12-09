@@ -371,6 +371,7 @@ export default function PostCard({
           </div>
         ) : null
       }
+      authorId={post.authorId}
     />
   );
 }
