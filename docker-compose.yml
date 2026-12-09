@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dev
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: orvexa_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dev -d orvexa_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  migrate:
+    image: amacneil/dbmate:latest
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgres://dev:dev@db:5432/orvexa_dev?sslmode=disable"
+    volumes:
+      - ./backend/migrations:/db/migrations:ro
+    entrypoint: ["dbmate", "--no-dump-schema", "--migrations-dir", "/db/migrations"]
+    command: ["up"]
+
+volumes:
+  pgdata:
