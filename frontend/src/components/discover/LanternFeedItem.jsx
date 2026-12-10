@@ -637,6 +637,12 @@ export default function LanternFeedItem({
       onOpenDetail?.();
     }
   };
+  const handleImageClick = (e) => {
+    if (targetType === 'post') {
+      e.stopPropagation();
+      onOpenDetail?.();
+    }
+  };
 
   const handleShowMoreClick = (e) => {
     e.stopPropagation();
@@ -845,7 +851,7 @@ export default function LanternFeedItem({
 
         {/* 16:9 Media with Buffering Skeleton */}
         {imageUrl && !imgError && (
-          <div className="lantern-media" onClick={(e) => e.stopPropagation()}>
+          <div className="lantern-media" onClick={handleImageClick}>
             {!imgLoaded && <div className="lantern-media-fill lantern-skeleton" />}
             <img
               src={imageUrl}
