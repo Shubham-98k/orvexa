@@ -62,6 +62,7 @@ export default function KnowledgeCard({ article, onOpenReader }) {
       showComment={false}
       isSaved={saved}
       onOpenDetail={() => onOpenReader?.(article)}
+      onComment={() => onOpenReader?.(article)}
       onLike={handleHelpful}
       onSave={handleSave}
     />

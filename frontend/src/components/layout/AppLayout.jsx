@@ -22,6 +22,7 @@ import GuestGateModal from '../auth/GuestGateModal';
 import Avatar from '../common/Avatar';
 import { apiGet, setOnGuestPreviewExpired } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
+import { FeedLayoutProvider } from '../../context/FeedLayoutContext';
 
 const SEARCH_SCOPES = ['All', 'Posts', 'Discussions', 'Knowledge'];
 
@@ -196,11 +197,30 @@ export default function AppLayout() {
 
   const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
 
+  // Track sidebar hover state for blur effect
+  const [leftSidebarHovered, setLeftSidebarHovered] = useState(false);
+  const [rightSidebarHovered, setRightSidebarHovered] = useState(false);
+  const sidebarHovered = leftSidebarHovered || rightSidebarHovered;
+
   return (
-    <div
-      className={`min-h-screen transition-colors duration-200 ${darkMode ? 'dark' : ''} pb-16 md:pb-0`}
-      style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', fontFamily: 'var(--font)' }}
-    >
+    <FeedLayoutProvider>
+      <div
+        className={`min-h-screen transition-colors duration-200 ${darkMode ? 'dark' : ''} pb-16 md:pb-0`}
+        style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', fontFamily: 'var(--font)' }}
+      >
+        {/* Sidebar hover blur overlay */}
+        {sidebarHovered && (
+          <div
+            className="fixed inset-0 z-20 pointer-events-none"
+            style={{
+              backgroundColor: 'rgba(0, 0, 0, 0.08)',
+              backdropFilter: 'blur(2px)',
+              WebkitBackdropFilter: 'blur(2px)',
+              transition: 'opacity 0.3s ease',
+            }}
+            aria-hidden="true"
+          />
+        )}
       {/* Topbar with Centered Search */}
       <header
         className="lantern-topbar"
@@ -405,6 +425,8 @@ export default function AppLayout() {
           onOpenCreate={() => handleOpenCreate('Post')}
           onCloseMobile={closeMenus}
           onPinnedChange={setLeftSidebarPinned}
+          onMouseEnter={() => setLeftSidebarHovered(true)}
+          onMouseLeave={() => setLeftSidebarHovered(false)}
         />
 
         <main className="lantern-main">
@@ -431,6 +453,8 @@ export default function AppLayout() {
           onOpenCreateIdea={() => handleOpenCreate('Discussion')}
           onOpenCreateCircle={() => handleOpenCreate('Circle')}
           onPinnedChange={setRightSidebarPinned}
+          onMouseEnter={() => setRightSidebarHovered(true)}
+          onMouseLeave={() => setRightSidebarHovered(false)}
         />
       </div>
 
@@ -514,5 +538,6 @@ export default function AppLayout() {
         </div>
       )}
     </div>
-  );
+  </FeedLayoutProvider>
+);
 }

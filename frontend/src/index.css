@@ -526,6 +526,8 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
+  /* Prevent card expansion from affecting other cards */
+  contain: layout style;
 }
 
 .lantern-grid .lantern-post-title {
@@ -536,6 +538,26 @@ body {
 .lantern-grid .lantern-actions {
   margin-top: auto;
   padding-top: 14px;
+}
+
+/* Author name truncation in grid layout */
+.lantern-grid .lantern-post-author {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+
+/* Fix for show more button in grid - don't expand card */
+.lantern-grid .lantern-show-more {
+  margin-top: auto;
+  align-self: flex-start;
+}
+
+/* Ensure body doesn't expand card in grid */
+.lantern-grid .lantern-post-body.is-clamped {
+  flex-shrink: 1;
+  min-height: 0;
 }
 
 .lantern-feed-head {
@@ -811,6 +833,45 @@ input[type="file"]::file-selector-button {
   );
   background-size: 200% 100%;
   animation: lantern-shimmer 1.5s infinite ease-in-out;
+}
+
+/* Line clamp utilities for grid layout */
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Modal backdrop blur */
+.lantern-modal-backdrop {
+  background-color: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* Post Modal Styles */
+.lantern-post-modal {
+  max-height: 90vh;
+  width: 100%;
+  max-width: 640px;
+}
+
+.lantern-post-modal-content {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+/* Ensure modal content doesn't cause body scroll */
+.modal-open {
+  overflow: hidden;
 }
 
 @media (max-width: 1080px) {

@@ -27,6 +27,8 @@ export default function LeftSidebar({
   mobileOpen = false,
   onCloseMobile = () => {},
   onPinnedChange = noop,
+  onMouseEnter = () => {},
+  onMouseLeave = () => {},
 }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -270,10 +272,14 @@ export default function LeftSidebar({
       {/* Desktop Hover-Collapsible Left Sidebar */}
       <div
         className={`lantern-sidebar-slot hidden md:block ${isExpanded ? 'is-expanded' : ''} ${pinned ? 'is-pinned' : ''}`}
-        onMouseEnter={() => setHovered(true)}
+        onMouseEnter={() => {
+          setHovered(true);
+          onMouseEnter();
+        }}
         onMouseLeave={() => {
           setHovered(false);
           setMenuOpen(false);
+          onMouseLeave();
         }}
       >
         <aside className="lantern-sidebar-panel no-scrollbar" aria-label="Sidebar Navigation">
