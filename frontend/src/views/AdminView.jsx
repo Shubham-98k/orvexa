@@ -37,7 +37,10 @@ export default function AdminView() {
   // User management state
   const [adminUsers, setAdminUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
+  const [userFilter, setUserFilter] = useState('all'); // 'all' | 'admin' | 'moderator' | 'user' | 'suspended'
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [confirmUserAction, setConfirmUserAction] = useState(null); // { type: 'status' | 'role', user, nextValue }
+  const [processingUserAction, setProcessingUserAction] = useState(false);
 
   // User Inspection Modal state
   const [inspectingUser, setInspectingUser] = useState(null);
@@ -53,6 +56,7 @@ export default function AdminView() {
 
   // Moderation state
   const [reports, setReports] = useState([]);
+  const [reportFilter, setReportFilter] = useState('all'); // 'all' | 'pending' | 'resolved' | 'dismissed'
   const [actioningReportId, setActioningReportId] = useState(null);
 
   const loadOverview = () => {
@@ -176,31 +180,43 @@ export default function AdminView() {
     }
   };
 
-  const handleToggleUserStatus = async (targetUser) => {
+  const handleToggleUserStatus = (targetUser) => {
     const nextStatus = targetUser.accountStatus === 'suspended' ? 'active' : 'suspended';
-    try {
-      await apiPatch(`/admin/users/${targetUser.id}/status`, { status: nextStatus });
-      setAdminUsers((prev) =>
-        prev.map((u) => (u.id === targetUser.id ? { ...u, accountStatus: nextStatus } : u))
-      );
-    } catch (err) {
-      alert(err.message || 'Failed to update user status');
-    }
+    setConfirmUserAction({ type: 'status', user: targetUser, nextValue: nextStatus });
   };
 
-  const handleToggleUserRole = async (targetUser) => {
+  const handleToggleUserRole = (targetUser) => {
     if (!isAdmin) {
       alert('Only administrators can promote or change user roles.');
       return;
     }
     const nextRole = targetUser.platformRole === 'admin' ? 'user' : 'admin';
+    setConfirmUserAction({ type: 'role', user: targetUser, nextValue: nextRole });
+  };
+
+  const executeConfirmUserAction = async () => {
+    if (!confirmUserAction || processingUserAction) return;
+    const { type, user: targetUser, nextValue } = confirmUserAction;
+    setProcessingUserAction(true);
     try {
-      await apiPatch(`/admin/users/${targetUser.id}/role`, { role: nextRole });
-      setAdminUsers((prev) =>
-        prev.map((u) => (u.id === targetUser.id ? { ...u, platformRole: nextRole, role: nextRole } : u))
-      );
+      if (type === 'status') {
+        await apiPatch(`/admin/users/${targetUser.id}/status`, { status: nextValue });
+        setAdminUsers((prev) =>
+          prev.map((u) => (u.id === targetUser.id ? { ...u, accountStatus: nextValue } : u))
+        );
+      } else if (type === 'role') {
+        await apiPatch(`/admin/users/${targetUser.id}/role`, { role: nextValue });
+        setAdminUsers((prev) =>
+          prev.map((u) =>
+            u.id === targetUser.id ? { ...u, platformRole: nextValue, role: nextValue } : u
+          )
+        );
+      }
+      setConfirmUserAction(null);
     } catch (err) {
-      alert(err.message || 'Failed to update user role');
+      alert(err.message || `Failed to update user ${type}`);
+    } finally {
+      setProcessingUserAction(false);
     }
   };
 
@@ -254,11 +270,12 @@ export default function AdminView() {
       )}
 
       {/* Tabs Bar */}
-      <div className="flex items-center gap-2 border-b border-[#f0f0f2] dark:border-slate-800 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#f0f0f2] dark:border-slate-800 pb-2">
         {[
           { id: 'overview', label: 'Overview & Activity', icon: Shield },
           { id: 'users', label: 'Users & Content Inspection', icon: Users },
           { id: 'reports', label: `Moderation Queue (${reports.filter((r) => r.status === 'pending').length})`, icon: ShieldAlert },
+          { id: 'roles', label: 'Roles & Hierarchy', icon: CheckCircle },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -349,9 +366,17 @@ export default function AdminView() {
       )}
 
       {/* Tab 2: Users & Content Inspection */}
-      {activeTab === 'users' && (
+      {activeTab === 'users' && (() => {
+        const filteredUsers = adminUsers.filter((u) => {
+          if (userFilter === 'suspended') return u.accountStatus === 'suspended';
+          if (userFilter === 'admin') return u.platformRole === 'admin';
+          if (userFilter === 'moderator') return u.platformRole === 'moderator';
+          if (userFilter === 'user') return u.platformRole === 'user' && u.accountStatus !== 'suspended';
+          return true;
+        });
+        return (
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[#8b92a1] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -361,6 +386,28 @@ export default function AdminView() {
                 placeholder="Search users by name, username, or email..."
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white focus:outline-none focus:border-[#3f5ce8]"
               />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'all', label: 'All' },
+                { key: 'admin', label: 'Admins' },
+                { key: 'moderator', label: 'Moderators' },
+                { key: 'user', label: 'Members' },
+                { key: 'suspended', label: 'Suspended' },
+              ].map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setUserFilter(f.key)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                    userFilter === f.key
+                      ? 'bg-[#17213f] dark:bg-blue-600 text-white'
+                      : 'bg-white dark:bg-slate-800 border border-[#e9e9ed] dark:border-slate-700 text-[#737b8d] dark:text-slate-300'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -376,13 +423,13 @@ export default function AdminView() {
                 </div>
               ))}
             </div>
-          ) : adminUsers.length === 0 ? (
+          ) : filteredUsers.length === 0 ? (
             <div className="py-12 text-center text-xs text-[#8b92a1] bg-white dark:bg-slate-900 border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
-              No users found matching your search.
+              No users found matching your search or filter.
             </div>
           ) : (
             <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden shadow-2xs divide-y divide-[#f0f0f4] dark:divide-slate-800">
-              {adminUsers.map((u) => (
+              {filteredUsers.map((u) => (
                 <div key={u.id} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
@@ -449,11 +496,37 @@ export default function AdminView() {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Tab 3: Moderation Reports */}
-      {activeTab === 'reports' && (
+      {activeTab === 'reports' && (() => {
+        const filteredReports = reports.filter((r) =>
+          reportFilter === 'all' ? true : r.status === reportFilter
+        );
+        return (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { key: 'all', label: 'All Reports' },
+              { key: 'pending', label: 'Pending' },
+              { key: 'resolved', label: 'Resolved' },
+              { key: 'dismissed', label: 'Dismissed' },
+            ].map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setReportFilter(f.key)}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                  reportFilter === f.key
+                    ? 'bg-[#17213f] dark:bg-blue-600 text-white'
+                    : 'bg-white dark:bg-slate-800 border border-[#e9e9ed] dark:border-slate-700 text-[#737b8d] dark:text-slate-300'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
           {activeInspectedPost && !inspectingUser && (
             <div className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
               <div className="flex items-center justify-between">
@@ -476,13 +549,13 @@ export default function AdminView() {
               </div>
             </div>
           )}
-          {reports.length === 0 ? (
+          {filteredReports.length === 0 ? (
             <div className="py-16 text-center text-xs text-[#8b92a1] bg-white dark:bg-slate-900 border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
-              ✓ All clear! No moderation reports in the queue.
+              ✓ All clear! No moderation reports in this view.
             </div>
           ) : (
             <div className="space-y-3">
-              {reports.map((report) => (
+              {filteredReports.map((report) => (
                 <ReportModerationCard
                   key={report.id}
                   report={report}
@@ -493,6 +566,57 @@ export default function AdminView() {
               ))}
             </div>
           )}
+        </div>
+        );
+      })()}
+
+      {/* Tab 4: Roles & Permissions Hierarchy */}
+      {activeTab === 'roles' && (
+        <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="p-4 border-b border-[#f0f0f4] dark:border-slate-800">
+            <h2 className="text-sm font-extrabold text-[#17213f] dark:text-white">
+              Orvexa Role Hierarchy & Scoped Permissions
+            </h2>
+            <p className="text-xs text-[#737b8d] dark:text-slate-400 mt-0.5">
+              Platform Administrators hold platform-wide authority; Moderators & Circle staff receive scoped moderation capabilities enforced by the backend.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-[#f0f0f4] dark:divide-slate-800 text-xs text-left">
+              <thead className="bg-[#f7f7f8] dark:bg-slate-800/60 text-[#737b8d] dark:text-slate-400 uppercase font-bold">
+                <tr>
+                  <th className="px-4 py-3">Capability</th>
+                  <th className="px-4 py-3 text-center">Platform Admin</th>
+                  <th className="px-4 py-3 text-center">Platform Moderator</th>
+                  <th className="px-4 py-3 text-center">Circle Admin</th>
+                  <th className="px-4 py-3 text-center">Circle Moderator</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f0f0f4] dark:divide-slate-800 text-[#17213f] dark:text-slate-200">
+                {[
+                  ['Review Global Moderation Queue', true, true, false, false],
+                  ['Review Circle-Level Reports', true, false, true, true],
+                  ['Remove / Hide Violating Content', true, true, true, true],
+                  ['Suspend & Reactivate User Accounts', true, true, false, false],
+                  ['Appoint or Remove Platform Admins', true, false, false, false],
+                  ['View Platform Audit Trail', true, true, false, false],
+                ].map(([label, pAdmin, pMod, cAdmin, cMod]) => (
+                  <tr key={label}>
+                    <td className="px-4 py-3 font-semibold">{label}</td>
+                    {[pAdmin, pMod, cAdmin, cMod].map((allowed, idx) => (
+                      <td key={idx} className="px-4 py-3 text-center">
+                        {allowed ? (
+                          <CheckCircle className="w-4 h-4 text-emerald-600 inline-block" />
+                        ) : (
+                          <XCircle className="w-4 h-4 text-slate-300 dark:text-slate-600 inline-block" />
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -722,6 +846,50 @@ export default function AdminView() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* User Role / Status Confirmation Modal */}
+      {confirmUserAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl border border-[#e9e9ed] dark:border-slate-800 shadow-2xl p-5 space-y-4">
+            <h3 className="text-sm font-black text-[#17213f] dark:text-white">
+              {confirmUserAction.type === 'role'
+                ? 'Confirm Role Change'
+                : confirmUserAction.nextValue === 'suspended'
+                  ? 'Confirm Account Suspension'
+                  : 'Confirm Account Reactivation'}
+            </h3>
+            <p className="text-xs text-[#737b8d] dark:text-slate-300 leading-relaxed">
+              {confirmUserAction.type === 'role'
+                ? `Change ${confirmUserAction.user.displayName}'s platform role to "${confirmUserAction.nextValue}"?`
+                : confirmUserAction.nextValue === 'suspended'
+                  ? `Suspend ${confirmUserAction.user.displayName}'s account? They will be prevented from posting or participating until reactivated.`
+                  : `Restore account access for ${confirmUserAction.user.displayName}?`}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={processingUserAction}
+                onClick={() => setConfirmUserAction(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={processingUserAction}
+                onClick={executeConfirmUserAction}
+                className={`px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50 ${
+                  confirmUserAction.type === 'status' && confirmUserAction.nextValue === 'suspended'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-[#17213f] dark:bg-blue-600 hover:opacity-90'
+                }`}
+              >
+                {processingUserAction ? 'Updating...' : 'Confirm'}
+              </button>
+            </div>
           </div>
         </div>
       )}
