@@ -18,6 +18,7 @@ import * as aiCtrl from '../controllers/aiController.js';
 import * as userCtrl from '../controllers/userController.js';
 import * as publicCtrl from '../controllers/publicController.js';
 import * as feedCtrl from '../controllers/feedController.js';
+import * as dashboardCtrl from '../controllers/dashboardController.js';
 
 const router = express.Router();
 const configuredAIRateLimit = Number.parseInt(process.env.AI_RATE_LIMIT_PER_MINUTE, 10);
@@ -52,6 +53,7 @@ router.post('/auth/register', authCtrl.register);
 router.post('/auth/login', authCtrl.login);
 router.post('/auth/logout', requireAuth, authCtrl.logout);
 router.get('/auth/me', requireAuth, authCtrl.getMe);
+router.patch('/auth/password', requireAuth, authCtrl.changePassword);
 router.post('/auth/forgot-password', authCtrl.forgotPassword);
 router.post('/auth/reset-password', authCtrl.resetPassword);
 router.post('/auth/verify-email', authCtrl.verifyEmail);
@@ -61,6 +63,7 @@ router.post('/auth/verify-email', authCtrl.verifyEmail);
 // ==========================================
 router.get('/users/me', requireAuth, userCtrl.getMe);
 router.patch('/users/me', requireAuth, userCtrl.updateProfile);
+router.patch('/users/me/privacy', requireAuth, userCtrl.updateAccountPrivacy);
 router.get('/users/:username', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getUserByUsername);
 router.post('/users/:userId/follow', requireAuth, userCtrl.toggleFollowUser);
 router.get('/users', optionalAuth, requireGuestPreviewOrAuth, publicSearchRateLimiter, userCtrl.searchUsers);
@@ -210,6 +213,17 @@ router.patch('/admin/users/:userId/role', requireAuth, adminCtrl.updateUserRole)
 router.patch('/admin/users/:userId/status', requireAuth, adminCtrl.updateUserStatus);
 router.patch('/admin/reports/:reportId', requireAuth, adminCtrl.updateReport);
 router.post('/reports', requireAuth, adminCtrl.submitReport);
+router.get('/dashboard/overview', requireAuth, dashboardCtrl.getDashboardOverview);
+router.get('/dashboard/content', requireAuth, dashboardCtrl.getDashboardContent);
+router.get('/dashboard/drafts', requireAuth, dashboardCtrl.getDashboardDrafts);
+router.post('/dashboard/drafts', requireAuth, dashboardCtrl.createDashboardDraft);
+router.patch('/dashboard/drafts/:draftId', requireAuth, dashboardCtrl.updateDashboardDraft);
+router.delete('/dashboard/drafts/:draftId', requireAuth, dashboardCtrl.deleteDashboardDraft);
+router.post('/dashboard/drafts/:draftId/publish', requireAuth, dashboardCtrl.publishDashboardDraft);
+router.get('/dashboard/moderation', requireAuth, dashboardCtrl.getDashboardModeration);
+router.post('/dashboard/appeals', requireAuth, dashboardCtrl.submitDashboardAppeal);
+router.get('/admin/appeals', requireAuth, dashboardCtrl.getPendingDashboardAppeals);
+router.patch('/admin/appeals/:appealId', requireAuth, dashboardCtrl.reviewDashboardAppeal);
 
 // ==========================================
 // 14. AI WRITING PARTNER
