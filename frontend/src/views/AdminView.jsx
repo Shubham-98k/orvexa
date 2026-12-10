@@ -58,6 +58,8 @@ export default function AdminView() {
   const [reports, setReports] = useState([]);
   const [reportFilter, setReportFilter] = useState('all'); // 'all' | 'pending' | 'resolved' | 'dismissed'
   const [actioningReportId, setActioningReportId] = useState(null);
+  const [appeals, setAppeals] = useState([]);
+  const [appealActionId, setAppealActionId] = useState(null);
 
   const loadOverview = () => {
     setLoading(true);
@@ -89,6 +91,13 @@ export default function AdminView() {
       loadUsers();
     }
   }, [isStaff, activeTab, userSearch]);
+
+  useEffect(() => {
+    if (!isStaff || activeTab !== 'appeals') return;
+    apiGet('/admin/appeals')
+      .then((res) => setAppeals(res?.appeals || []))
+      .catch((err) => setError(err.message || 'Failed to load appeals'));
+  }, [isStaff, activeTab]);
 
   const handleInspectUser = async (targetUser) => {
     setInspectingUser(targetUser);
@@ -167,6 +176,34 @@ export default function AdminView() {
       return false;
     } finally {
       setActioningReportId(null);
+    }
+  };
+
+  const handleAppealDecision = async (appeal, status) => {
+    const reason = status === 'under_review'
+      ? ''
+      : window.prompt(
+        status === 'accepted'
+          ? 'Explain why the appeal is accepted.'
+          : 'Explain why the appeal is rejected.'
+      );
+    if (status !== 'under_review' && (!reason || reason.trim().length < 5)) return;
+    setAppealActionId(appeal.id);
+    try {
+      await apiPatch(`/admin/appeals/${appeal.id}`, { status, reason: reason?.trim() || '' });
+      if (status === 'under_review') {
+        setAppeals((items) => items.map((item) => (
+          item.id === appeal.id ? { ...item, status } : item
+        )));
+        alert('Appeal marked under review.');
+      } else {
+        setAppeals((items) => items.filter((item) => item.id !== appeal.id));
+        alert(status === 'accepted' ? 'Appeal accepted.' : 'Appeal rejected.');
+      }
+    } catch (err) {
+      alert(err.message || 'Failed to review appeal');
+    } finally {
+      setAppealActionId(null);
     }
   };
 
@@ -276,6 +313,7 @@ export default function AdminView() {
           { id: 'users', label: 'Users & Content Inspection', icon: Users },
           { id: 'reports', label: `Moderation Queue (${reports.filter((r) => r.status === 'pending').length})`, icon: ShieldAlert },
           { id: 'roles', label: 'Roles & Hierarchy', icon: CheckCircle },
+          { id: 'appeals', label: `Appeals (${appeals.length})`, icon: Shield },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -617,6 +655,68 @@ export default function AdminView() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Tab 4: Content Appeals */}
+      {activeTab === 'appeals' && (
+        <div className="space-y-3">
+          {appeals.length === 0 ? (
+            <div className="py-16 text-center text-xs text-[#8b92a1] bg-white dark:bg-slate-900 border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
+              No pending content appeals.
+            </div>
+          ) : appeals.map((appeal) => (
+            <div key={appeal.id} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase text-[#e66c68]">
+                    {appeal.contentType} · Appeal by @{appeal.username} · {appeal.status.replace('_', ' ')}
+                  </div>
+                  {appeal.contentTitle && (
+                    <p className="text-xs font-bold text-[#17213f] dark:text-white mt-1">
+                      {appeal.contentTitle}
+                    </p>
+                  )}
+                  <p className="text-xs font-bold text-[#17213f] dark:text-white mt-1">
+                    {appeal.appealReason}
+                  </p>
+                  {appeal.decisionReason && (
+                    <p className="text-[11px] text-[#737b8d] dark:text-slate-400 mt-1">
+                      Original decision: {appeal.decisionReason}
+                    </p>
+                  )}
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  {appeal.status === 'submitted' && (
+                    <button
+                      type="button"
+                      disabled={appealActionId === appeal.id}
+                      onClick={() => handleAppealDecision(appeal, 'under_review')}
+                      className="px-3 py-1.5 rounded-lg border border-[#3f5ce8]/30 text-[#3f5ce8] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      Review
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={appealActionId === appeal.id}
+                    onClick={() => handleAppealDecision(appeal, 'rejected')}
+                    className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={appealActionId === appeal.id}
+                    onClick={() => handleAppealDecision(appeal, 'accepted')}
+                    className="px-3 py-1.5 rounded-lg bg-[#17213f] dark:bg-blue-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Accept
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

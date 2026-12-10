@@ -203,6 +203,39 @@ export const updateUserProfile = async (userId, updates) => {
   return mapUserRow(result.rows[0]);
 };
 
+export const updateUserPrivacy = async (userId, updates) => {
+  const allowedColumns = new Map([
+    ['profileVisibility', 'privacy_profile_visibility'],
+    ['whoCanMessageMe', 'privacy_who_can_message_me'],
+    ['readReceipts', 'privacy_read_receipts'],
+  ]);
+  const entries = Object.entries(updates).filter(([field]) => allowedColumns.has(field));
+  if (!entries.length) return findUserById(userId);
+  const assignments = entries.map(
+    ([field], index) => `${allowedColumns.get(field)} = $${index + 2}`
+  );
+  const result = await query(
+    `UPDATE users
+     SET ${assignments.join(', ')}, updated_at = NOW()
+     WHERE id = $1
+     RETURNING ${userColumns}`,
+    [userId, ...entries.map(([, value]) => value)]
+  );
+  return mapUserRow(result.rows[0]);
+};
+
+export const updatePasswordHash = async (userId, passwordHash) => {
+  const result = await query(
+    `UPDATE users
+     SET password_hash = $2, reset_password_token = NULL,
+         reset_password_expires = NULL, updated_at = NOW()
+     WHERE id = $1
+     RETURNING id`,
+    [userId, passwordHash]
+  );
+  return result.rowCount > 0;
+};
+
 export const getUserNotificationPreferences = async (userId) => {
   const result = await query(
     'SELECT notification_preferences AS preferences FROM users WHERE id = $1',

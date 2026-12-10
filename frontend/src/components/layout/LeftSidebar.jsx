@@ -15,6 +15,7 @@ import {
   Pin,
   PinOff,
   LogIn,
+  LayoutDashboard,
 } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import { useAuth } from '../../hooks/useAuth';
@@ -147,6 +148,15 @@ export default function LeftSidebar({
 
         {/* Group 3: Connect */}
         <nav className="lantern-nav-group" aria-label="Connect">
+          {user && (
+            <NavLink to="/dashboard" className={navLinkClass} onClick={onCloseMobile} title="Dashboard">
+              <LayoutDashboard className="w-5 h-5" strokeWidth={2} />
+              <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
+                Dashboard
+              </span>
+            </NavLink>
+          )}
+
           <NavLink to="/profile" className={navLinkClass} onClick={onCloseMobile} title="My Profile">
             <User className="w-5 h-5" strokeWidth={2} />
             <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>

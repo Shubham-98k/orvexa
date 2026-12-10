@@ -31,6 +31,7 @@ import LibraryView from './views/LibraryView'
 import ActivityView from './views/ActivityView'
 import MessagesView from './views/MessagesView'
 import AdminView from './views/AdminView'
+import DashboardView from './views/DashboardView'
 
 export default function App() {
   const dispatch = useDispatch()
@@ -105,6 +106,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <MessagesView />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardView />
               </ProtectedRoute>
             }
           />
