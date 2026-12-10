@@ -3,6 +3,7 @@ import {
   getPublicProfileByUsername,
   searchUsers as searchUsersRepo,
   toggleUserFollow,
+  updateUserPrivacy,
   updateUserProfile,
 } from '../repositories/userRepo.js';
 
@@ -124,5 +125,38 @@ export async function updateProfile(req, res) {
     res.json(user);
   } catch (err) {
     res.status(400).json({ error: 'Update failed', details: err.message });
+  }
+}
+
+export async function updateAccountPrivacy(req, res, next) {
+  try {
+    const body = req.body || {};
+    const updates = {};
+    if (body.profileVisibility !== undefined) {
+      if (!['public', 'followers', 'private'].includes(body.profileVisibility)) {
+        return res.status(400).json({ error: 'Choose a valid profile visibility option' });
+      }
+      updates.profileVisibility = body.profileVisibility;
+    }
+    if (body.whoCanMessageMe !== undefined) {
+      if (!['everyone', 'peopleIFollow', 'nobody'].includes(body.whoCanMessageMe)) {
+        return res.status(400).json({ error: 'Choose a valid message permission option' });
+      }
+      updates.whoCanMessageMe = body.whoCanMessageMe;
+    }
+    if (body.readReceipts !== undefined) {
+      if (typeof body.readReceipts !== 'boolean') {
+        return res.status(400).json({ error: 'Read receipts must be a boolean value' });
+      }
+      updates.readReceipts = body.readReceipts;
+    }
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ error: 'No valid privacy settings were provided' });
+    }
+    const user = await updateUserPrivacy(req.user.id, updates);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ privacy: user.privacy });
+  } catch (err) {
+    next(err);
   }
 }
