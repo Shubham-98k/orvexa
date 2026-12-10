@@ -454,13 +454,16 @@ export const moderateDeletePost = async ({ postId, actor, reason }) =>
   withTransaction(async (client) => {
     if (!assertUuid(postId)) return { error: 'Post not found', status: 404 };
     const result = await client.query(
-      `UPDATE posts SET status = 'deleted', updated_at = NOW()
-       WHERE id = $1
-       RETURNING id::text AS id, author_id::text AS "authorId"`,
+      `SELECT id::text AS id, author_id::text AS "authorId", status::text AS "previousStatus"
+       FROM posts WHERE id = $1 FOR UPDATE`,
       [postId]
     );
     if (!result.rows[0]) return { error: 'Post not found', status: 404 };
     const post = result.rows[0];
+    await client.query(
+      `UPDATE posts SET status = 'deleted', updated_at = NOW() WHERE id = $1`,
+      [postId]
+    );
     await client.query(
       `INSERT INTO notifications (
          recipient_id, actor_id, actor_name, actor_initials, actor_color,
@@ -478,6 +481,19 @@ export const moderateDeletePost = async ({ postId, actor, reason }) =>
         reason || 'Your post was removed by moderation for violating community standards.',
         reason || 'Violating community guidelines',
         post.id,
+      ]
+    );
+    await client.query(
+      `INSERT INTO audit_logs (
+         actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata
+       ) VALUES ($1, $2, $3, 'content_deleted', 'post', $4, $5, $6::jsonb)`,
+      [
+        actor.id,
+        actor.displayName || actor.username,
+        actor.platformRole || actor.role,
+        post.id,
+        reason || 'Violating community guidelines',
+        JSON.stringify({ previousStatus: post.previousStatus, newStatus: 'deleted' }),
       ]
     );
     return { success: true, message: 'Post deleted successfully' };

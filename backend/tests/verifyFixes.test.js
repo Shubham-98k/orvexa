@@ -7,6 +7,14 @@ import { getAdminOverview } from '../src/controllers/adminController.js';
 import { startConversation } from '../src/controllers/messageController.js';
 import { createMarkAsReadController } from '../src/controllers/notificationController.js';
 import { getDemoAccounts } from '../src/controllers/publicController.js';
+import {
+  createDashboardDraft,
+  getPendingDashboardAppeals,
+  reviewDashboardAppeal,
+  submitDashboardAppeal,
+} from '../src/controllers/dashboardController.js';
+import { changePassword } from '../src/controllers/authController.js';
+import { updateAccountPrivacy } from '../src/controllers/userController.js';
 import { calculateTrendingScore, interleaveFeedItems } from '../src/services/feedRankingService.js';
 
 const response = () => ({
@@ -96,6 +104,54 @@ const runTests = async () => {
   const adminResponse = response();
   await getAdminOverview({ user: { platformRole: 'user' } }, adminResponse, (error) => { throw error; });
   assert.equal(adminResponse.statusCode, 403);
+
+  const invalidDraftResponse = response();
+  await createDashboardDraft(
+    { body: { contentType: 'circle' }, user: { id: 'user-id' } },
+    invalidDraftResponse,
+    (error) => { throw error; }
+  );
+  assert.equal(invalidDraftResponse.statusCode, 400);
+
+  const invalidAppealResponse = response();
+  await submitDashboardAppeal(
+    { body: { contentType: 'post', contentId: 'not-a-uuid', reason: 'Too short' }, user: { id: 'user-id' } },
+    invalidAppealResponse,
+    (error) => { throw error; }
+  );
+  assert.equal(invalidAppealResponse.statusCode, 400);
+
+  const unauthorizedAppealsResponse = response();
+  await getPendingDashboardAppeals(
+    { user: { id: 'user-id', platformRole: 'user' } },
+    unauthorizedAppealsResponse,
+    (error) => { throw error; }
+  );
+  assert.equal(unauthorizedAppealsResponse.statusCode, 403);
+
+  const unauthorizedAppealReviewResponse = response();
+  await reviewDashboardAppeal(
+    { params: { appealId: '00000000-0000-4000-8000-000000000001' }, body: { status: 'accepted' }, user: { platformRole: 'user' } },
+    unauthorizedAppealReviewResponse,
+    (error) => { throw error; }
+  );
+  assert.equal(unauthorizedAppealReviewResponse.statusCode, 403);
+
+  const invalidPrivacyResponse = response();
+  await updateAccountPrivacy(
+    { body: { profileVisibility: 'everyone' }, user: { id: 'user-id' } },
+    invalidPrivacyResponse,
+    (error) => { throw error; }
+  );
+  assert.equal(invalidPrivacyResponse.statusCode, 400);
+
+  const invalidPasswordResponse = response();
+  await changePassword(
+    { body: {}, user: { id: 'user-id' } },
+    invalidPasswordResponse,
+    (error) => { throw error; }
+  );
+  assert.equal(invalidPasswordResponse.statusCode, 400);
 
   const missingRecipientResponse = response();
   await startConversation({ body: {}, user: { id: 'user-id' } }, missingRecipientResponse, (error) => { throw error; });

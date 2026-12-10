@@ -7,6 +7,7 @@ import {
   findUserForLogin,
   savePasswordReset,
   updateLastActive,
+  updatePasswordHash,
   UserConflictError,
   verifyEmailToken,
 } from '../repositories/userRepo.js';
@@ -128,6 +129,32 @@ export const login = async (req, res, next) => {
       token,
       user: authUserResponse(user),
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const changePassword = async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ error: 'Current and new passwords are required.' });
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'New password must be between 8 and 128 characters.' });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ error: 'Choose a new password different from your current one.' });
+    }
+
+    const account = await findUserForLogin(req.user.email.toLowerCase());
+    if (!account || !await bcrypt.compare(currentPassword, account.passwordHash)) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const updated = await updatePasswordHash(req.user.id, passwordHash);
+    if (!updated) return res.status(404).json({ error: 'User account not found.' });
+    res.json({ success: true, message: 'Password updated successfully.' });
   } catch (err) {
     next(err);
   }
