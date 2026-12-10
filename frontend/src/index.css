@@ -313,6 +313,7 @@ body {
   justify-content: space-between;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
   background: var(--bg);
   border-right: 1px solid var(--border);
   transition: width .34s var(--ease), padding .34s var(--ease), box-shadow .34s var(--ease), background-color .34s var(--ease);
@@ -358,6 +359,7 @@ body {
   flex-direction: column;
   gap: 12px;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   overflow-x: hidden;
   background: var(--bg);
   border-left: 1px solid var(--border);
