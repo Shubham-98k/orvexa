@@ -15,7 +15,6 @@ import {
   CheckCircle,
   XCircle,
   Search,
-  ShieldCheck,
   RefreshCw,
   Eye,
   Trash2,
@@ -27,10 +26,11 @@ import {
   Sun,
   Moon,
   Bell,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Pin,
+  PinOff,
   TrendingUp,
   MessageSquare,
+  BookOpen,
   Activity,
   ArrowRight,
 } from 'lucide-react';
@@ -42,6 +42,14 @@ const TAB_TITLES = {
   users: 'User Management',
   roles: 'Roles & Permissions',
   audit: 'Audit Logs',
+};
+
+const formatActivityDate = (value, options) => {
+  const datePart = value instanceof Date
+    ? (Number.isNaN(value.getTime()) ? '' : value.toISOString().slice(0, 10))
+    : String(value ?? '').slice(0, 10);
+  const date = new Date(`${datePart}T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString(undefined, options);
 };
 
 export default function AdminView() {
@@ -58,10 +66,14 @@ export default function AdminView() {
 
   // Shell & Theme state
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(
+    () => window.sessionStorage.getItem('orvexa_left_sidebar_pinned') === 'true'
+  );
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const sidebarExpanded = sidebarHovered || sidebarPinned;
 
   // User management state
   const [adminUsers, setAdminUsers] = useState([]);
@@ -329,7 +341,7 @@ export default function AdminView() {
         </p>
         <Link
           to="/app"
-          className="mt-2 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700"
+          className="mt-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
         >
           Back to Orvexa
         </Link>
@@ -377,40 +389,43 @@ export default function AdminView() {
     (overview?.stats?.discussions ?? 0) +
     (overview?.stats?.knowledge ?? 0);
 
-  const weeklySeries = [
-    { label: 'Mon', count: Math.max(12, Math.round(totalContentCount * 0.45)) },
-    { label: 'Tue', count: Math.max(18, Math.round(totalContentCount * 0.58)) },
-    { label: 'Wed', count: Math.max(25, Math.round(totalContentCount * 0.82)) },
-    { label: 'Thu', count: Math.max(20, Math.round(totalContentCount * 0.68)) },
-    { label: 'Fri', count: Math.max(32, totalContentCount || 42) },
-    { label: 'Sat', count: Math.max(28, Math.round(totalContentCount * 0.9)) },
-    { label: 'Sun', count: Math.max(24, Math.round(totalContentCount * 0.75)) },
-  ];
+  const dailyActivity = overview?.analytics?.daily || [];
+  const weeklySeries = dailyActivity.slice(-7).map((day) => ({
+    label: formatActivityDate(day.date, { weekday: 'short' }),
+    count: Number(day.total || 0),
+  }));
   const maxWeekly = Math.max(...weeklySeries.map((d) => d.count), 1);
 
   const renderSidebarBody = (isCompact = false) => (
     <div className="flex h-full flex-col justify-between border-r border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-[#0d1117] dark:text-slate-300">
       <div className="overflow-y-auto">
-        <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
+        <div className="relative flex h-14 items-center border-b border-slate-200 px-4 dark:border-slate-800">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className="flex items-center gap-2.5 overflow-hidden text-left cursor-pointer"
+            className="flex min-w-0 items-center gap-2.5 overflow-hidden text-left cursor-pointer"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white shadow-xs">
-              <ShieldCheck className="h-4 w-4" />
-            </span>
-            {!isCompact && (
-              <div className="leading-tight">
-                <span className="block text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  ORVE<span className="text-teal-600 dark:text-teal-400">XA</span>
-                </span>
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Admin Console
-                </span>
-              </div>
-            )}
+            <img src="/orvexa-logo.png" alt="Orvexa" className="h-9 w-9 shrink-0 rounded-xl object-contain" />
+            <div className={`min-w-0 overflow-hidden whitespace-nowrap leading-tight transition-opacity duration-150 ${isCompact ? 'max-w-0 opacity-0' : 'max-w-40 opacity-100'}`}>
+              <span className="block text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">ORVEXA</span>
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Admin Dashboard</span>
+            </div>
           </button>
+          {!isCompact && (
+            <button
+              type="button"
+              onClick={() => setSidebarPinned((pinned) => {
+                const next = !pinned;
+                window.sessionStorage.setItem('orvexa_left_sidebar_pinned', String(next));
+                return next;
+              })}
+              className="absolute right-3 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 lg:flex dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              title={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+              aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+            >
+              {sidebarPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
@@ -421,13 +436,17 @@ export default function AdminView() {
         </div>
 
         <div className="space-y-5 px-3 py-4">
-          {navGroups.map((group) => (
-            <div key={group.title}>
-              {!isCompact && (
-                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  {group.title}
-                </p>
+          {navGroups.map((group, index) => (
+            <div key={group.title} className="relative">
+              {index > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-2.5 left-3 right-3 h-px bg-slate-200 dark:bg-slate-700"
+                />
               )}
+              <p className={`mb-1.5 h-4 overflow-hidden whitespace-nowrap px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition-opacity duration-150 dark:text-slate-500 ${isCompact ? 'opacity-0' : 'opacity-100'}`}>
+                {group.title}
+              </p>
               <nav className="space-y-1">
                 {group.items.map(({ id, label, icon: Icon, badge }) => {
                   const isActive = activeTab === id;
@@ -442,13 +461,13 @@ export default function AdminView() {
                       }}
                       className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition cursor-pointer ${
                         isActive
-                          ? 'border-l-2 border-teal-600 bg-teal-50 text-teal-700 dark:border-teal-400 dark:bg-teal-500/15 dark:text-teal-300'
+                          ? 'border-l-2 border-indigo-600 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-300'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
                       }`}
                     >
-                      <span className="flex items-center gap-3 truncate">
+                      <span className="flex min-w-0 items-center gap-3">
                         <Icon className="h-4 w-4 shrink-0" />
-                        {!isCompact && <span className="truncate">{label}</span>}
+                        <span className={`overflow-hidden whitespace-nowrap transition-opacity duration-150 ${isCompact ? 'max-w-0 opacity-0' : 'max-w-44 opacity-100'}`}>{label}</span>
                       </span>
                       {!isCompact && typeof badge === 'number' && badge > 0 && (
                         <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-semibold text-white">
@@ -490,9 +509,13 @@ export default function AdminView() {
   return (
     <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900 dark:bg-[#0b0f13] dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className={`hidden shrink-0 transition-all duration-200 lg:block ${collapsed ? 'w-18' : 'w-64'}`}>
+      <aside
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+        className={`hidden shrink-0 transition-[width] duration-300 lg:block ${sidebarExpanded ? 'w-64' : 'w-18'}`}
+      >
         <div className="sticky top-0 h-screen">
-          {renderSidebarBody(collapsed)}
+          {renderSidebarBody(!sidebarExpanded)}
         </div>
       </aside>
 
@@ -522,15 +545,6 @@ export default function AdminView() {
 
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              className="hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:inline-flex dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
               onClick={() => navigate(-1)}
               className="hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 sm:inline-flex dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
               title="Go back"
@@ -542,12 +556,12 @@ export default function AdminView() {
               to="/app"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-[#161b22] dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <Home className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+              <Home className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Homepage</span>
             </Link>
 
             <div className="hidden items-center gap-1.5 pl-1 text-xs text-slate-400 sm:flex">
-              <span>Dashboard</span>
+              <span>Admin Dashboard</span>
               <span>/</span>
               <span className="font-semibold text-slate-800 dark:text-slate-100">
                 {TAB_TITLES[activeTab] || 'Overview'}
@@ -620,12 +634,12 @@ export default function AdminView() {
               <div className="space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
                       <LayoutDashboard className="h-5 w-5" />
                     </span>
                     <div>
                       <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        Admin Overview
+                        Dashboard Overview
                       </h1>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         A clear view of community activity, moderation queue, and platform health.
@@ -707,7 +721,7 @@ export default function AdminView() {
                                 className={`flex h-9 w-9 items-center justify-center rounded-xl ${
                                   card.highlight
                                     ? 'bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400'
-                                    : 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400'
+                                    : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400'
                                 }`}
                               >
                                 <Icon className="h-4.5 w-4.5" />
@@ -736,29 +750,29 @@ export default function AdminView() {
                         <div className="flex items-center justify-between">
                           <div>
                             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                              Weekly Community Engagement
+                              Daily Community Activity
                             </h2>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
-                              Posts, discussions & knowledge contributions over the last 7 days
+                              Published posts, discussions & knowledge over the last 7 days
                             </p>
                           </div>
-                          <span className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
-                            Live Metrics
+                          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                            Database data
                           </span>
                         </div>
 
                         <div className="mt-6 flex h-48 items-end gap-3 px-2">
-                          {weeklySeries.map((day) => {
-                            const heightPct = Math.max(14, Math.round((day.count / maxWeekly) * 100));
+                          {weeklySeries.map((day, index) => {
+                            const heightPct = day.count ? Math.max(8, Math.round((day.count / maxWeekly) * 100)) : 0;
                             return (
-                              <div key={day.label} className="flex flex-1 flex-col items-center gap-2">
+                              <div key={`${day.label}-${index}`} className="flex flex-1 flex-col items-center gap-2">
                                 <div className="flex h-36 w-full flex-col items-center justify-end">
                                   <span className="mb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                     {day.count}
                                   </span>
                                   <div
                                     style={{ height: `${heightPct}%` }}
-                                    className="w-full max-w-10 rounded-t-lg bg-gradient-to-t from-teal-600 to-emerald-400 transition-all"
+                                    className="w-full max-w-10 rounded-t-lg bg-gradient-to-t from-indigo-600 to-violet-500 transition-all"
                                   />
                                 </div>
                                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -778,36 +792,36 @@ export default function AdminView() {
                           <button
                             type="button"
                             onClick={() => setActiveTab('reports')}
-                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-teal-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-teal-500/50 cursor-pointer"
+                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-indigo-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-indigo-500/50 cursor-pointer"
                           >
                             <p className="text-sm font-semibold text-slate-900 dark:text-white">
                               {pendingCount} Pending Reports
                             </p>
-                            <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
+                            <p className="mt-0.5 text-xs text-indigo-600 dark:text-indigo-400">
                               Review flagged content →
                             </p>
                           </button>
                           <button
                             type="button"
                             onClick={() => setActiveTab('users')}
-                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-teal-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-teal-500/50 cursor-pointer"
+                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-indigo-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-indigo-500/50 cursor-pointer"
                           >
                             <p className="text-sm font-semibold text-slate-900 dark:text-white">
                               {overview?.stats?.users ?? 0} Registered Members
                             </p>
-                            <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
+                            <p className="mt-0.5 text-xs text-indigo-600 dark:text-indigo-400">
                               Inspect user content & roles →
                             </p>
                           </button>
                           <button
                             type="button"
                             onClick={() => setActiveTab('audit')}
-                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-teal-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-teal-500/50 cursor-pointer"
+                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-indigo-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-indigo-500/50 cursor-pointer"
                           >
                             <p className="text-sm font-semibold text-slate-900 dark:text-white">
                               Audit Trail
                             </p>
-                            <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
+                            <p className="mt-0.5 text-xs text-indigo-600 dark:text-indigo-400">
                               Inspect recent admin actions →
                             </p>
                           </button>
@@ -825,7 +839,7 @@ export default function AdminView() {
                           <button
                             type="button"
                             onClick={() => setActiveTab('reports')}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 hover:text-teal-700 dark:text-teal-400 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 cursor-pointer"
                           >
                             View queue <ArrowRight className="h-3.5 w-3.5" />
                           </button>
@@ -863,7 +877,7 @@ export default function AdminView() {
                           <button
                             type="button"
                             onClick={() => setActiveTab('audit')}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 hover:text-teal-700 dark:text-teal-400 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 cursor-pointer"
                           >
                             View logs <ArrowRight className="h-3.5 w-3.5" />
                           </button>
@@ -877,7 +891,7 @@ export default function AdminView() {
                                     {log.actorName || 'Staff'}
                                   </span>{' '}
                                   <span className="text-slate-500 dark:text-slate-400">performed</span>{' '}
-                                  <span className="font-semibold text-teal-600 dark:text-teal-400">
+                                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
                                     {log.action}
                                   </span>
                                   {log.reason && (
@@ -907,39 +921,55 @@ export default function AdminView() {
             {/* ANALYTICS TAB */}
             {activeTab === 'analytics' && (
               <div className="space-y-6">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
                     <BarChart3 className="h-5 w-5" />
                   </span>
                   <div>
                     <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                      Platform Analytics
+                      Community Analytics
                     </h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Breakdown of published posts, discussions, knowledge articles, and Circles.
+                      A 30 day view of member growth and published community activity.
                     </p>
                   </div>
+                  </div>
+                  <span className="rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">Last 30 days</span>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {[
-                    { label: 'Published Posts', val: overview?.stats?.posts ?? 0 },
-                    { label: 'Discussions', val: overview?.stats?.discussions ?? 0 },
-                    { label: 'Knowledge Base', val: overview?.stats?.knowledge ?? 0 },
-                    { label: 'Active Circles', val: overview?.stats?.circles ?? 0 },
+                    { label: 'Members', val: overview?.stats?.users ?? 0, icon: Users },
+                    { label: 'Published Posts', val: overview?.stats?.posts ?? 0, icon: MessageSquare },
+                    { label: 'Discussions', val: overview?.stats?.discussions ?? 0, icon: Activity },
+                    { label: 'Knowledge Guides', val: overview?.stats?.knowledge ?? 0, icon: BookOpen },
                   ].map((m) => (
                     <div
                       key={m.label}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]"
+                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#11161c]"
                     >
-                      <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        {m.label}
-                      </p>
-                      <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
-                        {m.val}
-                      </p>
+                      <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{m.label}</p><m.icon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /></div>
+                      <p className="mt-3 text-3xl font-bold text-slate-900 dark:text-white">{m.val}</p>
                     </div>
                   ))}
+                </div>
+
+                <div className="grid gap-5 xl:grid-cols-3">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2 dark:border-slate-800 dark:bg-[#11161c]">
+                    <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold text-slate-900 dark:text-white">Daily activity</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">New members and published content per day</p></div><span className="text-xs text-slate-400">30 days</span></div>
+                    {dailyActivity.length ? (() => {
+                      const width = 720; const height = 220; const max = Math.max(1, ...dailyActivity.map((d) => Number(d.total || 0)), ...dailyActivity.map((d) => Number(d.users || 0)));
+                      const points = (key) => dailyActivity.map((d, i) => `${(i / Math.max(1, dailyActivity.length - 1)) * width},${height - (Number(d[key] || 0) / max) * (height - 12)}`).join(' ');
+                      return <div className="mt-5"><svg viewBox={`0 0 ${width} ${height}`} className="h-56 w-full overflow-visible" role="img" aria-label="Daily activity and member growth line chart"><defs><linearGradient id="activityFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#6366f1" stopOpacity=".22"/><stop offset="100%" stopColor="#6366f1" stopOpacity="0"/></linearGradient></defs>{[0,1,2,3].map((n) => <line key={n} x1="0" x2={width} y1={(height / 3) * n} y2={(height / 3) * n} stroke="currentColor" className="text-slate-100 dark:text-slate-800" strokeDasharray="4 6"/>)}<polygon points={`0,${height} ${points('total')} ${width},${height}`} fill="url(#activityFill)"/><polyline points={points('total')} fill="none" stroke="#4f46e5" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/><polyline points={points('users')} fill="none" stroke="#8b5cf6" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/></svg><div className="mt-3 flex flex-wrap justify-between gap-2 text-[10px] text-slate-400"><span>{formatActivityDate(dailyActivity[0].date, { month: 'short', day: 'numeric' })}</span><span>{formatActivityDate(dailyActivity[Math.floor(dailyActivity.length / 2)].date, { month: 'short', day: 'numeric' })}</span><span>{formatActivityDate(dailyActivity[dailyActivity.length - 1].date, { month: 'short', day: 'numeric' })}</span></div><div className="mt-4 flex gap-5 text-xs"><span className="flex items-center gap-2 text-slate-600 dark:text-slate-300"><i className="h-2 w-2 rounded-full bg-indigo-600"/>Published content</span><span className="flex items-center gap-2 text-slate-600 dark:text-slate-300"><i className="h-2 w-2 rounded-full bg-violet-500"/>New members</span></div></div>;
+                    })() : <p className="py-14 text-center text-sm text-slate-500">Activity history will appear as the community grows.</p>}
+                  </section>
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#11161c]"><h2 className="font-semibold text-slate-900 dark:text-white">Content mix</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Published items by format</p>{(() => {const parts = [{label:'Posts',value:Number(overview?.stats?.posts||0),color:'bg-indigo-600'},{label:'Discussions',value:Number(overview?.stats?.discussions||0),color:'bg-violet-500'},{label:'Knowledge',value:Number(overview?.stats?.knowledge||0),color:'bg-amber-500'}];const total=parts.reduce((n,p)=>n+p.value,0);return <div className="mt-6 space-y-5">{parts.map(p=><div key={p.label}><div className="mb-2 flex justify-between text-sm"><span className="text-slate-700 dark:text-slate-300">{p.label}</span><span className="font-semibold text-slate-900 dark:text-white">{p.value} <span className="font-normal text-slate-400">{total ? `${Math.round(p.value/total*100)}%` : '0%'}</span></span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className={`h-full rounded-full ${p.color}`} style={{width:`${total ? p.value/total*100 : 0}%`}}/></div></div>)}</div>})()}</section>
+                </div>
+
+                <div className="grid gap-5 lg:grid-cols-2">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#11161c]"><h2 className="font-semibold text-slate-900 dark:text-white">Last 7 days</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Published posts, discussions and knowledge guides</p><div className="mt-5 flex h-44 items-end gap-3">{weeklySeries.map((day, index) => <div key={`${day.label}-${index}`} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><div className="flex h-36 w-full items-end justify-center"><div title={`${day.count} items`} className="w-full max-w-10 rounded-t-lg bg-gradient-to-t from-indigo-700 to-violet-500" style={{height:`${day.count ? Math.max(8, day.count/maxWeekly*100) : 0}%`}}/></div><span className="text-xs text-slate-500">{day.label}</span></div>)}</div></section>
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#11161c]"><h2 className="font-semibold text-slate-900 dark:text-white">Daily breakdown</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Most recent activity days</p><div className="mt-4 divide-y divide-slate-100 dark:divide-slate-800">{dailyActivity.slice(-5).reverse().map(day=><div key={day.date} className="flex items-center justify-between py-2.5 text-sm"><span className="text-slate-600 dark:text-slate-300">{formatActivityDate(day.date,{weekday:'short',month:'short',day:'numeric'})}</span><span className="font-semibold text-slate-900 dark:text-white">{Number(day.total||0)} content <span className="ml-2 font-normal text-slate-400">+{Number(day.users||0)} members</span></span></div>)}</div></section>
                 </div>
               </div>
             )}
@@ -956,7 +986,7 @@ export default function AdminView() {
               return (
                 <div className="space-y-4">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
                       <Users className="h-5 w-5" />
                     </span>
                     <div>
@@ -977,7 +1007,7 @@ export default function AdminView() {
                         value={userSearch}
                         onChange={(e) => setUserSearch(e.target.value)}
                         placeholder="Search users by name, username, or email..."
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-indigo-500"
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -994,7 +1024,7 @@ export default function AdminView() {
                           onClick={() => setUserFilter(f.key)}
                           className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
                             userFilter === f.key
-                              ? 'bg-teal-600 text-white'
+                              ? 'bg-indigo-600 text-white'
                               : 'bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                           }`}
                         >
@@ -1063,7 +1093,7 @@ export default function AdminView() {
                             <button
                               type="button"
                               onClick={() => handleInspectUser(u)}
-                              className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 hover:bg-teal-100 transition-colors cursor-pointer flex items-center gap-1"
+                              className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition-colors cursor-pointer flex items-center gap-1"
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>Inspect Content</span>
@@ -1109,7 +1139,7 @@ export default function AdminView() {
               return (
                 <div className="space-y-4">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
                       <Flag className="h-5 w-5" />
                     </span>
                     <div>
@@ -1135,7 +1165,7 @@ export default function AdminView() {
                         onClick={() => setReportFilter(f.key)}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
                           reportFilter === f.key
-                            ? 'bg-teal-600 text-white'
+                            ? 'bg-indigo-600 text-white'
                             : 'bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                         }`}
                       >
@@ -1192,7 +1222,7 @@ export default function AdminView() {
             {activeTab === 'roles' && (
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
                     <ShieldAlert className="h-5 w-5" />
                   </span>
                   <div>
@@ -1250,7 +1280,7 @@ export default function AdminView() {
             {activeTab === 'audit' && (
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-400">
                     <History className="h-5 w-5" />
                   </span>
                   <div>
@@ -1272,7 +1302,7 @@ export default function AdminView() {
                             {log.actorName || 'Staff'}
                           </span>
                           <span className="text-slate-500 dark:text-slate-400"> performed </span>
-                          <span className="font-semibold text-teal-600 dark:text-teal-400">
+                          <span className="font-semibold text-indigo-600 dark:text-indigo-400">
                             {log.action}
                           </span>
                           {log.reason && (
@@ -1341,7 +1371,7 @@ export default function AdminView() {
                         setCmdOpen(false);
                         setCmdQuery('');
                       }}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 transition hover:bg-teal-50 hover:text-teal-700 dark:text-slate-200 dark:hover:bg-teal-500/15 dark:hover:text-teal-300 cursor-pointer"
+                      className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-500/15 dark:hover:text-indigo-300 cursor-pointer"
                     >
                       <span className="flex items-center gap-2.5">
                         <Icon className="h-4 w-4" />
@@ -1462,7 +1492,7 @@ export default function AdminView() {
                       onClick={() => setInspectActiveTab(subTab.id)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                         inspectActiveTab === subTab.id
-                          ? 'bg-teal-600 text-white shadow-xs'
+                          ? 'bg-indigo-600 text-white shadow-xs'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                       }`}
                     >
@@ -1512,7 +1542,7 @@ export default function AdminView() {
                             className="space-y-1 min-w-0 cursor-pointer flex-1 group"
                           >
                             {post.title && (
-                              <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-500">
+                              <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-indigo-500">
                                 {post.title}
                               </h4>
                             )}
@@ -1562,7 +1592,7 @@ export default function AdminView() {
                             onClick={() => navigate(`/discussions/${disc.id}`)}
                             className="space-y-1 min-w-0 cursor-pointer flex-1 group"
                           >
-                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-500">
+                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-indigo-500">
                               {disc.title}
                             </h4>
                             <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{disc.body}</p>
@@ -1574,7 +1604,7 @@ export default function AdminView() {
                             <button
                               type="button"
                               onClick={() => navigate(`/discussions/${disc.id}`)}
-                              className="px-2 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300 text-xs font-semibold rounded-xl cursor-pointer flex items-center gap-1"
+                              className="px-2 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 text-xs font-semibold rounded-xl cursor-pointer flex items-center gap-1"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                               <span>Open</span>
@@ -1607,7 +1637,7 @@ export default function AdminView() {
                             onClick={() => navigate(`/knowledge/${art.id}`)}
                             className="space-y-1 min-w-0 cursor-pointer flex-1 group"
                           >
-                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-500">
+                            <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-indigo-500">
                               {art.title}
                             </h4>
                             <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{art.summary}</p>
@@ -1677,7 +1707,7 @@ export default function AdminView() {
                 className={`px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50 ${
                   confirmUserAction.type === 'status' && confirmUserAction.nextValue === 'suspended'
                     ? 'bg-red-600 hover:bg-red-700'
-                    : 'bg-teal-600 hover:bg-teal-700'
+                    : 'bg-indigo-600 hover:bg-indigo-700'
                 }`}
               >
                 {processingUserAction ? 'Updating...' : 'Confirm'}
