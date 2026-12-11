@@ -6,12 +6,11 @@ import {
   Users,
   Bookmark,
   MessageSquare,
-  ShieldAlert,
+  LayoutDashboard,
   Plus,
   Layers,
   Pin,
   PinOff,
-  LayoutDashboard,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -156,7 +155,7 @@ export default function LeftSidebar({
 
           {isStaff && (
             <NavLink to="/admin" className={navLinkClass} onClick={onCloseMobile} title="Admin Dashboard">
-              <ShieldAlert className="w-5 h-5" strokeWidth={2} style={{ color: 'var(--accent-ink)' }} />
+              <LayoutDashboard className="w-5 h-5" strokeWidth={2} style={{ color: 'var(--accent-ink)' }} />
               <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
                 {user?.platformRole === 'moderator' || user?.role === 'moderator'
                   ? 'Moderation'

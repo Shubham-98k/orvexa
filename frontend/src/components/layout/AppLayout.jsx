@@ -416,8 +416,8 @@ export default function AppLayout() {
             <div className="relative" ref={profileMenuRef}>
               <button
                 type="button"
-                onClick={() => setProfileMenuOpen((open) => !open)}
                 className="lantern-user-pill cursor-pointer"
+                onClick={() => setProfileMenuOpen((open) => !open)}
                 aria-haspopup="menu"
                 aria-expanded={profileMenuOpen}
                 aria-label="Open account menu"
@@ -431,12 +431,27 @@ export default function AppLayout() {
                 />
               </button>
               {profileMenuOpen && (
-                <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}>
-                  <Link to="/profile" role="menuitem" onClick={() => setProfileMenuOpen(false)} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold hover:bg-black/5 dark:hover:bg-white/5" style={{ color: 'var(--ink)' }}>
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
+                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}
+                >
+                  <Link
+                    to="/profile"
+                    role="menuitem"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+                    style={{ color: 'var(--ink)' }}
+                  >
                     <User className="h-4 w-4" />
                     <span>My Profile</span>
                   </Link>
-                  <button type="button" role="menuitem" onClick={handleSignOut} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleSignOut}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  >
                     <LogOut className="h-4 w-4" />
                     <span>Sign Out</span>
                   </button>
