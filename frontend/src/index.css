@@ -146,10 +146,10 @@ body {
 
 .dashboard-heading h1 {
   margin: 0;
-  font-size: clamp(26px, 3vw, 34px);
+  font-size: clamp(25px, 2.7vw, 32px);
   line-height: 1.1;
-  letter-spacing: -1.3px;
-  font-weight: 900;
+  letter-spacing: -0.7px;
+  font-weight: 700;
 }
 
 .dashboard-heading p {

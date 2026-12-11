@@ -14,6 +14,7 @@ import {
   Moon,
   MessageSquare,
   FileText,
+  LogOut,
 } from 'lucide-react';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
@@ -27,7 +28,7 @@ import { FeedLayoutProvider } from '../../context/FeedLayoutContext';
 const SEARCH_SCOPES = ['All', 'Posts', 'Discussions', 'Knowledge'];
 
 export default function AppLayout() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -42,6 +43,7 @@ export default function AppLayout() {
   const [rightSidebarPinned, setRightSidebarPinned] = useState(false);
   const [newButtonCompact, setNewButtonCompact] = useState(false);
   const [searchMaxWidth, setSearchMaxWidth] = useState(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchScope, setSearchScope] = useState('All');
@@ -67,6 +69,7 @@ export default function AppLayout() {
   const topbarRef = useRef(null);
   const searchRef = useRef(null);
   const topbarActionsRef = useRef(null);
+  const profileMenuRef = useRef(null);
 
   const activeMenu = menuState.path === location.pathname ? menuState.openMenu : null;
   const newMenuOpen = activeMenu === 'new';
@@ -80,6 +83,12 @@ export default function AppLayout() {
   };
 
   const closeMenus = () => setMenuState({ path: location.pathname, openMenu: null });
+
+  const handleSignOut = async () => {
+    setProfileMenuOpen(false);
+    await logout();
+    navigate('/');
+  };
 
   useEffect(() => {
     if (darkMode) {
@@ -95,6 +104,9 @@ export default function AppLayout() {
 
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
       if (
         newMenuRef.current &&
         !newMenuRef.current.contains(e.target) &&
@@ -401,15 +413,51 @@ export default function AppLayout() {
           </div>
 
           {user ? (
-            <Link to="/profile" className="lantern-user-pill">
-              <span>{user.displayName || user.username || 'Profile'}</span>
-              <Avatar
-                src={user.avatar}
-                initials={user.initials || 'OP'}
-                color={user.avatarColor || 'purple'}
-                size="w-7 h-7 text-[11px]"
-              />
-            </Link>
+            <div className="relative" ref={profileMenuRef}>
+              <button
+                type="button"
+                className="lantern-user-pill cursor-pointer"
+                onClick={() => setProfileMenuOpen((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                aria-label="Open account menu"
+              >
+                <span>{user.displayName || user.username || 'Profile'}</span>
+                <Avatar
+                  src={user.avatar}
+                  initials={user.initials || 'OP'}
+                  color={user.avatarColor || 'purple'}
+                  size="w-7 h-7 text-[11px]"
+                />
+              </button>
+              {profileMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
+                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}
+                >
+                  <Link
+                    to="/profile"
+                    role="menuitem"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+                    style={{ color: 'var(--ink)' }}
+                  >
+                    <User className="h-4 w-4" />
+                    <span>My Profile</span>
+                  </Link>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleSignOut}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <Link to="/login" className="lantern-user-pill">
               <span>Sign In</span>
@@ -460,7 +508,7 @@ export default function AppLayout() {
 
       {/* Mobile Bottom Quick-Action Bar */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t px-3 py-2 grid grid-cols-5 items-center shadow-lg"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t px-3 py-2 grid grid-cols-4 items-center shadow-lg"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--surface) 94%, transparent)',
           borderColor: 'var(--border)',
@@ -498,14 +546,6 @@ export default function AppLayout() {
         >
           <Layers className="w-4 h-4" />
           <span className="text-[10px] font-semibold">Circles</span>
-        </Link>
-        <Link
-          to="/profile"
-          className="flex flex-col items-center gap-0.5 py-1 px-2"
-          style={{ color: 'var(--ink-2)' }}
-        >
-          <User className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Profile</span>
         </Link>
       </nav>
 

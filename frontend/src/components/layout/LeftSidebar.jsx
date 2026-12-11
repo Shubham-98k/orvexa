@@ -1,23 +1,17 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   Compass,
   BookOpen,
   Users,
   Bookmark,
-  User,
   MessageSquare,
-  ShieldAlert,
+  LayoutDashboard,
   Plus,
-  LogOut,
-  ChevronDown,
   Layers,
   Pin,
   PinOff,
-  LogIn,
-  LayoutDashboard,
 } from 'lucide-react';
-import Avatar from '../common/Avatar';
 import { useAuth } from '../../hooks/useAuth';
 
 const LEFT_SIDEBAR_PINNED_KEY = 'orvexa_left_sidebar_pinned';
@@ -31,10 +25,8 @@ export default function LeftSidebar({
   onMouseEnter = () => {},
   onMouseLeave = () => {},
 }) {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const location = useLocation();
-  const [menuOpen, setMenuOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(
     () => window.sessionStorage.getItem(LEFT_SIDEBAR_PINNED_KEY) === 'true'
@@ -48,11 +40,6 @@ export default function LeftSidebar({
     window.sessionStorage.setItem(LEFT_SIDEBAR_PINNED_KEY, String(pinned));
     onPinnedChange(pinned);
   }, [pinned, onPinnedChange]);
-
-  const handleLogout = async () => {
-    await logout();
-    navigate('/');
-  };
 
   const navLinkClass = ({ isActive }) =>
     `lantern-nav-item ${isActive ? 'is-active' : ''}`;
@@ -149,20 +136,13 @@ export default function LeftSidebar({
         {/* Group 3: Connect */}
         <nav className="lantern-nav-group" aria-label="Connect">
           {user && (
-            <NavLink to="/dashboard" className={navLinkClass} onClick={onCloseMobile} title="Dashboard">
+            <NavLink to="/dashboard" className={navLinkClass} onClick={onCloseMobile} title="User Dashboard">
               <LayoutDashboard className="w-5 h-5" strokeWidth={2} />
               <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
-                Dashboard
+                User Dashboard
               </span>
             </NavLink>
           )}
-
-          <NavLink to="/profile" className={navLinkClass} onClick={onCloseMobile} title="My Profile">
-            <User className="w-5 h-5" strokeWidth={2} />
-            <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
-              My Profile
-            </span>
-          </NavLink>
 
           <NavLink to="/knowledge/studio" className={navLinkClass} onClick={onCloseMobile} title="Studio">
             <span className="lantern-sp-badge" aria-hidden="true">ST</span>
@@ -172,12 +152,12 @@ export default function LeftSidebar({
           </NavLink>
 
           {isStaff && (
-            <NavLink to="/admin" className={navLinkClass} onClick={onCloseMobile} title="Admin Panel">
-              <ShieldAlert className="w-5 h-5" strokeWidth={2} style={{ color: 'var(--accent-ink)' }} />
+            <NavLink to="/admin" className={navLinkClass} onClick={onCloseMobile} title="Admin Dashboard">
+              <LayoutDashboard className="w-5 h-5" strokeWidth={2} style={{ color: 'var(--accent-ink)' }} />
               <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
                 {user?.platformRole === 'moderator' || user?.role === 'moderator'
                   ? 'Moderation'
-                  : 'Admin Panel'}
+                  : 'Admin Dashboard'}
               </span>
             </NavLink>
           )}
@@ -202,78 +182,6 @@ export default function LeftSidebar({
         </div>
       </div>
 
-      {/* Bottom User Identity / Guest */}
-      <div className="pt-3 mt-4 border-t" style={{ borderColor: 'var(--border)' }}>
-        {user ? (
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              className="lantern-nav-item w-full cursor-pointer text-left"
-              title={user.displayName || 'Orvexa User'}
-            >
-              <Avatar
-                initials={user.initials || 'OP'}
-                color={user.avatarColor || 'purple'}
-                src={user.avatar}
-                size="w-6 h-6 text-[10px] shrink-0"
-              />
-              <span className={`${isMobile ? 'flex-1 min-w-0' : 'lantern-nav-label flex-1 min-w-0'}`}>
-                <span className="block text-[13.5px] font-semibold truncate" style={{ color: 'var(--ink)' }}>
-                  {user.displayName || 'Orvexa User'}
-                </span>
-              </span>
-              {(isMobile || isExpanded) && (
-                <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--muted)' }} />
-              )}
-            </button>
-
-            {menuOpen && (isMobile || isExpanded) && (
-              <div
-                className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border p-1.5 space-y-1 z-50"
-                style={{
-                  backgroundColor: 'var(--surface)',
-                  borderColor: 'var(--border)',
-                  boxShadow: 'var(--shadow-md)',
-                }}
-              >
-                <Link
-                  to="/profile"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onCloseMobile();
-                  }}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-semibold hover:bg-black/5 dark:hover:bg-white/5"
-                  style={{ color: 'var(--ink)' }}
-                >
-                  <User className="w-4 h-4" />
-                  <span>View Profile</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <Link
-            to="/login"
-            onClick={onCloseMobile}
-            className="lantern-nav-item"
-            title="Sign in"
-          >
-            <LogIn className="w-5 h-5" strokeWidth={2} />
-            <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
-              Sign In
-            </span>
-          </Link>
-        )}
-      </div>
     </>
   );
 
@@ -288,7 +196,6 @@ export default function LeftSidebar({
         }}
         onMouseLeave={() => {
           setHovered(false);
-          setMenuOpen(false);
           onMouseLeave();
         }}
       >
