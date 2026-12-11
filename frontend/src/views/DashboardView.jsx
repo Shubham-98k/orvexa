@@ -16,9 +16,17 @@ import {
   ExternalLink,
   Pencil,
   Bell,
+  TrendingUp,
+  ArrowUpRight,
+  Clock3,
+  ArrowRight,
+  CircleAlert,
+  ThumbsUp,
+  ChevronRight,
 } from 'lucide-react';
 import { apiGet, apiPatch, apiPost, apiDelete } from '../api/client';
 import Avatar from '../components/common/Avatar';
+import { useAuth } from '../hooks/useAuth';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -39,6 +47,7 @@ const formatDate = (value) => {
 
 export default function DashboardView() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { showToast, onOpenCreate } = useOutletContext?.() || { showToast: () => {} };
   const showToastRef = useRef(showToast);
   useEffect(() => {
@@ -369,22 +378,49 @@ export default function DashboardView() {
   };
 
   const stats = overview?.stats;
+  const role = account?.platformRole || account?.role || user?.platformRole || user?.role || 'user';
+  const isStandardUser = !['admin', 'moderator'].includes(role);
+  const performanceColors = {
+    post: '#625bd4',
+    discussion: '#ed8377',
+    knowledge: '#46a58c',
+  };
+  const engagementByType = (overview?.topContent || []).reduce((totals, item) => {
+    const type = item.type || 'other';
+    totals[type] = (totals[type] || 0) + (Number(item.engagement) || 0);
+    return totals;
+  }, {});
+  const performanceTotal = Object.values(engagementByType).reduce((total, value) => total + value, 0);
+  let chartOffset = 0;
+  const donutStops = Object.entries(engagementByType)
+    .filter(([, value]) => value > 0)
+    .map(([type, value]) => {
+      const start = (chartOffset / performanceTotal) * 100;
+      chartOffset += value;
+      const end = (chartOffset / performanceTotal) * 100;
+      return `${performanceColors[type] || '#9b8aca'} ${start}% ${end}%`;
+    });
+  const donutBackground = performanceTotal
+    ? `conic-gradient(${donutStops.join(', ')})`
+    : 'conic-gradient(var(--border) 0deg 360deg)';
 
   return (
-    <div className="pb-20 max-w-[980px] mx-auto w-full space-y-5">
-      <div className="border-b pb-4" style={{ borderColor: 'var(--border)' }}>
-        <div className="text-[11px] font-extrabold uppercase tracking-[1.1px] text-[#e66c68] mb-1">
-          PRIVATE WORKSPACE
+    <div className={`dashboard-shell ${isStandardUser ? 'is-standard-user' : 'is-staff-user'} pb-20 w-full max-w-[1180px] mx-auto space-y-5`}>
+      <div className="dashboard-heading">
+        <div>
+          <div className="dashboard-eyebrow">
+            PRIVATE WORKSPACE
+          </div>
+          <h1 style={{ color: 'var(--ink)' }}>
+            User Dashboard
+          </h1>
+          <p style={{ color: 'var(--muted)' }}>
+            Your activity and content performance at a glance.
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight" style={{ color: 'var(--ink)' }}>
-          Dashboard
-        </h1>
-        <p className="text-xs sm:text-[13.5px] mt-1" style={{ color: 'var(--muted)' }}>
-          Manage your content, activity, drafts, and account.
-        </p>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist">
+      <div className="dashboard-tabs" role="tablist">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -392,12 +428,7 @@ export default function DashboardView() {
             role="tab"
             aria-selected={activeTab === id}
             onClick={() => setActiveTab(id)}
-            className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-              activeTab === id
-                ? 'bg-[#e66c68] text-white'
-                : 'border text-[#737b8d] dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-            style={activeTab !== id ? { borderColor: 'var(--border)', color: 'var(--muted)' } : undefined}
+            className={`dashboard-tab ${activeTab === id ? 'is-active' : ''}`}
           >
             <Icon className="w-3.5 h-3.5" />
             {label}
@@ -410,86 +441,202 @@ export default function DashboardView() {
       ) : (
         <>
           {activeTab === 'overview' && (
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="dashboard-overview">
+              <div className="dashboard-stat-grid">
                 {[
-                  ['Posts', stats?.publishedPosts || 0, FileText],
-                  ['Discussions', stats?.discussionsCreated || 0, MessageSquare],
-                  ['Knowledge', stats?.publishedKnowledge || 0, BookOpen],
-                  ['Followers', stats?.followers || 0, Users],
-                  ['Reactions', stats?.reactionsReceived || 0, Heart],
-                  ['Contributions', stats?.contributionsReceived || 0, MessageSquare],
-                  ['Drafts', stats?.drafts || 0, DraftingCompass],
-                  ['Circles', stats?.circles || 0, Layers],
-                ].map(([label, value, Icon]) => (
-                  <div key={label} className="rounded-2xl border p-4 bg-white dark:bg-slate-900" style={{ borderColor: 'var(--border)' }}>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold" style={{ color: 'var(--muted)' }}>{label}</span>
-                      <Icon className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                  ['Posts', stats?.publishedPosts || 0, FileText, 'Published', 'content'],
+                  ['Discussions', stats?.discussionsCreated || 0, MessageSquare, 'Started', 'content'],
+                  ['Knowledge', stats?.publishedKnowledge || 0, BookOpen, 'Resources', 'knowledge'],
+                  ['Followers', stats?.followers || 0, Users, 'Community', 'followers'],
+                ].map(([label, value, Icon, caption, tone]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className="dashboard-stat-card"
+                    onClick={() => {
+                      if (tone === 'knowledge') setActiveTab('content');
+                      if (tone === 'followers') navigate('/people');
+                      if (tone === 'content') setActiveTab('content');
+                    }}
+                  >
+                    <div className={`dashboard-stat-icon ${tone}`}>
+                      <Icon />
                     </div>
-                    <div className="text-xl font-black mt-1" style={{ color: 'var(--ink)' }}>{value}</div>
-                  </div>
+                    <div>
+                      <span className="dashboard-stat-label">{label}</span>
+                      <strong>{value}</strong>
+                      <span className="dashboard-stat-caption">{caption}</span>
+                    </div>
+                    <ArrowUpRight className="dashboard-stat-arrow" />
+                  </button>
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_.65fr] gap-4">
-                <section className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                  <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>Top content</h2>
+              <div className="dashboard-primary-grid">
+                <section className="dashboard-panel performance-panel">
+                  <div className="dashboard-panel-heading">
+                    <div>
+                      <span className="dashboard-panel-kicker"><TrendingUp /> Content performance</span>
+                      <h2 style={{ color: 'var(--ink)' }}>Content Performance</h2>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab('content')} className="dashboard-text-action">
+                      View all <ArrowRight />
+                    </button>
+                  </div>
                   {overview?.topContent?.length ? (
-                    <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-                      {overview.topContent.map((item) => (
-                        <button
-                          key={`${item.type}-${item.id}`}
-                          type="button"
-                          onClick={() => openContent(item)}
-                          className="w-full py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+                    <>
+                      <div className="dashboard-donut-panel">
+                        <div
+                          className="dashboard-donut"
+                          role="img"
+                          aria-label={`Top content engagement: ${performanceTotal.toLocaleString()} total`}
+                          style={{ background: donutBackground }}
+                          title="Engagement split by content type"
                         >
-                          <div className="min-w-0">
-                            <span className="text-[10px] font-extrabold uppercase" style={{ color: 'var(--accent)' }}>{item.type}</span>
-                            <p className="text-xs font-bold truncate" style={{ color: 'var(--ink)' }}>{item.title}</p>
+                          <div className="dashboard-donut-center">
+                            <strong>{performanceTotal.toLocaleString()}</strong>
+                            <span>Total engagement</span>
                           </div>
-                          <span className="text-xs font-bold shrink-0" style={{ color: 'var(--muted)' }}>{item.engagement} engagement</span>
+                        </div>
+                        <div className="dashboard-donut-legend">
+                          {Object.entries(engagementByType).map(([type, value]) => (
+                            <div className="dashboard-donut-legend-row" key={type}>
+                              <span className="dashboard-donut-legend-label">
+                                <span className="dashboard-donut-swatch" style={{ backgroundColor: performanceColors[type] || '#9b8aca' }} />
+                                <span>{type}</span>
+                              </span>
+                              <strong>{value.toLocaleString()}</strong>
+                              <small>{performanceTotal ? `${Math.round((value / performanceTotal) * 100)}%` : '0%'}</small>
+                            </div>
+                          ))}
+                          <p>Engagement across your top content</p>
+                        </div>
+                      </div>
+                      <div className="dashboard-performance-list">
+                        {overview.topContent.slice(0, 4).map((item) => {
+                          const ContentIcon = item.type === 'knowledge'
+                            ? BookOpen
+                            : item.type === 'discussion'
+                              ? MessageSquare
+                              : FileText;
+                          return (
+                            <button
+                              key={`${item.type}-${item.id}`}
+                              type="button"
+                              onClick={() => openContent(item)}
+                              className="dashboard-content-row"
+                            >
+                              <span className={`dashboard-content-icon ${item.type}`}><ContentIcon /></span>
+                              <span className="dashboard-content-row-copy">
+                                <span className="dashboard-performance-type">{item.type}</span>
+                                <strong style={{ color: 'var(--ink)' }}>{item.title}</strong>
+                              </span>
+                              <span className="dashboard-content-row-count">
+                                <Heart />
+                                {item.engagement}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="dashboard-empty">
+                      <TrendingUp />
+                      <p style={{ color: 'var(--muted)' }}>Publish content to see performance here.</p>
+                    </div>
+                  )}
+                </section>
+
+                <section className="dashboard-panel activity-panel">
+                  <div className="dashboard-panel-heading">
+                    <div>
+                      <span className="dashboard-panel-kicker"><Clock3 /> Live updates</span>
+                      <h2 style={{ color: 'var(--ink)' }}>Recent activity</h2>
+                    </div>
+                    <button type="button" onClick={() => navigate('/notifications')} className="dashboard-text-action">
+                      View all <ArrowRight />
+                    </button>
+                  </div>
+                  {overview?.recentActivity?.length ? (
+                    <div className="dashboard-activity-list">
+                      {overview.recentActivity.slice(0, 5).map((activity) => {
+                        const title = (activity.title || '').toLowerCase();
+                        const Icon = title.includes('removed') || title.includes('violation') ? CircleAlert : title.includes('follower') ? Users : title.includes('knowledge') ? ThumbsUp : Bell;
+                        const tone = title.includes('removed') || title.includes('violation') ? 'danger' : title.includes('follower') ? 'blue' : title.includes('knowledge') ? 'amber' : 'purple';
+                        return (
+                          <button
+                            type="button"
+                            key={activity.id}
+                            onClick={() => navigate('/notifications')}
+                            className="dashboard-activity-row"
+                          >
+                            <span className={`dashboard-activity-icon ${tone}`}><Icon /></span>
+                            <span className="dashboard-activity-copy">
+                              <strong style={{ color: 'var(--ink)' }}>{activity.title}</strong>
+                              {activity.message && <small style={{ color: 'var(--muted)' }}>{activity.message}</small>}
+                              <time style={{ color: 'var(--muted)' }}>{formatDate(activity.createdAt)}</time>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="dashboard-empty">
+                      <Bell />
+                      <p style={{ color: 'var(--muted)' }}>No recent account activity.</p>
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <div className="dashboard-secondary-grid">
+                <section className="dashboard-panel circles-panel">
+                  <div className="dashboard-panel-heading">
+                    <div>
+                      <span className="dashboard-panel-kicker"><Users /> Community</span>
+                      <h2 style={{ color: 'var(--ink)' }}>Your Circles</h2>
+                    </div>
+                    <button type="button" onClick={() => setActiveTab('circles')} className="dashboard-text-action">
+                      View all <ArrowRight />
+                    </button>
+                  </div>
+                  {circles.length ? (
+                    <div className="dashboard-circles-list">
+                      {circles.slice(0, 3).map((circle) => (
+                        <button type="button" key={circle.id} onClick={() => navigate(`/circles/${circle.id}`)} className="dashboard-circle-row">
+                          <Avatar src={circle.avatar} initials={circle.icon || circle.name?.slice(0, 2).toUpperCase()} color="blue" size="w-9 h-9 text-xs shrink-0" />
+                          <span className="min-w-0">
+                            <strong style={{ color: 'var(--ink)' }}>{circle.name}</strong>
+                            <small style={{ color: 'var(--muted)' }}>{circle.membersCount || 0} members</small>
+                          </span>
+                          <span className="dashboard-role">{circle.role || 'member'}</span>
+                          <ChevronRight className="w-4 h-4" style={{ color: 'var(--muted)' }} />
                         </button>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs py-6 text-center" style={{ color: 'var(--muted)' }}>Publish content to see performance here.</p>
+                    <div className="dashboard-empty compact">
+                      <Users />
+                      <p style={{ color: 'var(--muted)' }}>You have not joined any Circles.</p>
+                    </div>
                   )}
                 </section>
 
-                <section className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                  <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>Quick actions</h2>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => onOpenCreate?.('Post')} className="dashboard-action"><Plus /> Create Post</button>
-                    <button type="button" onClick={() => onOpenCreate?.('Discussion')} className="dashboard-action"><MessageSquare /> Discussion</button>
-                    <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-action"><BookOpen /> Knowledge</button>
-                    <button type="button" onClick={() => setActiveTab('drafts')} className="dashboard-action"><DraftingCompass /> Drafts</button>
+                <section className="dashboard-panel quick-actions-panel">
+                  <div className="dashboard-panel-heading">
+                    <div>
+                      <span className="dashboard-panel-kicker"><Plus /> Shortcuts</span>
+                      <h2 style={{ color: 'var(--ink)' }}>Quick actions</h2>
+                    </div>
                   </div>
-                  <button type="button" onClick={() => setActiveTab('content')} className="mt-2 text-xs font-bold text-[#3f5ce8] cursor-pointer hover:underline">
-                    View my content
-                  </button>
+                  <div className="dashboard-quick-grid">
+                    <button type="button" onClick={() => onOpenCreate?.('Post')} className="dashboard-action"><Pencil /> <span>Create Post</span></button>
+                    <button type="button" onClick={() => onOpenCreate?.('Discussion')} className="dashboard-action"><MessageSquare /> <span>Start Discussion</span></button>
+                    <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-action"><BookOpen /> <span>Write Knowledge</span></button>
+                  </div>
                 </section>
               </div>
-
-              <section className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>Recent activity</h2>
-                {overview?.recentActivity?.length ? (
-                  <div className="space-y-2">
-                    {overview.recentActivity.map((activity) => (
-                      <div key={activity.id} className="flex gap-3 rounded-xl px-3 py-2.5" style={{ background: 'var(--surface-2)' }}>
-                        <Bell className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold" style={{ color: 'var(--ink)' }}>{activity.title}</p>
-                          {activity.message && <p className="text-[11px]" style={{ color: 'var(--muted)' }}>{activity.message}</p>}
-                          <p className="text-[10px] mt-0.5" style={{ color: 'var(--muted)' }}>{formatDate(activity.createdAt)}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs py-5 text-center" style={{ color: 'var(--muted)' }}>No recent account activity.</p>
-                )}
-              </section>
             </div>
           )}
 
@@ -521,16 +668,16 @@ export default function DashboardView() {
                 <div className="rounded-2xl border p-8 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>Loading content…</div>
               ) : content.length ? (
                 content.map((item) => (
-                  <article key={`${item.type}-${item.id}`} className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                    <div className="flex items-start justify-between gap-3">
-                      <button type="button" onClick={() => openContent(item)} className="min-w-0 text-left cursor-pointer">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-[10px] font-extrabold uppercase" style={{ color: 'var(--accent)' }}>{item.type}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full border" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>{item.status}</span>
+                  <article key={`${item.type}-${item.id}`} className={`dashboard-owned-content-card ${item.type}`}>
+                    <div className="dashboard-owned-content-layout">
+                      <button type="button" onClick={() => openContent(item)} className="dashboard-owned-content-main">
+                        <div className="dashboard-owned-content-badges">
+                          <span className="dashboard-owned-type">{item.type}</span>
+                          <span className="dashboard-owned-status">{item.status}</span>
                         </div>
-                        <h2 className="text-sm font-bold truncate" style={{ color: 'var(--ink)' }}>{item.title}</h2>
-                        <p className="text-xs mt-1 line-clamp-2" style={{ color: 'var(--muted)' }}>{item.preview}</p>
-                        <p className="text-[10px] mt-2" style={{ color: 'var(--muted)' }}>
+                        <h2 style={{ color: 'var(--ink)' }}>{item.title}</h2>
+                        <p className="dashboard-owned-preview" style={{ color: 'var(--muted)' }}>{item.preview}</p>
+                        <p className="dashboard-owned-meta" style={{ color: 'var(--muted)' }}>
                           Created {formatDate(item.createdAt)}
                           <span className="mx-2">·</span>
                           Updated {formatDate(item.updatedAt)}
@@ -542,12 +689,12 @@ export default function DashboardView() {
                             : `${item.comments || 0} ${item.type === 'discussion' ? 'contributions' : 'comments'}`}
                         </p>
                       </button>
-                      <div className="flex gap-1 shrink-0">
-                        <button type="button" onClick={() => openContent(item)} className="w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer" style={{ borderColor: 'var(--border)' }} title="Open"><ExternalLink className="w-3.5 h-3.5" /></button>
+                      <div className="dashboard-owned-content-actions">
+                        <button type="button" onClick={() => openContent(item)} className="dashboard-owned-action" title="Open" aria-label="Open content"><ExternalLink /></button>
                         {!['hidden', 'removed', 'deleted', 'archived', 'under_review', 'closed'].includes(item.status) && (
-                          <button type="button" onClick={() => editContent(item)} className="w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer" style={{ borderColor: 'var(--border)' }} title="Edit"><Pencil className="w-3.5 h-3.5" /></button>
+                          <button type="button" onClick={() => editContent(item)} className="dashboard-owned-action" title="Edit" aria-label="Edit content"><Pencil /></button>
                         )}
-                        <button type="button" onClick={() => deleteContent(item)} className="w-8 h-8 rounded-lg border border-red-200 text-red-600 flex items-center justify-center cursor-pointer" title="Delete"><Trash2 className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => deleteContent(item)} className="dashboard-owned-action delete" title="Delete" aria-label="Delete content"><Trash2 /></button>
                       </div>
                     </div>
                   </article>
