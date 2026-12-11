@@ -1300,7 +1300,7 @@ body {
 
 .lantern-sidebar-slot.is-expanded .lantern-sidebar-panel {
   width: 264px;
-  padding: 20px 16px 32px;
+  padding: 20px 14px 32px;
   background: var(--surface);
   box-shadow: 12px 0 36px -22px rgba(23, 33, 63, .22);
 }

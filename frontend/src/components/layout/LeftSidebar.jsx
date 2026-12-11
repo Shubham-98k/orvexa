@@ -57,12 +57,13 @@ export default function LeftSidebar({
   const sidebarContent = (isMobile = false) => (
     <>
       <div>
-        {/* Pin button when expanded */}
-        {!isMobile && isExpanded && (
-          <div className="flex items-center justify-between gap-1 mb-2.5 px-1">
+        {/* Keep the pin accessible while collapsed without shifting the navigation on hover. */}
+        {!isMobile && (
+          <div className="flex h-7 items-center justify-between gap-1 mb-2.5 px-1">
             <span
-              className="text-[11px] font-bold uppercase tracking-wider"
+              className={`min-w-0 flex-none overflow-hidden whitespace-nowrap text-[11px] font-bold uppercase tracking-wider transition-[max-width,opacity] duration-150 ${isExpanded ? 'max-w-40 opacity-100' : 'max-w-0 opacity-0'}`}
               style={{ color: 'var(--muted)' }}
+              aria-hidden={!isExpanded}
             >
               Navigation
             </span>
@@ -73,6 +74,7 @@ export default function LeftSidebar({
               style={{ color: pinned ? 'var(--accent)' : 'var(--muted)' }}
               title={pinned ? 'Unpin sidebar (auto-collapse)' : 'Pin sidebar open'}
               aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar'}
+              tabIndex={0}
             >
               {pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
             </button>
@@ -135,6 +137,13 @@ export default function LeftSidebar({
 
         {/* Group 3: Connect */}
         <nav className="lantern-nav-group" aria-label="Connect">
+          <NavLink to="/knowledge/studio" className={navLinkClass} onClick={onCloseMobile} title="Studio">
+            <span className="lantern-sp-badge" aria-hidden="true">ST</span>
+            <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
+              Studio
+            </span>
+          </NavLink>
+
           {user && (
             <NavLink to="/dashboard" className={navLinkClass} onClick={onCloseMobile} title="User Dashboard">
               <LayoutDashboard className="w-5 h-5" strokeWidth={2} />
@@ -143,13 +152,6 @@ export default function LeftSidebar({
               </span>
             </NavLink>
           )}
-
-          <NavLink to="/knowledge/studio" className={navLinkClass} onClick={onCloseMobile} title="Studio">
-            <span className="lantern-sp-badge" aria-hidden="true">ST</span>
-            <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
-              Studio
-            </span>
-          </NavLink>
 
           {isStaff && (
             <NavLink to="/admin" className={navLinkClass} onClick={onCloseMobile} title="Admin Dashboard">

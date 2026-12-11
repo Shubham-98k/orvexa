@@ -408,11 +408,9 @@ export default function DashboardView() {
     <div className={`dashboard-shell ${isStandardUser ? 'is-standard-user' : 'is-staff-user'} pb-20 w-full max-w-[1180px] mx-auto space-y-5`}>
       <div className="dashboard-heading">
         <div>
-          
           <h1 style={{ color: 'var(--ink)' }}>
             User Dashboard
           </h1>
-          
         </div>
       </div>
 
