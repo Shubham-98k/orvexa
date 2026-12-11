@@ -15,7 +15,6 @@ import {
   CheckCircle,
   XCircle,
   Search,
-  ShieldCheck,
   RefreshCw,
   Eye,
   Trash2,
@@ -27,8 +26,8 @@ import {
   Sun,
   Moon,
   Bell,
-  PanelLeftClose,
-  PanelLeftOpen,
+  Pin,
+  PinOff,
   TrendingUp,
   MessageSquare,
   Activity,
@@ -58,10 +57,14 @@ export default function AdminView() {
 
   // Shell & Theme state
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(
+    () => window.sessionStorage.getItem('orvexa_left_sidebar_pinned') === 'true'
+  );
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+  const sidebarExpanded = sidebarHovered || sidebarPinned;
 
   // User management state
   const [adminUsers, setAdminUsers] = useState([]);
@@ -391,26 +394,33 @@ export default function AdminView() {
   const renderSidebarBody = (isCompact = false) => (
     <div className="flex h-full flex-col justify-between border-r border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-[#0d1117] dark:text-slate-300">
       <div className="overflow-y-auto">
-        <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
+        <div className="relative flex h-14 items-center border-b border-slate-200 px-4 dark:border-slate-800">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className="flex items-center gap-2.5 overflow-hidden text-left cursor-pointer"
+            className="flex min-w-0 items-center gap-2.5 overflow-hidden text-left cursor-pointer"
           >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white shadow-xs">
-              <ShieldCheck className="h-4 w-4" />
-            </span>
-            {!isCompact && (
-              <div className="leading-tight">
-                <span className="block text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  ORVE<span className="text-teal-600 dark:text-teal-400">XA</span>
-                </span>
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Admin Console
-                </span>
-              </div>
-            )}
+            <img src="/orvexa-logo.png" alt="Orvexa" className="h-9 w-9 shrink-0 rounded-xl object-contain" />
+            <div className={`min-w-0 overflow-hidden whitespace-nowrap leading-tight transition-opacity duration-150 ${isCompact ? 'max-w-0 opacity-0' : 'max-w-40 opacity-100'}`}>
+              <span className="block text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">ORVEXA</span>
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">Admin Dashboard</span>
+            </div>
           </button>
+          {!isCompact && (
+            <button
+              type="button"
+              onClick={() => setSidebarPinned((pinned) => {
+                const next = !pinned;
+                window.sessionStorage.setItem('orvexa_left_sidebar_pinned', String(next));
+                return next;
+              })}
+              className="absolute right-3 top-1/2 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 lg:flex dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              title={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+              aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+            >
+              {sidebarPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
@@ -421,13 +431,17 @@ export default function AdminView() {
         </div>
 
         <div className="space-y-5 px-3 py-4">
-          {navGroups.map((group) => (
-            <div key={group.title}>
-              {!isCompact && (
-                <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  {group.title}
-                </p>
+          {navGroups.map((group, index) => (
+            <div key={group.title} className="relative">
+              {index > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-2.5 left-3 right-3 h-px bg-slate-200 dark:bg-slate-700"
+                />
               )}
+              <p className={`mb-1.5 h-4 overflow-hidden whitespace-nowrap px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition-opacity duration-150 dark:text-slate-500 ${isCompact ? 'opacity-0' : 'opacity-100'}`}>
+                {group.title}
+              </p>
               <nav className="space-y-1">
                 {group.items.map(({ id, label, icon: Icon, badge }) => {
                   const isActive = activeTab === id;
@@ -446,9 +460,9 @@ export default function AdminView() {
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
                       }`}
                     >
-                      <span className="flex items-center gap-3 truncate">
+                      <span className="flex min-w-0 items-center gap-3">
                         <Icon className="h-4 w-4 shrink-0" />
-                        {!isCompact && <span className="truncate">{label}</span>}
+                        <span className={`overflow-hidden whitespace-nowrap transition-opacity duration-150 ${isCompact ? 'max-w-0 opacity-0' : 'max-w-44 opacity-100'}`}>{label}</span>
                       </span>
                       {!isCompact && typeof badge === 'number' && badge > 0 && (
                         <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-semibold text-white">
@@ -490,9 +504,13 @@ export default function AdminView() {
   return (
     <div className="flex min-h-screen bg-slate-50 font-sans text-slate-900 dark:bg-[#0b0f13] dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className={`hidden shrink-0 transition-all duration-200 lg:block ${collapsed ? 'w-18' : 'w-64'}`}>
+      <aside
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+        className={`hidden shrink-0 transition-[width] duration-300 lg:block ${sidebarExpanded ? 'w-64' : 'w-18'}`}
+      >
         <div className="sticky top-0 h-screen">
-          {renderSidebarBody(collapsed)}
+          {renderSidebarBody(!sidebarExpanded)}
         </div>
       </aside>
 
@@ -522,15 +540,6 @@ export default function AdminView() {
 
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              className="hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:inline-flex dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
               onClick={() => navigate(-1)}
               className="hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 sm:inline-flex dark:text-slate-400 dark:hover:bg-slate-800 cursor-pointer"
               title="Go back"
@@ -547,7 +556,7 @@ export default function AdminView() {
             </Link>
 
             <div className="hidden items-center gap-1.5 pl-1 text-xs text-slate-400 sm:flex">
-              <span>Dashboard</span>
+              <span>Admin Dashboard</span>
               <span>/</span>
               <span className="font-semibold text-slate-800 dark:text-slate-100">
                 {TAB_TITLES[activeTab] || 'Overview'}
