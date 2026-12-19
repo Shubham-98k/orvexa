@@ -38,14 +38,24 @@ const getRole = async (circle, userId) => {
   return result.rows[0]?.role ?? null;
 };
 
+export const canViewCircle = (circle, membership, userId) =>
+  circle?.status === 'active' &&
+  (
+    circle.ownerId === userId ||
+    membership?.status === 'active' ||
+    circle.visibility === 'public'
+  );
+
 const authorizeView = async (circle, userId, res) => {
   if (!circle) {
     res.status(404).json({ error: 'Circle not found or unavailable' });
     return false;
   }
   const role = await getRole(circle, userId);
-  const publiclyVisible = circle.visibility === 'public' && circle.status === 'active';
-  if (!publiclyVisible && !role) {
+  const membership = role
+    ? { status: 'active' }
+    : null;
+  if (!canViewCircle(circle, membership, userId)) {
     res.status(404).json({ error: 'Circle not found or unavailable' });
     return false;
   }
@@ -87,12 +97,17 @@ const contentConfig = {
   },
 };
 
-const getCircleContent = async (type, circleId, role, { limit, offset = 0 } = {}) => {
+export const getCircleContent = async (
+  type,
+  circleId,
+  role,
+  { limit, offset = 0, executeQuery = query } = {}
+) => {
   const config = contentConfig[type];
   if (!config) throw new Error(`Unsupported Circle content type: ${type}`);
   const visibility = role ? '' : `AND ${config.alias}.visibility = 'public'`;
   const params = [circleId, limit, offset];
-  const result = await query(
+  const result = await executeQuery(
     `SELECT ${config.fields}
      FROM ${config.table} ${config.alias}
      JOIN users u ON u.id = ${config.alias}.author_id
@@ -100,7 +115,7 @@ const getCircleContent = async (type, circleId, role, { limit, offset = 0 } = {}
      ORDER BY ${config.time} DESC LIMIT $2 OFFSET $3`,
     params
   );
-  const total = await query(
+  const total = await executeQuery(
     `SELECT COUNT(*)::int AS total FROM ${config.table} ${config.alias}
      WHERE ${config.alias}.circle_id = $1 AND ${config.state} ${visibility}`,
     [circleId]
