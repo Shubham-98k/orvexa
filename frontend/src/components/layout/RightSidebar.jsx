@@ -17,39 +17,6 @@ import { useAuth } from '../../hooks/useAuth';
 const RIGHT_SIDEBAR_PINNED_KEY = 'orvexa_right_sidebar_pinned';
 const noop = () => {};
 
-const DEFAULT_PEOPLE = [
-  {
-    id: 'u-jamie',
-    username: 'jamie',
-    displayName: 'Jamie Scott',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-alicia',
-    username: 'alicia',
-    displayName: 'Alicia Lee',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-devon',
-    username: 'devon',
-    displayName: 'Devon Martinez',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-sarah',
-    username: 'sarah',
-    displayName: 'Sarah Rodriguez',
-    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-chloe',
-    username: 'chloe',
-    displayName: 'Chloe Patel',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-  },
-];
-
 const FALLBACK_CIRCLES = [
   {
     name: 'Tech Enthusiasts',
@@ -78,7 +45,7 @@ export default function RightSidebar({
   const { user } = useAuth();
   const navigate = useNavigate();
   const userKey = user?.id || 'guest';
-  const [people, setPeople] = useState(DEFAULT_PEOPLE);
+  const [people, setPeople] = useState([]);
   const [circles, setCircles] = useState(FALLBACK_CIRCLES);
   const [loadedUserKey, setLoadedUserKey] = useState(null);
   const [followingMap, setFollowingMap] = useState({});
@@ -220,6 +187,10 @@ export default function RightSidebar({
                   </div>
                 </div>
               ))
+            ) : people.length === 0 ? (
+              <p className="lantern-nav-label text-[11px] px-2.5 py-1" style={{ color: 'var(--muted)' }}>
+                No people to suggest yet.
+              </p>
             ) : (
               people.map((person) => {
                 const isFollowing = Boolean(followingMap[person.id]);
