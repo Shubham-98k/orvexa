@@ -290,6 +290,22 @@ export default function CircleDetailView() {
     }
   };
 
+  const handleTransferOwnership = async (member) => {
+    const memberName = member.userId?.displayName || member.userId?.username || 'this member';
+    if (!window.confirm(`Transfer Circle ownership to ${memberName}? You will become an admin.`)) return;
+    try {
+      await apiPost(`/circles/${circle.id}/ownership-transfer`, {
+        newOwnerId: member.userId?.id,
+      });
+      await loadCircle();
+      const response = await apiGet(`/circles/${circle.id}/members`);
+      setTabState({ circleId: circle.id, tab: 'Members', data: response, error: '' });
+      showToast('Circle ownership transferred.');
+    } catch (requestError) {
+      showToast(requestError.message || 'Unable to transfer Circle ownership.');
+    }
+  };
+
   const handleRemoveMember = async (userId, ban = false) => {
     const reason = window.prompt(ban ? 'Reason for banning this member?' : 'Reason for removing this member?');
     if (reason === null || (ban && !reason.trim())) return;
@@ -612,7 +628,7 @@ export default function CircleDetailView() {
   const tabs = ['Home', 'Posts', 'Discussions', 'Knowledge', 'Members', 'About', 'Activity'];
   if (isModerator(circle.role)) tabs.push('Moderation');
   if (isManager(circle.role)) tabs.push('Invitations', 'Analytics');
-  if (isModerator(circle.role)) tabs.push('Settings');
+  if (isManager(circle.role)) tabs.push('Settings');
   const isStaticTab = ['About', 'Settings'].includes(tab);
   const tabLoading = !isStaticTab && (tabState.circleId !== circle.id || tabState.tab !== tab);
   const data = tabLoading ? null : tabState.data;
@@ -810,6 +826,14 @@ export default function CircleDetailView() {
                     {(circle.role === 'owner' || circle.role === 'admin' || (circle.role === 'moderator' && circle.settings?.allowModeratorRemoval)) && member.role === 'member' && <button onClick={() => handleRemoveMember(member.userId?.id)} className="text-[10px] font-bold text-red-500">Remove</button>}
                     {isManager(circle.role) && member.role === 'member' && <button onClick={() => handleRemoveMember(member.userId?.id, true)} className="text-[10px] font-bold text-red-500">Ban</button>}
                     {isModerator(circle.role) && member.role === 'member' && <button onClick={() => handleMuteMember(member.userId?.id, Boolean(member.mutedUntil && new Date(member.mutedUntil) > new Date()))} className="text-[10px] font-bold text-amber-600 dark:text-amber-400">{member.mutedUntil && new Date(member.mutedUntil) > new Date() ? 'Unmute' : 'Mute'}</button>}
+                    {circle.role === 'owner' && member.role !== 'owner' && (
+                      <button
+                        onClick={() => handleTransferOwnership(member)}
+                        className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400"
+                      >
+                        Transfer ownership
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -832,7 +856,7 @@ export default function CircleDetailView() {
             <section className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-bold text-[#17213f] dark:text-white">About this Circle</h2>
-                {isModerator(circle.role) && <button type="button" onClick={() => setTab('Settings')} className="rounded-lg bg-[#f0f4ff] px-3 py-1.5 text-[10px] font-bold text-[#3f5ce8] dark:bg-slate-800 dark:text-indigo-300">Edit About</button>}
+                {isManager(circle.role) && <button type="button" onClick={() => setTab('Settings')} className="rounded-lg bg-[#f0f4ff] px-3 py-1.5 text-[10px] font-bold text-[#3f5ce8] dark:bg-slate-800 dark:text-indigo-300">Edit About</button>}
               </div>
               <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-600 dark:text-slate-300">{circle.description}</p>
               <p className="mt-3 text-[10px] text-slate-500 dark:text-slate-400">Visibility: {circle.visibility} · Joining: {circle.joinPolicy.replaceAll('_', ' ')}</p>
@@ -845,7 +869,7 @@ export default function CircleDetailView() {
             {invitations.map((invitation) => <article key={invitation.id} className="flex items-center justify-between rounded-xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3"><div><p className="text-xs font-bold text-[#17213f] dark:text-white">{invitation.inviteeId?.displayName || 'Invited member'}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">@{invitation.inviteeId?.username || 'member'} · expires {new Date(invitation.expiresAt).toLocaleDateString()}</p></div><button onClick={() => handleCancelInvitation(invitation.id)} className="text-[10px] font-bold text-red-600">Cancel</button></article>)}
             {invitations.length === 0 && <EmptyState text="No pending invitations." />}
           </div>}
-          {tab === 'Settings' && isModerator(circle.role) && <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          {tab === 'Settings' && isManager(circle.role) && <form onSubmit={handleSaveSettings} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
             <h2 className="text-sm font-bold text-[#17213f] dark:text-white">Circle settings</h2>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Name<input name="name" required minLength={3} maxLength={60} defaultValue={circle.name} className="mt-1 w-full rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-transparent px-3 py-2 text-xs text-[#17213f] dark:text-white" /></label>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Description<textarea name="description" required maxLength={1000} defaultValue={circle.description} rows={3} className="mt-1 w-full rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-transparent px-3 py-2 text-xs text-[#17213f] dark:text-white" /></label>

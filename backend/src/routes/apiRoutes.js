@@ -137,6 +137,7 @@ router.get('/circles/:circleId/membership-requests', requireAuth, circleCtrl.get
 router.post('/circles/:circleId/membership-requests/:requestId/approve', requireAuth, circleCtrl.approveMembershipRequest);
 router.post('/circles/:circleId/membership-requests/:requestId/reject', requireAuth, circleCtrl.rejectMembershipRequest);
 router.patch('/circles/:circleId/members/:userId/role', requireAuth, circleCtrl.changeMemberRole);
+router.post('/circles/:circleId/ownership-transfer', requireAuth, circleCtrl.transferCircleOwnership);
 router.delete('/circles/:circleId/members/:userId', requireAuth, circleCtrl.removeCircleMember);
 router.post('/circles/:circleId/members/:userId/ban', requireAuth, circleCtrl.banCircleMember);
 router.post('/circles/:circleId/members/:userId/unban', requireAuth, circleCtrl.unbanCircleMember);

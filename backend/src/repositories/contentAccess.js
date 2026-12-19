@@ -59,7 +59,10 @@ export const accessibleContentSql = (tableAlias, viewerParam) => `
   )
 `;
 
-export const authorizeCircleContentSql = async ({ circleId, userId, contentType, visibility }) => {
+export const authorizeCircleContentSql = async (
+  { circleId, userId, contentType, visibility },
+  executeQuery = query
+) => {
   const allowedWithoutCircle = ['post', 'knowledge'].includes(contentType)
     ? ['public', 'followers']
     : ['public'];
@@ -73,7 +76,7 @@ export const authorizeCircleContentSql = async ({ circleId, userId, contentType,
     return { error: 'A valid Circle is required', status: 400 };
   }
 
-  const result = await query(
+  const result = await executeQuery(
     `SELECT c.id::text AS "id", c.name, c.visibility AS "circleVisibility",
             c.settings, c.owner_id::text AS "ownerId",
             cm.role AS "membershipRole", cm.status AS "membershipStatus"

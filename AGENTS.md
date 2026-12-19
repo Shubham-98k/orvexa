@@ -7,7 +7,7 @@ These instructions apply to every AI coding tool and contributor working in this
 - Orvexa is a React/Vite frontend and an Express/Node.js backend with PostgreSQL and Socket.IO.
 - The backend uses raw, parameterized SQL through `pg`. Do not add an ORM such as Prisma, Drizzle, TypeORM, Sequelize, or Mongoose.
 - Keep database connection and pool behavior isolated in `backend/src/db/client.js`; do not scatter connection setup across routes or repositories.
-- Each developer uses an isolated local PostgreSQL 16 database managed by the root `docker-compose.yml`. The Compose service is available to the host at `localhost:5432`; its database is `orvexa_dev` and its local credentials are `dev` / `dev`.
+- Each developer uses an isolated local PostgreSQL 16 database managed by the root `docker-compose.yml`. The Compose service is available to the host at `localhost:5433`; its database is `orvexa_dev` and its local credentials are `dev` / `dev`.
 - Local backend settings belong in the ignored `backend/.env`; use `backend/.env.example` as the template. Keep local `DATABASE_URL` and `DIRECT_URL` pointed at the local Docker database. Never put shared Neon credentials in a developer's ordinary local `.env`.
 - Shared staging maps GitHub `staging` -> Render `orvexa-staging` -> Neon `staging`. Production maps GitHub `main` -> Render `orvexa-prod` -> Neon `production`. Set each Render service's database secrets for its matching environment.
 - The current deployment remains Express/Node.js. A future move to Cloudflare Workers may use `@neondatabase/serverless`; preserve the isolated database client boundary to support that later migration.
