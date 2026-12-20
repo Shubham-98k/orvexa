@@ -17,12 +17,7 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
       const nextVoted = Boolean(res.hasUpvoted || res.viewerVote === 1);
       setOverride({ id: discussion.id, votes: newVotes, voted: nextVoted, saved });
     } catch {
-      setOverride({
-        id: discussion.id,
-        votes: voted ? Math.max(0, votes - 1) : votes + 1,
-        voted: !voted,
-        saved,
-      });
+       // Keep the existing vote state when the request fails.
     }
   };
 

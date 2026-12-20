@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { X, Bot, Send, Pencil, Trash2, Flag, Check, XCircle } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../api/client';
@@ -142,7 +143,13 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
       const res = await apiDelete(
         `/discussions/${discussion.id}/contributions/${contributionId}`
       );
-      setContributions((prev) => prev.filter((contribution) => contribution.id !== contributionId));
+       setContributions((prev) =>
+       prev.map((contribution) =>
+       contribution.id === contributionId
+      ? { ...contribution, status: 'removed' }
+      : contribution
+       )
+      );
       const updatedDiscussion = {
         ...discussionData,
         contributionCount: res.contributionCount ?? Math.max(0, contributions.length - 1),
@@ -255,9 +262,13 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                 </button>
               </div>
             </form>
-          ) : (
-            <p className="text-xs text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line">{contribution.body}</p>
-          )}
+         ) : (
+           <p className="text-xs text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line">
+             {contribution.status === 'removed'
+              ? 'Earlier contribution removed'
+             : contribution.body}
+          </p>
+            )}
           <button
             type="button"
             onClick={() => {
@@ -308,20 +319,23 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           </div>
         </div>
 
-        {/* Origin Post Banner if converted from a post */}
-        {discussionData.originPostId && (
-          <div className="bg-[#fff8f2] dark:bg-amber-950/30 border border-[#fde4cb] dark:border-amber-900/50 p-3.5 rounded-2xl flex items-center justify-between text-xs text-[#9d501b] dark:text-amber-200">
-            <div className="flex items-center gap-2">
-              <span className="text-base">↗</span>
-              <div>
-                <span className="font-bold">Graduated from a community Post</span>
-                <span className="text-[11px] text-[#b46c3b] dark:text-amber-300 block">
-                  Originally posted by {discussionData.originMetadata?.authorName || discussionData.authorName}. Initial replies were carried over as contributions.
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
+{/* Origin Post Banner if converted from a post */}
+{discussionData.originPostId && (
+  <div className="bg-[#fff8f2] dark:bg-amber-950/30 border border-[#fde4cb] dark:border-amber-900/50 p-3.5 rounded-2xl flex items-center justify-between text-xs text-[#9d501b] dark:text-amber-200">
+    <Link
+      to={`/discover?postId=${discussionData.originPostId}`}
+      className="flex items-center gap-2 hover:underline"
+    >
+      <span className="text-base">↗</span>
+      <div>
+        <span className="font-bold">Graduated from a community Post</span>
+        <span className="text-[11px] text-[#b46c3b] dark:text-amber-300 block">
+          Originally posted by {discussionData.originMetadata?.authorName || discussionData.authorName}. Initial replies were carried over as contributions.
+        </span>
+      </div>
+    </Link>
+  </div>
+)}
 
         <div>
           <h2 className="text-xl sm:text-2xl font-black text-[#17213f] dark:text-white leading-snug">{discussionData.title}</h2>

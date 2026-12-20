@@ -65,7 +65,7 @@ const loadContributions = async (discussionId, client = null) => {
             u.username AS "authorUsername"
      FROM discussion_contributions dc
      JOIN users u ON u.id = dc.author_id
-     WHERE dc.discussion_id = $1 AND dc.status = 'active'
+     WHERE dc.discussion_id = $1
      ORDER BY dc.created_at ASC, dc.id ASC`,
     [discussionId]
   );
@@ -149,8 +149,13 @@ export const getDiscussionDetail = async (discussionId, viewerId) => {
       )
       : Promise.resolve({ rows: [] }),
   ]);
-  const contributionCount = contributions.length;
-  const contributorCount = new Set(contributions.map(({ authorId }) => authorId)).size;
+const activeContributions = contributions.filter(
+  (contribution) => contribution.status === 'active'
+);
+const contributionCount = activeContributions.length;
+const contributorCount = new Set(
+  activeContributions.map(({ authorId }) => authorId)
+).size;
   return {
     discussion: {
       ...discussion,
@@ -176,7 +181,12 @@ export const createDiscussion = async ({
   circleId,
   visibility,
 }) => {
-  if (!title || !body) return { error: 'Title and context are required', status: 400 };
+  const cleanTitle = typeof title === 'string' ? title.trim() : '';
+const cleanBody = typeof body === 'string' ? body.trim() : '';
+
+if (!cleanTitle || !cleanBody) {
+  return { error: 'Title and context are required', status: 400 };
+}
   const circleAccess = await authorizeCircleContentSql({
     circleId,
     userId: user.id,
@@ -202,8 +212,8 @@ export const createDiscussion = async ({
       user.initials,
       user.avatarColor,
       circleAccess.circle?.id ?? null,
-      title.trim(),
-      body.trim(),
+      cleanTitle,
+      cleanBody,
       imageUrl || '',
       category || 'General',
       Array.isArray(tags) ? tags : ['#ideas'],
@@ -478,10 +488,21 @@ export const deleteDiscussion = async (discussionId, userId) => {
 };
 
 export const updateDiscussion = async (discussionId, userId, fields) => {
-  if (!isUuid(discussionId)) return { error: 'Discussion not found', status: 404 };
-  const existing = await getDiscussionRow(discussionId, userId);
-  if (!existing) return { error: 'Discussion not found', status: 404 };
-  if (existing.authorId !== userId) return { error: 'Unauthorized to edit this discussion', status: 403 };
+if (!isUuid(discussionId)) return { error: 'Discussion not found', status: 404 };
+const existing = await getDiscussionRow(discussionId, userId);
+if (!existing) return { error: 'Discussion not found', status: 404 };
+if (existing.authorId !== userId) {
+  return { error: 'Unauthorized to edit this discussion', status: 403 };
+}
+
+if (fields.title !== undefined && !String(fields.title).trim()) {
+  return { error: 'Discussion title is required', status: 400 };
+}
+
+if (fields.body !== undefined && !String(fields.body).trim()) {
+  return { error: 'Discussion body is required', status: 400 };
+}
+
   const result = await query(
     `UPDATE discussions
      SET title = CASE WHEN $3::boolean THEN $4 ELSE title END,
@@ -514,5 +535,6 @@ export const updateDiscussion = async (discussionId, userId, fields) => {
     ]
   );
   return { discussion: result.rows[0] };
+
 };
 
