@@ -61,10 +61,10 @@ export const getUnifiedFeed = async (req, res, next) => {
       }
     }
 
-    const candidateLimit = filter === 'latest'
-      ? skip + limit
-      : filter === 'following'
-        ? limit * 2
+    const candidateLimit = filter === 'following'
+      ? skip + limit + 1
+      : filter === 'latest'
+        ? skip + limit
         : Math.max(100, (skip + limit) * 2);
     let items = await loadContent(viewerId, authorIds, candidateLimit);
 

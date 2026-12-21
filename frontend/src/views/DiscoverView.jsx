@@ -35,7 +35,7 @@ export default function DiscoverView() {
   const contentTypeFilter = searchScope || localTypeFilter;
   const setContentTypeFilter = setSearchScope || setLocalTypeFilter;
 
-  const [sortBy, setSortBy] = useState('trending');
+  const [sortBy, setSortBy] = useState(null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
 
@@ -44,7 +44,10 @@ export default function DiscoverView() {
     items: [],
     error: null,
     authRequired: false,
+    page: 1,
+    hasMore: false,
   });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [dismissedError, setDismissedError] = useState(false);
   const [focusedPostId, setFocusedPostId] = useState(null);
   const [pinnedPost, setPinnedPost] = useState(null);
@@ -116,8 +119,9 @@ export default function DiscoverView() {
     if (isFollowingGuest) return undefined;
     let isMounted = true;
     const modeParam = activeTab.toLowerCase().replace(' ', '-');
+    const limit = activeTab === 'Following' ? 10 : 50;
 
-    apiGet(`/feed?filter=${modeParam}&page=1&limit=50`)
+    apiGet(`/feed?filter=${modeParam}&page=1&limit=${limit}`)
       .then((res) => {
         if (!isMounted) return;
         setDismissedError(false);
@@ -126,6 +130,8 @@ export default function DiscoverView() {
           items: res?.items || [],
           error: null,
           authRequired: false,
+          page: 1,
+          hasMore: Boolean(res?.hasMore),
         });
       })
       .catch((err) => {
@@ -137,6 +143,8 @@ export default function DiscoverView() {
           items: [],
           error: isAuthErr ? null : err.message || 'Failed to load feed',
           authRequired: isAuthErr,
+          page: 1,
+          hasMore: false,
         });
       });
 
@@ -144,6 +152,30 @@ export default function DiscoverView() {
       isMounted = false;
     };
   }, [activeTab, isFollowingGuest, requestKey]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMore || !feedState.hasMore) return;
+    setLoadingMore(true);
+    const modeParam = activeTab.toLowerCase().replace(' ', '-');
+    const nextPage = (feedState.page || 1) + 1;
+    try {
+      const res = await apiGet(`/feed?filter=${modeParam}&page=${nextPage}&limit=10`);
+      setFeedState((prev) => {
+        const existingIds = new Set(prev.items.map((item) => item.id));
+        const appended = (res?.items || []).filter((item) => !existingIds.has(item.id));
+        return {
+          ...prev,
+          items: [...prev.items, ...appended],
+          page: nextPage,
+          hasMore: Boolean(res?.hasMore),
+        };
+      });
+    } catch (err) {
+      setFeedState((prev) => ({ ...prev, error: err.message || 'Failed to load more posts' }));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [activeTab, feedState.hasMore, feedState.page, loadingMore]);
 
   const handlePostUpdated = useCallback((updatedPost) => {
     if (updatedPost?.status === 'deleted') {
@@ -207,13 +239,15 @@ export default function DiscoverView() {
       sorted = combined.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     } else if (sortBy === 'saved') {
       sorted = combined.sort((a, b) => (b.savesCount || b.saveCount || 0) - (a.savesCount || a.saveCount || 0));
-    } else {
+    } else if (sortBy === 'trending') {
       const getScore = (item) => {
         const likes = item.likeCount || item.votes || item.helpfulVotes || 0;
         const comments = item.commentCount || item.commentsCount || item.contributionCount || 0;
         return likes * 2 + comments * 3;
       };
       sorted = combined.sort((a, b) => getScore(b) - getScore(a));
+    } else {
+      sorted = combined;
     }
 
     if (pinnedPost && !sorted.some((item) => item.id === pinnedPost.id)) {
@@ -456,6 +490,19 @@ export default function DiscoverView() {
               );
             }
           })}
+          {activeTab === 'Following' && feedState.hasMore && (
+            <div className="text-center py-4">
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+                className="px-5 py-2.5 rounded-xl text-sm font-semibold border cursor-pointer disabled:opacity-50"
+                style={{ color: 'var(--ink)', borderColor: 'var(--border)' }}
+              >
+                {loadingMore ? 'Loading...' : 'Load more'}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -30,6 +30,8 @@ export default function PostCard({
   const [convertTitle, setConvertTitle] = useState(post.title || '');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const likeInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
 
   const likes = activeOverride?.likes ?? (post.likeCount || 0);
   const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
@@ -89,36 +91,41 @@ export default function PostCard({
   };
 
   const handleLike = async () => {
+    if (likeInFlightRef.current) return;
+    likeInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/like`, {});
       const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
       setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
       onPostUpdated?.({ ...post, likeCount: res.likeCount, hasLiked: nextLiked, isLiked: nextLiked });
     } catch {
-      setOverride({
-        id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
-      });
+      // Keep the last successful state if the request fails.
+    } finally {
+      likeInFlightRef.current = false;
     }
   };
 
   const handleSave = async () => {
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/save`, {});
       const nextSaved = Boolean(res.saved);
       setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
       onPostUpdated?.({ ...post, saved: nextSaved, isSaved: nextSaved });
     } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
+      // Keep the last successful state if the request fails.
+    } finally {
+      saveInFlightRef.current = false;
     }
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editBody.trim()) return;
+    if (!editBody.trim()) {
+      setActionError('Post content cannot be blank.');
+      return;
+    }
     setActionError('');
     try {
       setActionBusy(true);

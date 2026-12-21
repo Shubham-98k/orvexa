@@ -133,31 +133,11 @@ function PostModal({
   };
 
   const handleLike = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/like`, {});
-      const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onLike?.();
-    } catch {
-      setOverride({
-        id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
-      });
-    }
+    onLike?.();
   };
 
   const handleSave = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/save`, {});
-      const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onSave?.();
-    } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
-    }
+    onSave?.();
   };
 
   const handleShareClick = (e) => {
