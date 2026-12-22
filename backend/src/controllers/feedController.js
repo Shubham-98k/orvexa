@@ -25,6 +25,14 @@ const newestFirst = (left, right) => {
   return difference || right.id.localeCompare(left.id);
 };
 
+export const paginateFeedItems = (items, page, limit) => {
+  const skip = (page - 1) * limit;
+  return {
+    items: items.slice(skip, skip + limit),
+    hasMore: skip + limit < items.length,
+  };
+};
+
 export const getUnifiedFeed = async (req, res, next) => {
   try {
     const filter = String(req.query.filter || 'for-you').toLowerCase().trim();
@@ -88,12 +96,13 @@ export const getUnifiedFeed = async (req, res, next) => {
       items = interleaveFeedItems(ranked);
     }
 
-    const pageItems = await getFeedItemExtras(items.slice(skip, skip + limit), viewerId);
+    const pagination = paginateFeedItems(items, page, limit);
+    const pageItems = await getFeedItemExtras(pagination.items, viewerId);
     res.json({
       items: pageItems,
       page,
       limit,
-      hasMore: skip + limit < items.length,
+      hasMore: pagination.hasMore,
     });
   } catch (err) {
     next(err);

@@ -11,6 +11,7 @@ import { useAuth } from '../hooks/useAuth';
 const CONTENT_TYPES = ['All', 'Posts', 'Discussions', 'Knowledge'];
 const FEED_MODES = ['For you', 'Following', 'Latest', 'Trending'];
 const SORT_OPTIONS = [
+  { value: null, label: 'Default' },
   { value: 'trending', label: 'Trending' },
   { value: 'newest', label: 'Newest' },
   { value: 'saved', label: 'Most Saved' },
@@ -54,8 +55,11 @@ export default function DiscoverView() {
 
   const filterMenuRef = useRef(null);
   const settingsMenuRef = useRef(null);
+  const loadMoreRequestRef = useRef(0);
 
   const requestKey = `${activeTab}:${user?.id || 'guest'}`;
+  const requestKeyRef = useRef(requestKey);
+  requestKeyRef.current = requestKey;
   const isFollowingGuest = activeTab === 'Following' && !user;
   const loading = !isFollowingGuest && feedState.key !== requestKey;
   const feedItems = useMemo(
@@ -116,6 +120,11 @@ export default function DiscoverView() {
 
   // Fetch unified feed items
   useEffect(() => {
+    loadMoreRequestRef.current += 1;
+    setLoadingMore(false);
+  }, [requestKey]);
+
+  useEffect(() => {
     if (isFollowingGuest) return undefined;
     let isMounted = true;
     const modeParam = activeTab.toLowerCase().replace(' ', '-');
@@ -154,13 +163,17 @@ export default function DiscoverView() {
   }, [activeTab, isFollowingGuest, requestKey]);
 
   const handleLoadMore = useCallback(async () => {
-    if (loadingMore || !feedState.hasMore) return;
+    if (loadingMore || !feedState.hasMore || feedState.key !== requestKey) return;
+    const requestKeyForLoad = requestKey;
+    const requestId = ++loadMoreRequestRef.current;
     setLoadingMore(true);
     const modeParam = activeTab.toLowerCase().replace(' ', '-');
     const nextPage = (feedState.page || 1) + 1;
     try {
       const res = await apiGet(`/feed?filter=${modeParam}&page=${nextPage}&limit=10`);
+      if (loadMoreRequestRef.current !== requestId || requestKeyRef.current !== requestKeyForLoad) return;
       setFeedState((prev) => {
+        if (prev.key !== requestKeyForLoad) return prev;
         const existingIds = new Set(prev.items.map((item) => item.id));
         const appended = (res?.items || []).filter((item) => !existingIds.has(item.id));
         return {
@@ -171,11 +184,19 @@ export default function DiscoverView() {
         };
       });
     } catch (err) {
-      setFeedState((prev) => ({ ...prev, error: err.message || 'Failed to load more posts' }));
+      if (loadMoreRequestRef.current === requestId && requestKeyRef.current === requestKeyForLoad) {
+        setFeedState((prev) => (
+          prev.key === requestKeyForLoad
+            ? { ...prev, error: err.message || 'Failed to load more posts' }
+            : prev
+        ));
+      }
     } finally {
-      setLoadingMore(false);
+      if (loadMoreRequestRef.current === requestId && requestKeyRef.current === requestKeyForLoad) {
+        setLoadingMore(false);
+      }
     }
-  }, [activeTab, feedState.hasMore, feedState.page, loadingMore]);
+  }, [activeTab, feedState.hasMore, feedState.key, feedState.page, loadingMore, requestKey]);
 
   const handlePostUpdated = useCallback((updatedPost) => {
     if (updatedPost?.status === 'deleted') {
@@ -381,17 +402,17 @@ export default function DiscoverView() {
                   <div className="space-y-0.5">
                     {SORT_OPTIONS.map((opt) => (
                       <button
-                        key={opt.value}
+                        key={opt.label}
                         type="button"
                         onClick={() => {
-                          setSortBy(opt.value);
+                          setSortBy(opt.value ?? null);
                           setSettingsMenuOpen(false);
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg text-[13.5px] transition-colors cursor-pointer"
                         style={{
-                          backgroundColor: sortBy === opt.value ? 'var(--accent-soft)' : 'transparent',
-                          color: sortBy === opt.value ? 'var(--accent-ink)' : 'var(--ink)',
-                          fontWeight: sortBy === opt.value ? 600 : 500,
+                          backgroundColor: (sortBy ?? null) === (opt.value ?? null) ? 'var(--accent-soft)' : 'transparent',
+                          color: (sortBy ?? null) === (opt.value ?? null) ? 'var(--accent-ink)' : 'var(--ink)',
+                          fontWeight: (sortBy ?? null) === (opt.value ?? null) ? 600 : 500,
                         }}
                       >
                         {opt.label}
@@ -447,49 +468,67 @@ export default function DiscoverView() {
             Sign In
           </button>
         </div>
-      ) : combinedFeed.length === 0 ? (
-        <div
-          className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
-          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
-        >
-          <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
-            No items found
-          </h3>
-          <p className="text-sm" style={{ color: 'var(--muted)' }}>
-            Share a post or start a discussion to kick things off!
-          </p>
-        </div>
       ) : (
-        <div className={feedLayout === 'grid' ? 'lantern-grid' : ''}>
-          {combinedFeed.map((item) => {
-            if (item.feedItemType === 'knowledge' || item.type === 'knowledge') {
-              return (
-                <KnowledgeCard
-                  key={`know-${item.id}`}
-                  article={item}
-                  onOpenReader={(art) => navigate(`/knowledge/${art.id}`)}
-                />
-              );
-            } else if (item.feedItemType === 'discussion' || item.type === 'discussion') {
-              return (
-                <DiscussionCard
-                  key={`disc-${item.id}`}
-                  discussion={item}
-                  onOpenDetail={(disc) => navigate(`/discussions/${disc.id}`)}
-                />
-              );
-            } else {
-              return (
-                <PostCard
-                  key={`post-${item.id}`}
-                  post={item}
-                  initialCommentsOpen={focusedPostId === item.id}
-                  onPostUpdated={handlePostUpdated}
-                  onPostDeleted={handlePostDeleted}
-                />
-              );
-            }
-          })}
+        <>
+          {combinedFeed.length === 0 ? (
+            activeTab === 'Following' && feedState.hasMore ? (
+              <div
+                className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
+              >
+                <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
+                  No matches in currently loaded results
+                </h3>
+                <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                  Load more to find additional matching items.
+                </p>
+              </div>
+            ) : (
+              <div
+                className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
+              >
+                <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
+                  No items found
+                </h3>
+                <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                  Share a post or start a discussion to kick things off!
+                </p>
+              </div>
+            )
+          ) : (
+            <div className={feedLayout === 'grid' ? 'lantern-grid' : ''}>
+              {combinedFeed.map((item) => {
+                if (item.feedItemType === 'knowledge' || item.type === 'knowledge') {
+                  return (
+                    <KnowledgeCard
+                      key={`know-${item.id}`}
+                      article={item}
+                      onOpenReader={(art) => navigate(`/knowledge/${art.id}`)}
+                    />
+                  );
+                } else if (item.feedItemType === 'discussion' || item.type === 'discussion') {
+                  return (
+                    <DiscussionCard
+                      key={`disc-${item.id}`}
+                      discussion={item}
+                      onOpenDetail={(disc) => navigate(`/discussions/${disc.id}`)}
+                    />
+                  );
+                } else {
+                  return (
+                    <PostCard
+                      key={`post-${item.id}`}
+                      post={item}
+                      initialCommentsOpen={focusedPostId === item.id}
+                      onPostUpdated={handlePostUpdated}
+                      onPostDeleted={handlePostDeleted}
+                    />
+                  );
+                }
+              })}
+            </div>
+          )}
           {activeTab === 'Following' && feedState.hasMore && (
             <div className="text-center py-4">
               <button
@@ -503,7 +542,7 @@ export default function DiscoverView() {
               </button>
             </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );
