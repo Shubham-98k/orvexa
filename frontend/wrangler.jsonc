@@ -7,5 +7,16 @@
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
+  },
+  "env": {
+    "production": {
+      "name": "orvexa-prod",
+      "workers_dev": true,
+      "preview_urls": false,
+      "assets": {
+        "directory": "./dist-production",
+        "not_found_handling": "single-page-application"
+      }
+    }
   }
 }

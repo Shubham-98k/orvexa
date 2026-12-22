@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:staging": "vite build --mode staging",
+    "build:production": "vite build --mode cloudflare-production --outDir dist-production",
     "lint": "eslint .",
     "preview": "vite preview"
   },
