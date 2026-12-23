@@ -30,8 +30,6 @@ export default function PostCard({
   const [convertTitle, setConvertTitle] = useState(post.title || '');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const likeInFlightRef = useRef(false);
-  const saveInFlightRef = useRef(false);
 
   const likes = activeOverride?.likes ?? (post.likeCount || 0);
   const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
@@ -91,41 +89,78 @@ export default function PostCard({
   };
 
   const handleLike = async () => {
-    if (likeInFlightRef.current) return;
-    likeInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/like`, {});
       const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onPostUpdated?.({ ...post, likeCount: res.likeCount, hasLiked: nextLiked, isLiked: nextLiked });
+      setOverride((prev) => ({
+        ...(prev?.id === post.id ? prev : {}),
+        id: post.id,
+        likes: res.likeCount ?? (prev?.id === post.id ? prev.likes : likes),
+        liked: nextLiked,
+      }));
+      onPostUpdated?.({
+        id: post.id,
+        likeCount: res.likeCount,
+        hasLiked: nextLiked,
+        isLiked: nextLiked,
+      });
     } catch {
-      // Keep the last successful state if the request fails.
-    } finally {
-      likeInFlightRef.current = false;
+      setOverride((prev) => {
+        const current = prev?.id === post.id ? prev : null;
+        const currentLikes = current?.likes ?? likes;
+        const currentLiked = current?.liked ?? liked;
+        const nextLiked = !currentLiked;
+        return {
+          ...(current || {}),
+          id: post.id,
+          likes: nextLiked ? currentLikes + 1 : Math.max(0, currentLikes - 1),
+          liked: nextLiked,
+        };
+      });
     }
   };
 
   const handleSave = async () => {
-    if (saveInFlightRef.current) return;
-    saveInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/save`, {});
       const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onPostUpdated?.({ ...post, saved: nextSaved, isSaved: nextSaved });
+      setOverride((prev) => {
+        const current = prev?.id === post.id ? prev : {};
+        const next = { ...current, id: post.id, saved: nextSaved };
+        if (res.saveCount != null) next.saveCount = res.saveCount;
+        if (res.savesCount != null) next.savesCount = res.savesCount;
+        return next;
+      });
+      onPostUpdated?.({
+        id: post.id,
+        saved: nextSaved,
+        isSaved: nextSaved,
+        ...(res.saveCount != null ? { saveCount: res.saveCount } : {}),
+        ...(res.savesCount != null ? { savesCount: res.savesCount } : {}),
+      });
     } catch {
-      // Keep the last successful state if the request fails.
-    } finally {
-      saveInFlightRef.current = false;
+      setOverride((prev) => {
+        const current = prev?.id === post.id ? prev : null;
+        const currentSaved = current?.saved ?? saved;
+        const nextSaved = !currentSaved;
+        const currentSaveCount =
+          current?.saveCount ?? current?.savesCount ?? post.saveCount ?? post.savesCount;
+        const next = { ...(current || {}), id: post.id, saved: nextSaved };
+        if (currentSaveCount != null) {
+          const adjustedCount = nextSaved
+            ? currentSaveCount + 1
+            : Math.max(0, currentSaveCount - 1);
+          next.saveCount = adjustedCount;
+          next.savesCount = adjustedCount;
+        }
+        return next;
+      });
     }
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editBody.trim()) {
-      setActionError('Post content cannot be blank.');
-      return;
-    }
+    if (!editBody.trim()) return;
     setActionError('');
     try {
       setActionBusy(true);
