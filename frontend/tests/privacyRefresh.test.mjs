@@ -87,3 +87,53 @@ test('stale earlier response cannot overwrite a newer profile/search response', 
 
   assert.deepEqual(state, { label: 'fresh-new-result' });
 });
+
+test('in-flight follow on ProfileView is ignored after navigating to another profile', async () => {
+  const followRunner = createLatestRequestRunner();
+  let activeUsername = 'rahul';
+  let currentProfile = { username: 'rahul', isFollowing: false };
+  let refreshCount = 0;
+
+  const targetUsername = activeUsername;
+  const followSeq = followRunner.nextSeq();
+  const isCurrentFollowOp = () =>
+    activeUsername === targetUsername && followRunner.isLatest(followSeq);
+
+  // User navigates to Jamie while Rahul's follow request is in-flight
+  activeUsername = 'jamie';
+  currentProfile = { username: 'jamie', isFollowing: false };
+
+  // Rahul's follow API resolves
+  const followRes = { isFollowing: true };
+  if (isCurrentFollowOp()) {
+    currentProfile = { ...currentProfile, isFollowing: followRes.isFollowing };
+    refreshCount += 1;
+  }
+
+  assert.deepEqual(currentProfile, { username: 'jamie', isFollowing: false });
+  assert.equal(refreshCount, 0);
+});
+
+test('in-flight follow on PeopleView is ignored after search query changes', async () => {
+  const followRunner = createLatestRequestRunner();
+  let activeSearch = 'rahul';
+  let people = [{ id: 'u-jamie', username: 'jamie', isFollowing: false }];
+  let refreshError = null;
+
+  const capturedQuery = activeSearch;
+  const followSeq = followRunner.nextSeq();
+  const isCurrentFollowOp = () =>
+    activeSearch === capturedQuery && followRunner.isLatest(followSeq);
+
+  // User changes search query to Jamie before Rahul's follow finishes
+  activeSearch = 'jamie';
+
+  // Rahul's follow resolves (or fails)
+  if (isCurrentFollowOp()) {
+    people = [{ id: 'u-rahul', username: 'rahul', isFollowing: true }];
+    refreshError = 'stale-error';
+  }
+
+  assert.deepEqual(people, [{ id: 'u-jamie', username: 'jamie', isFollowing: false }]);
+  assert.equal(refreshError, null);
+});

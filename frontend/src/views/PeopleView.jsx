@@ -16,11 +16,16 @@ export default function PeopleView() {
   const [error, setError] = useState(null);
   const [refreshError, setRefreshError] = useState(null);
   const requestRunnerRef = useRef(createLatestRequestRunner());
+  const followRunnerRef = useRef(createLatestRequestRunner());
+  const activeSearchRef = useRef(searchQuery);
+  activeSearchRef.current = searchQuery;
 
   const fetchPeopleList = useCallback(async (queryText) => {
     const seq = requestRunnerRef.current.nextSeq();
     const res = await apiGet(`/users?q=${encodeURIComponent(queryText)}`);
-    if (!requestRunnerRef.current.isLatest(seq)) return null;
+    if (!requestRunnerRef.current.isLatest(seq) || activeSearchRef.current !== queryText) {
+      return null;
+    }
     const raw = res?.users || [];
     // Exclude current user from results if logged in
     const filtered = user ? raw.filter((p) => p.id !== user.id && p.username !== user.username) : raw;
@@ -63,11 +68,14 @@ export default function PeopleView() {
   }, [searchQuery, user]);
 
   const handleRetryRefresh = async () => {
+    const capturedQuery = searchQuery;
     setRefreshError(null);
     try {
-      await fetchPeopleList(searchQuery);
+      await fetchPeopleList(capturedQuery);
     } catch {
-      setRefreshError('Unable to refresh updated profile details.');
+      if (activeSearchRef.current === capturedQuery) {
+        setRefreshError('Unable to refresh updated profile details.');
+      }
     }
   };
 
@@ -76,8 +84,15 @@ export default function PeopleView() {
       navigate('/login');
       return;
     }
+    const capturedQuery = searchQuery;
+    const followSeq = followRunnerRef.current.nextSeq();
+    const isCurrentFollowOp = () =>
+      activeSearchRef.current === capturedQuery && followRunnerRef.current.isLatest(followSeq);
+
     try {
       const res = await apiPost(`/users/${targetUserId}/follow`, {});
+      if (!isCurrentFollowOp()) return;
+
       setPeople((prev) =>
         prev.map((p) =>
           p.id === targetUserId
@@ -91,12 +106,16 @@ export default function PeopleView() {
       );
       setRefreshError(null);
       try {
-        await fetchPeopleList(searchQuery);
+        await fetchPeopleList(capturedQuery);
       } catch {
-        setRefreshError('Unable to refresh updated profile details.');
+        if (isCurrentFollowOp()) {
+          setRefreshError('Unable to refresh updated profile details.');
+        }
       }
     } catch (err) {
-      alert(err.message || 'Action failed');
+      if (isCurrentFollowOp()) {
+        alert(err.message || 'Action failed');
+      }
     }
   };
 

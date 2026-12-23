@@ -36,6 +36,9 @@ export default function ProfileView() {
   const [followersCount, setFollowersCount] = useState(0);
   const [refreshError, setRefreshError] = useState(null);
   const requestRunnerRef = useRef(createLatestRequestRunner());
+  const followRunnerRef = useRef(createLatestRequestRunner());
+  const activeUsernameRef = useRef(effectiveUsername);
+  activeUsernameRef.current = effectiveUsername;
 
   const loading = Boolean(effectiveUsername) && loadedUsername !== effectiveUsername;
 
@@ -81,7 +84,9 @@ export default function ProfileView() {
   const fetchLatestProfile = useCallback(async (targetUsername) => {
     const seq = requestRunnerRef.current.nextSeq();
     const res = await apiGet(`/users/${targetUsername}`);
-    if (!requestRunnerRef.current.isLatest(seq)) return null;
+    if (!requestRunnerRef.current.isLatest(seq) || activeUsernameRef.current !== targetUsername) {
+      return null;
+    }
     applyProfileResponse(res);
     setRefreshError(null);
     return res;
@@ -128,12 +133,15 @@ export default function ProfileView() {
   };
 
   const handleRetryRefresh = async () => {
-    if (!effectiveUsername) return;
+    const targetUsername = effectiveUsername;
+    if (!targetUsername) return;
     setRefreshError(null);
     try {
-      await fetchLatestProfile(effectiveUsername);
+      await fetchLatestProfile(targetUsername);
     } catch {
-      setRefreshError('Unable to refresh profile privacy details.');
+      if (activeUsernameRef.current === targetUsername) {
+        setRefreshError('Unable to refresh profile privacy details.');
+      }
     }
   };
 
@@ -142,8 +150,16 @@ export default function ProfileView() {
       navigate('/login');
       return;
     }
+    const targetUsername = effectiveUsername;
+    const targetUserId = profileData.id;
+    const followSeq = followRunnerRef.current.nextSeq();
+    const isCurrentFollowOp = () =>
+      activeUsernameRef.current === targetUsername && followRunnerRef.current.isLatest(followSeq);
+
     try {
-      const res = await apiPost(`/users/${profileData.id}/follow`, {});
+      const res = await apiPost(`/users/${targetUserId}/follow`, {});
+      if (!isCurrentFollowOp()) return;
+
       setIsFollowing(res.isFollowing);
       setFollowersCount(res.followersCount);
       setRefreshError(null);
@@ -153,12 +169,16 @@ export default function ProfileView() {
         setBio('');
       }
       try {
-        await fetchLatestProfile(effectiveUsername);
+        await fetchLatestProfile(targetUsername);
       } catch {
-        setRefreshError('Unable to refresh profile privacy details.');
+        if (isCurrentFollowOp()) {
+          setRefreshError('Unable to refresh profile privacy details.');
+        }
       }
     } catch (err) {
-      alert(err.message || 'Follow action failed');
+      if (isCurrentFollowOp()) {
+        alert(err.message || 'Follow action failed');
+      }
     }
   };
 
