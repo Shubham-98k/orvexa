@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Avatar from '../components/common/Avatar';
 import PostCard from '../components/discover/PostCard';
@@ -7,6 +7,7 @@ import KnowledgeCard from '../components/discover/KnowledgeCard';
 import FeedSkeleton from '../components/discover/FeedSkeleton';
 import { apiGet, apiPatch, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
+import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
 import { Edit3, Check, UserPlus, UserCheck, Shield, MessageSquare, BookOpen, MessagesSquare } from 'lucide-react';
 
 export default function ProfileView() {
@@ -33,6 +34,8 @@ export default function ProfileView() {
 
   const [isFollowing, setIsFollowing] = useState(false);
   const [followersCount, setFollowersCount] = useState(0);
+  const [refreshError, setRefreshError] = useState(null);
+  const requestRunnerRef = useRef(createLatestRequestRunner());
 
   const loading = Boolean(effectiveUsername) && loadedUsername !== effectiveUsername;
 
@@ -75,20 +78,35 @@ export default function ProfileView() {
     setError(null);
   }, []);
 
+  const fetchLatestProfile = useCallback(async (targetUsername) => {
+    const seq = requestRunnerRef.current.nextSeq();
+    const res = await apiGet(`/users/${targetUsername}`);
+    if (!requestRunnerRef.current.isLatest(seq)) return null;
+    applyProfileResponse(res);
+    setRefreshError(null);
+    return res;
+  }, [applyProfileResponse]);
+
   useEffect(() => {
     if (!effectiveUsername) return undefined;
     let active = true;
+    const seq = requestRunnerRef.current.nextSeq();
+    setRefreshError(null);
 
     apiGet(`/users/${effectiveUsername}`)
       .then((res) => {
-        if (!active) return;
+        if (!active || !requestRunnerRef.current.isLatest(seq)) return;
         applyProfileResponse(res);
       })
       .catch((err) => {
-        if (active) setError(err.message || 'User not found');
+        if (active && requestRunnerRef.current.isLatest(seq)) {
+          setError(err.message || 'User not found');
+        }
       })
       .finally(() => {
-        if (active) setLoadedUsername(effectiveUsername);
+        if (active && requestRunnerRef.current.isLatest(seq)) {
+          setLoadedUsername(effectiveUsername);
+        }
       });
 
     return () => {
@@ -109,6 +127,16 @@ export default function ProfileView() {
     }
   };
 
+  const handleRetryRefresh = async () => {
+    if (!effectiveUsername) return;
+    setRefreshError(null);
+    try {
+      await fetchLatestProfile(effectiveUsername);
+    } catch {
+      setRefreshError('Unable to refresh profile privacy details.');
+    }
+  };
+
   const handleToggleFollow = async () => {
     if (!currentUser) {
       navigate('/login');
@@ -118,8 +146,17 @@ export default function ProfileView() {
       const res = await apiPost(`/users/${profileData.id}/follow`, {});
       setIsFollowing(res.isFollowing);
       setFollowersCount(res.followersCount);
-      const refreshed = await apiGet(`/users/${effectiveUsername}`);
-      applyProfileResponse(refreshed);
+      setRefreshError(null);
+      if (!res.isFollowing) {
+        setProfileData((prev) => redactProfileOnUnfollow(prev));
+        setHeadline('');
+        setBio('');
+      }
+      try {
+        await fetchLatestProfile(effectiveUsername);
+      } catch {
+        setRefreshError('Unable to refresh profile privacy details.');
+      }
     } catch (err) {
       alert(err.message || 'Follow action failed');
     }
@@ -188,6 +225,18 @@ export default function ProfileView() {
                   <p className="text-xs text-[#737b8d] dark:text-slate-400 leading-relaxed max-w-xl">
                     {profileData.bio || 'Exploring ideas, connecting perspectives and learning from the community.'}
                   </p>
+                  {refreshError && (
+                    <div className="mt-2 flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-1.5">
+                      <span>{refreshError}</span>
+                      <button
+                        type="button"
+                        onClick={handleRetryRefresh}
+                        className="font-bold underline cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="space-y-2.5 pt-2 w-full max-w-lg">

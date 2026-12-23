@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPost } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
+import { buildFollowingMap } from '../../utils/privacyRefresh';
 
 const RIGHT_SIDEBAR_PINNED_KEY = 'orvexa_right_sidebar_pinned';
 const noop = () => {};
@@ -82,6 +83,7 @@ export default function RightSidebar({
               .slice(0, 5)
           : [];
         setPeople(eligible);
+        setFollowingMap(buildFollowingMap(eligible));
         const rawCircles = circlesRes?.circles || circlesRes?.discoverCircles || [];
         if (rawCircles.length > 0) {
           setCircles(rawCircles.slice(0, 3));
@@ -106,7 +108,13 @@ export default function RightSidebar({
       [person.id]: !isCurrentlyFollowing,
     }));
     try {
-      await apiPost(`/users/${person.id}/follow`, {});
+      const res = await apiPost(`/users/${person.id}/follow`, {});
+      if (typeof res?.isFollowing === 'boolean') {
+        setFollowingMap((prev) => ({
+          ...prev,
+          [person.id]: res.isFollowing,
+        }));
+      }
     } catch {
       setFollowingMap((prev) => ({
         ...prev,

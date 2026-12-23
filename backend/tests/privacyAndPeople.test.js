@@ -23,6 +23,36 @@ const createRes = () => ({
   },
 });
 
+/**
+ * End-to-End Automated Testing
+ * 
+ * 
+ * Problem
+After implementing privacy rules, there was no automated way to verify that all APIs followed the same rules.
+ * 
+ *  Its purpose is to check whether the privacy changes in Orvexa are actually working.
+ * 
+ * Connects to PostgreSQL.,it creates temporary users, tests different privacy situations, checks the API responses, and verifies that sensitive information is not exposed.
+ * 
+ */
+
+/*
+Main testing function
+ checks whether a user's headline and bio are visible to different viewers.
+
+
+It tests four viewer types:
+1. Owner
+2. Follower
+3. Non-follower
+4. Guest (not logged in)
+
+
+The test checks whether the API returns the correct result
+
+
+ */
+
 const assertProfileVisibility = async ({
   ownerId,
   ownerUsername,
@@ -272,6 +302,18 @@ const run = async () => {
       ],
     });
 
+
+    /**
+     * Password reset token security test
+     * part checks whether the password reset token is accidentally printed in server logs.
+
+It:
+1. Intercepts console.log, console.info, console.warn, and console.error.
+2. Calls the forgotPassword functionality.
+3. Reads the saved SHA-256 token hash from PostgreSQL.
+4. Checks captured logs for possible leaked reset tokens.
+5. Confirms that the actual reset token has not been exposed.
+     */
     // 5. Forgot password must NOT log the actual reset token anywhere
     const loggedChunks = [];
     const originalMethods = {
@@ -316,6 +358,27 @@ const run = async () => {
 
     console.log('All privacy, reply headline, unfollow, search, @username, and reset-token log checks passed.');
   } finally {
+/**
+ * Cleanup
+ * 
+ * After testing, the file deletes the temporary:
+- Reply
+- Post
+- Users
+It also closes the database connection.
+
+This cleanup happens in a finally block, so it runs even if a test fails.
+
+
+
+npm test
+In backend/package.json, the test file is registered with the test command.
+
+
+
+ * 
+ */
+
     if (createdReplyId) {
       await query(`DELETE FROM post_replies WHERE id = $1`, [createdReplyId]);
     }

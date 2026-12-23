@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search, Users, UserPlus, UserCheck } from 'lucide-react';
 import Avatar from '../components/common/Avatar';
 import { apiGet, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
+import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
 
 export default function PeopleView() {
   const { user } = useAuth();
@@ -13,27 +14,62 @@ export default function PeopleView() {
   const [people, setPeople] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [refreshError, setRefreshError] = useState(null);
+  const requestRunnerRef = useRef(createLatestRequestRunner());
+
+  const fetchPeopleList = useCallback(async (queryText) => {
+    const seq = requestRunnerRef.current.nextSeq();
+    const res = await apiGet(`/users?q=${encodeURIComponent(queryText)}`);
+    if (!requestRunnerRef.current.isLatest(seq)) return null;
+    const raw = res?.users || [];
+    // Exclude current user from results if logged in
+    const filtered = user ? raw.filter((p) => p.id !== user.id && p.username !== user.username) : raw;
+    setPeople(filtered);
+    setRefreshError(null);
+    return filtered;
+  }, [user]);
 
   useEffect(() => {
+    let active = true;
+    const seq = requestRunnerRef.current.nextSeq();
     setLoading(true);
     setError(null);
+    setRefreshError(null);
 
     const timer = setTimeout(() => {
       apiGet(`/users?q=${encodeURIComponent(searchQuery)}`)
         .then((res) => {
+          if (!active || !requestRunnerRef.current.isLatest(seq)) return;
           const raw = res?.users || [];
-          // Exclude current user from results if logged in
           const filtered = user ? raw.filter((p) => p.id !== user.id && p.username !== user.username) : raw;
           setPeople(filtered);
         })
         .catch((err) => {
-          setError(err.message || 'Failed to load people');
+          if (active && requestRunnerRef.current.isLatest(seq)) {
+            setError(err.message || 'Failed to load people');
+          }
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (active && requestRunnerRef.current.isLatest(seq)) {
+            setLoading(false);
+          }
+        });
     }, 200);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [searchQuery, user]);
+
+  const handleRetryRefresh = async () => {
+    setRefreshError(null);
+    try {
+      await fetchPeopleList(searchQuery);
+    } catch {
+      setRefreshError('Unable to refresh updated profile details.');
+    }
+  };
 
   const handleToggleFollowUser = async (targetUserId) => {
     if (!user) {
@@ -45,14 +81,20 @@ export default function PeopleView() {
       setPeople((prev) =>
         prev.map((p) =>
           p.id === targetUserId
-            ? { ...p, isFollowing: res.isFollowing, followersCount: res.followersCount }
+            ? {
+                ...(res.isFollowing ? p : redactProfileOnUnfollow(p)),
+                isFollowing: res.isFollowing,
+                followersCount: res.followersCount,
+              }
             : p
         )
       );
-      const refreshed = await apiGet(`/users?q=${encodeURIComponent(searchQuery)}`);
-      const raw = refreshed?.users || [];
-      const filtered = user ? raw.filter((p) => p.id !== user.id && p.username !== user.username) : raw;
-      setPeople(filtered);
+      setRefreshError(null);
+      try {
+        await fetchPeopleList(searchQuery);
+      } catch {
+        setRefreshError('Unable to refresh updated profile details.');
+      }
     } catch (err) {
       alert(err.message || 'Action failed');
     }
@@ -117,7 +159,20 @@ export default function PeopleView() {
           <p className="text-xs text-[#737b8d] dark:text-slate-400">Try searching with a different name or keyword.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
+          {refreshError && (
+            <div className="flex items-center justify-between gap-3 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl px-4 py-2.5">
+              <span>{refreshError}</span>
+              <button
+                type="button"
+                onClick={handleRetryRefresh}
+                className="font-bold underline shrink-0 cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {people.map((person) => {
             const isSelf = user && user.id === person.id;
             return (
@@ -186,6 +241,7 @@ export default function PeopleView() {
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </div>
