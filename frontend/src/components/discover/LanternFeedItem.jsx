@@ -57,27 +57,9 @@ function formatNumber(num) {
 }
 
 const TYPE_BADGE_STYLES = {
-  post: {
-    label: 'Post',
-    bg: '#fff3eb',
-    color: '#c65d59',
-    darkBg: 'rgba(230, 108, 104, 0.16)',
-    darkColor: '#fda4af',
-  },
-  discussion: {
-    label: 'Discussion',
-    bg: '#f5f3ff',
-    color: '#6d28d9',
-    darkBg: 'rgba(124, 58, 237, 0.18)',
-    darkColor: '#c4b5fd',
-  },
-  knowledge: {
-    label: 'Knowledge',
-    bg: '#ecfdf5',
-    color: '#047857',
-    darkBg: 'rgba(16, 185, 129, 0.16)',
-    darkColor: '#6ee7b7',
-  },
+  post: { label: 'Post' },
+  discussion: { label: 'Discussion' },
+  knowledge: { label: 'Knowledge' },
 };
 
 // Instagram-style Modal Component for Posts in Grid Layout
@@ -216,7 +198,6 @@ function PostModal({
   const hasLongBody = typeof post.body === 'string' && post.body.trim().length > 110;
   const profileHref = post.authorUsername ? `/profile/${post.authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[post.targetType || 'post'] || TYPE_BADGE_STYLES.post;
-  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const relativeShort = formatRelativeShort(post.createdAt);
   const relativeAgo = formatRelativeAgo(post.createdAt);
   const imgLoaded = Boolean(post.imageUrl) && loadedImageUrl === post.imageUrl;
@@ -296,11 +277,7 @@ function PostModal({
 
             <div className="flex items-center gap-2">
               <span
-                className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
-                style={{
-                  backgroundColor: isDark ? typeBadge.darkBg : typeBadge.bg,
-                  color: isDark ? typeBadge.darkColor : typeBadge.color,
-                }}
+                className={`lantern-type-badge lantern-type-badge--${typeBadge.label.toLowerCase()}`}
               >
                 {typeBadge.label}
               </span>
@@ -339,7 +316,7 @@ function PostModal({
                   e.stopPropagation();
                   setExpandedBody((prev) => !prev);
                 }}
-                className="text-sm font-semibold cursor-pointer inline-flex items-center gap-1"
+                className="flex w-fit text-sm font-semibold cursor-pointer items-center gap-1"
                 style={{ color: 'var(--accent)' }}
               >
                 {expandedBody ? 'Show less' : 'Show more'}
@@ -567,6 +544,7 @@ export default function LanternFeedItem({
   const navigate = useNavigate();
   const { user } = useAuth();
   const [expandedBody, setExpandedBody] = useState(false);
+  const [isBodyTruncated, setIsBodyTruncated] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
   const [errorImageUrl, setErrorImageUrl] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -574,6 +552,7 @@ export default function LanternFeedItem({
   const [copied, setCopied] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const menuRef = useRef(null);
+  const bodyRef = useRef(null);
 
   const imgLoaded = Boolean(imageUrl) && loadedImageUrl === imageUrl;
   const imgError = Boolean(imageUrl) && errorImageUrl === imageUrl;
@@ -613,8 +592,31 @@ export default function LanternFeedItem({
   const hasLongBody = typeof body === 'string' && body.trim().length > 110;
   const profileHref = authorUsername ? `/profile/${authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[targetType] || TYPE_BADGE_STYLES.post;
-  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const isGridLayout = feedLayout === 'grid';
+  const isGridCard = isGridLayout;
+  const isGridPost = targetType === 'post' && isGridCard;
+  const hasCardImage = Boolean(imageUrl) && !imgError;
+  const isTextOnlyGridCard = isGridCard && !hasCardImage;
+  const isEditorialCentered = isTextOnlyGridCard && (!body || !isBodyTruncated);
+
+  useEffect(() => {
+    if (!isGridCard || !body || !bodyRef.current) return undefined;
+    const element = bodyRef.current;
+    const measureOverflow = () => {
+      const truncated = element.scrollHeight > element.clientHeight + 1;
+      setIsBodyTruncated((current) => (current === truncated ? current : truncated));
+    };
+    const frame = window.requestAnimationFrame(measureOverflow);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureOverflow);
+    observer?.observe(element);
+    window.addEventListener('resize', measureOverflow);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', measureOverflow);
+    };
+  }, [body, hasCardImage, isGridCard]);
 
   // In grid layout, posts open modal; discussions/knowledge navigate to their pages
   const handleCardClick = (e) => {
@@ -640,7 +642,11 @@ export default function LanternFeedItem({
   const handleImageClick = (e) => {
     if (targetType === 'post') {
       e.stopPropagation();
-      onOpenDetail?.();
+      if (isGridLayout) {
+        setShowModal(true);
+      } else {
+        onOpenDetail?.();
+      }
     }
   };
 
@@ -670,9 +676,10 @@ export default function LanternFeedItem({
   return (
     <>
       <article
-        className="lantern-post"
+        className={`lantern-post ${isGridCard ? 'is-grid-card group' : ''} ${
+          isTextOnlyGridCard ? 'is-text-only-card' : ''
+        } ${isEditorialCentered ? 'is-editorial-centered' : ''}`}
         onClick={handleCardClick}
-        style={isGridLayout && targetType === 'post' ? { cursor: 'pointer' } : {}}
       >
         {/* Author Header + Type Tag + Kebab */}
         <div className="lantern-post-head">
@@ -708,11 +715,7 @@ export default function LanternFeedItem({
           {/* Right side: Content Type Pill + Kebab */}
           <div className="ml-auto flex items-center gap-2">
             <span
-              className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider"
-              style={{
-                backgroundColor: isDark ? typeBadge.darkBg : typeBadge.bg,
-                color: isDark ? typeBadge.darkColor : typeBadge.color,
-              }}
+              className={`lantern-type-badge lantern-type-badge--${typeBadge.label.toLowerCase()}`}
             >
               {typeBadge.label}
             </span>
@@ -870,51 +873,77 @@ export default function LanternFeedItem({
         {/* Inline Edit / Delete / Convert Panel (replaces PostModal) */}
         {inlinePanel}
 
-        {/* Title */}
-        {title && (
-          <h2 className="lantern-post-title">
+        <div className={`lantern-post-content ${isEditorialCentered ? 'is-centered' : ''}`}>
+          {/* Title */}
+          {title && (
+            <h2 className="lantern-post-title">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (targetType === 'post') {
+                    if (isGridLayout) {
+                      setShowModal(true);
+                    } else {
+                      setExpandedBody(true);
+                    }
+                  } else {
+                    onOpenDetail?.();
+                  }
+                }}
+                className={`cursor-pointer ${
+                  isGridCard ? 'transition-colors group-hover:text-blue-600 dark:group-hover:text-blue-400' : ''
+                }`}
+                aria-expanded={targetType === 'post' ? (isGridPost ? showModal : expandedBody) : undefined}
+              >
+                {title}
+              </button>
+            </h2>
+          )}
+
+          {/* Meta line */}
+          {!isTextOnlyGridCard && <p className="lantern-post-meta">{relativeAgo}</p>}
+
+          {/* Grid posts clamp by media type; single-column cards retain their expandable body. */}
+          {body && (
+            <p
+              ref={isGridCard ? bodyRef : null}
+              className={`lantern-post-body ${
+                isGridCard
+                  ? hasCardImage
+                    ? 'is-grid-image-clamped'
+                    : 'is-grid-text-clamped'
+                  : expandedBody
+                    ? ''
+                    : 'is-clamped'
+              }`}
+            >
+              {body}
+            </p>
+          )}
+
+          {isGridCard && isBodyTruncated && (
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (targetType === 'post') {
-                  if (isGridLayout) {
-                    setShowModal(true);
-                  } else {
-                    setExpandedBody(true);
-                  }
-                } else {
-                  onOpenDetail?.();
-                }
-              }}
-              className="cursor-pointer"
-              aria-expanded={targetType === 'post' ? expandedBody : undefined}
+              onClick={handleShowMoreClick}
+              className="mt-1.5 flex w-fit self-start text-sm font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+              aria-haspopup={isGridPost ? 'dialog' : undefined}
             >
-              {title}
+              Read more →
             </button>
-          </h2>
-        )}
+          )}
 
-        {/* Meta line */}
-        <p className="lantern-post-meta">{relativeAgo}</p>
-
-        {/* Body (2-line clamped with Show more toggle) */}
-        {body && (
-          <p className={`lantern-post-body ${expandedBody ? '' : 'is-clamped'}`}>
-            {body}
-          </p>
-        )}
-
-        {hasLongBody && (
-          <button
-            type="button"
-            onClick={handleShowMoreClick}
-            className="lantern-show-more cursor-pointer"
-            aria-expanded={expandedBody}
-          >
-            {expandedBody ? 'Show less' : 'Show more'}
-          </button>
-        )}
+          {!isGridCard && hasLongBody && (
+            <button
+              type="button"
+              onClick={handleShowMoreClick}
+              className="mt-1.5 flex w-fit self-start text-sm font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+              aria-expanded={expandedBody}
+            >
+              {expandedBody ? 'Show less' : 'Read more →'}
+            </button>
+          )}
+        </div>
 
         {/* Action Row (No clock icon!) */}
         <div className="lantern-actions">

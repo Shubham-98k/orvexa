@@ -139,13 +139,13 @@ const removeGlobalReportedContent = async (client, report, actor, reason) => {
 export const getAdminOverview = async (req, res, next) => {
   try {
     if (!isStaff(req.user)) return res.status(403).json({ error: 'Admin access required' });
-    const [counts, reports, audit] = await Promise.all([
+    const [counts, reports, audit, activity] = await Promise.all([
       query(
         `SELECT
            (SELECT COUNT(*)::int FROM users) AS users,
-           (SELECT COUNT(*)::int FROM posts) AS posts,
-           (SELECT COUNT(*)::int FROM discussions) AS discussions,
-           (SELECT COUNT(*)::int FROM knowledge_articles) AS knowledge,
+           (SELECT COUNT(*)::int FROM posts WHERE status = 'published') AS posts,
+           (SELECT COUNT(*)::int FROM discussions WHERE status = 'open') AS discussions,
+           (SELECT COUNT(*)::int FROM knowledge_articles WHERE status = 'published') AS knowledge,
            (SELECT COUNT(*)::int FROM circles) AS circles,
            (SELECT COUNT(*)::int FROM reports WHERE circle_id IS NULL AND status = 'pending') AS "pendingReports"`
       ),
@@ -162,6 +162,36 @@ export const getAdminOverview = async (req, res, next) => {
                 reason, metadata, created_at AS "createdAt"
          FROM audit_logs ORDER BY created_at DESC LIMIT 10`
       ),
+      query(
+        `WITH days AS (
+           SELECT generate_series(date_trunc('day', NOW()) - INTERVAL '29 days',
+                                  date_trunc('day', NOW()), INTERVAL '1 day') AS day
+         ), user_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM users
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' GROUP BY 1
+         ), post_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM posts
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' AND status = 'published' GROUP BY 1
+         ), discussion_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM discussions
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' AND status = 'open' GROUP BY 1
+         ), knowledge_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM knowledge_articles
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' AND status = 'published' GROUP BY 1
+         )
+         SELECT days.day::date::text AS date,
+           COALESCE(user_days.count, 0) AS users,
+           COALESCE(post_days.count, 0) AS posts,
+           COALESCE(discussion_days.count, 0) AS discussions,
+           COALESCE(knowledge_days.count, 0) AS knowledge,
+           COALESCE(post_days.count, 0) + COALESCE(discussion_days.count, 0) + COALESCE(knowledge_days.count, 0) AS total
+         FROM days
+         LEFT JOIN user_days ON user_days.day = days.day::date
+         LEFT JOIN post_days ON post_days.day = days.day::date
+         LEFT JOIN discussion_days ON discussion_days.day = days.day::date
+         LEFT JOIN knowledge_days ON knowledge_days.day = days.day::date
+         ORDER BY days.day`
+      ),
     ]);
     const stats = counts.rows[0];
     res.json({
@@ -174,6 +204,7 @@ export const getAdminOverview = async (req, res, next) => {
       reports: stats.pendingReports,
       recentReports: reports.rows,
       recentAudit: audit.rows,
+      analytics: { daily: activity.rows },
     });
   } catch (err) {
     next(err);
