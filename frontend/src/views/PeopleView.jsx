@@ -16,7 +16,7 @@ export default function PeopleView() {
   const [error, setError] = useState(null);
   const [refreshError, setRefreshError] = useState(null);
   const requestRunnerRef = useRef(createLatestRequestRunner());
-  const followRunnerRef = useRef(createLatestRequestRunner());
+  const followRunnersRef = useRef(new Map());
   const activeSearchRef = useRef(searchQuery);
   activeSearchRef.current = searchQuery;
 
@@ -85,9 +85,14 @@ export default function PeopleView() {
       return;
     }
     const capturedQuery = searchQuery;
-    const followSeq = followRunnerRef.current.nextSeq();
+    let userRunner = followRunnersRef.current.get(targetUserId);
+    if (!userRunner) {
+      userRunner = createLatestRequestRunner();
+      followRunnersRef.current.set(targetUserId, userRunner);
+    }
+    const followSeq = userRunner.nextSeq();
     const isCurrentFollowOp = () =>
-      activeSearchRef.current === capturedQuery && followRunnerRef.current.isLatest(followSeq);
+      activeSearchRef.current === capturedQuery && userRunner.isLatest(followSeq);
 
     try {
       const res = await apiPost(`/users/${targetUserId}/follow`, {});
