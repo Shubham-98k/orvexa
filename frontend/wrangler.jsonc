@@ -10,7 +10,7 @@
   },
   "env": {
     "production": {
-      "name": "orvexa-prod",
+      "name": "orvexa-production",
       "workers_dev": true,
       "preview_urls": false,
       "assets": {
