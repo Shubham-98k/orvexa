@@ -1,22 +1,23 @@
 import { query, withTransaction } from '../db/client.js';
-import { accessibleContentSql, authorizeCircleContentSql } from './contentAccess.js';
+import { accessibleContentSql, authorizeCircleContentSql, canViewProfileDetailsSql } from './contentAccess.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const postColumns = `
+const postColumns = (viewerParam) => `
   p.id::text AS "id",
   p.author_id::text AS "authorId",
   COALESCE(p.author_name, u.display_name) AS "authorName",
   COALESCE(p.author_initials, u.initials) AS "authorInitials",
   COALESCE(p.author_color, u.avatar_color) AS "authorColor",
-  u.avatar AS "authorAvatar", u.username AS "authorUsername", u.headline AS "authorHeadline",
+  u.avatar AS "authorAvatar", u.username AS "authorUsername",
+  CASE WHEN ${canViewProfileDetailsSql('u', viewerParam)} THEN u.headline ELSE NULL END AS "authorHeadline",
   p.circle_id::text AS "circleId", COALESCE(p.circle_name, c.name) AS "circleName",
   p.title, p.body, p.image_url AS "imageUrl", p.tags, p.visibility, p.status,
   p.like_count AS "likeCount", p.comment_count AS "commentCount",
   p.save_count AS "saveCount", p.converted_to_discussion_id::text AS "convertedToDiscussionId",
   p.converted_at AS "convertedAt", p.created_at AS "createdAt", p.updated_at AS "updatedAt"`;
 
-const replyColumns = `
+const replyColumns = (viewerParam) => `
   r.id::text AS "id",
   r.post_id::text AS "postId", r.parent_reply_id::text AS "parentReplyId",
   r.author_id::text AS "authorId",
@@ -25,14 +26,15 @@ const replyColumns = `
   COALESCE(r.author_color, u.avatar_color) AS "authorColor",
   r.body, r.migrated_to_contribution_id::text AS "migratedToContributionId",
   r.created_at AS "createdAt", r.updated_at AS "updatedAt",
-  u.avatar AS "authorAvatar", u.username AS "authorUsername", u.headline AS "authorHeadline"`;
+  u.avatar AS "authorAvatar", u.username AS "authorUsername",
+  CASE WHEN ${canViewProfileDetailsSql('u', viewerParam)} THEN u.headline ELSE NULL END AS "authorHeadline"`;
 
 const assertUuid = (id) => typeof id === 'string' && uuidPattern.test(id);
 
 const loadPost = async (postId, viewerId, { publishedOnly = false } = {}) => {
   if (!assertUuid(postId)) return null;
   const result = await query(
-    `SELECT ${postColumns},
+    `SELECT ${postColumns(2)},
             GREATEST(p.like_count, (
               SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
             )) AS "likeCount",
@@ -98,7 +100,7 @@ export const getPosts = async ({
       : 'p.created_at DESC';
   params.push(limit, offset);
   const result = await query(
-    `SELECT ${postColumns},
+    `SELECT ${postColumns(1)},
             GREATEST(p.like_count, (
               SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
             )) AS "likeCount",
@@ -128,11 +130,11 @@ export const getPostDetail = async (postId, viewerId) => {
   if (!post) return null;
   const [replyResult, discussionResult] = await Promise.all([
     query(
-      `SELECT ${replyColumns}
+      `SELECT ${replyColumns(2)}
        FROM post_replies r JOIN users u ON u.id = r.author_id
        WHERE r.post_id = $1
        ORDER BY r.created_at ASC, r.id ASC`,
-      [postId]
+      [postId, viewerId ?? null]
     ),
     post.convertedToDiscussionId
       ? query(
@@ -160,7 +162,7 @@ export const getPostDetail = async (postId, viewerId) => {
       ...reply,
       authorAvatar: reply.authorAvatar || '',
       authorUsername: reply.authorUsername || '',
-      authorHeadline: reply.authorHeadline || '',
+      authorHeadline: reply.authorHeadline ?? null,
     })),
   };
 };
@@ -234,11 +236,11 @@ export const togglePostLike = async (postId, userId) => {
 export const getPostReplies = async (postId, viewerId) => {
   if (!await loadPost(postId, viewerId)) return null;
   const result = await query(
-    `SELECT ${replyColumns}
+    `SELECT ${replyColumns(2)}
      FROM post_replies r JOIN users u ON u.id = r.author_id
      WHERE r.post_id = $1
      ORDER BY r.created_at ASC, r.id ASC`,
-    [postId]
+    [postId, viewerId ?? null]
   );
   return { replies: result.rows, replyCount: result.rowCount };
 };
@@ -335,10 +337,10 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
       );
     }
     const replyResult = await client.query(
-      `SELECT ${replyColumns}
+      `SELECT ${replyColumns(2)}
        FROM post_replies r JOIN users u ON u.id = r.author_id
        WHERE r.id = $1`,
-      [replyId]
+      [replyId, user.id]
     );
     return {
       reply: replyResult.rows[0],
@@ -508,7 +510,7 @@ export const convertPostToDiscussion = async ({
   withTransaction(async (client) => {
     if (!assertUuid(postId)) return { error: 'Post not found', status: 404 };
     const postResult = await client.query(
-      `SELECT ${postColumns}
+      `SELECT ${postColumns(2)}
        FROM posts p JOIN users u ON u.id = p.author_id
        LEFT JOIN circles c ON c.id = p.circle_id
        WHERE p.id = $1 AND ${accessibleContentSql('p', 2)}
