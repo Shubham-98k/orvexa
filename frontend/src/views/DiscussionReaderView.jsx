@@ -23,6 +23,267 @@ import ReportModal from '../components/common/ReportModal';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
+const ContributionThread = ({
+  contribution,
+  depth = 0,
+  contributions,
+  discussion,
+  user,
+  collapsedThreads,
+  toggleCollapse,
+  replyingTo,
+  setReplyingTo,
+  editingContributionId,
+  editingContributionBody,
+  setEditingContributionId,
+  setEditingContributionBody,
+  handleEditContribution,
+  handleSaveContributionEdit,
+  handleDeleteContribution,
+  deletingContributionId,
+  handleSubmitContribution,
+  submitting,
+}) => {
+  const isCollapsed = Boolean(collapsedThreads[contribution.id]);
+  const isReplyingThis = replyingTo?.id === contribution.id;
+  const [subBody, setSubBody] = useState('');
+
+  const children = contributions.filter((c) => {
+    const pid = c.parentContributionId?.id || c.parentContributionId;
+    return pid?.toString() === contribution.id.toString();
+  });
+
+  const isDiscussionAuthor =
+    String(contribution.authorId?.id || contribution.authorId) ===
+    String(discussion?.authorId?.id || discussion?.authorId);
+
+  const isContributionOwner =
+    user &&
+    String(contribution.authorId?.id || contribution.authorId) ===
+      String(user.id);
+
+  const isInactive = contribution.status !== 'active';
+  const isEditingContribution = editingContributionId === contribution.id;
+
+  return (
+    <div className={`text-left ${depth > 0 ? 'ml-2 sm:ml-5 pl-2 sm:pl-3.5 border-l-2 border-slate-200 hover:border-slate-300 dark:border-slate-700 transition-colors' : ''} pt-3`}>
+      <div className="flex items-center gap-2">
+        <Avatar
+          initials={contribution.authorInitials || contribution.authorName?.slice(0, 2).toUpperCase() || 'CM'}
+          color={contribution.authorColor || 'blue'}
+          size="w-6 h-6 text-[9.5px]"
+        />
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-xs font-bold text-[#17213f] dark:text-slate-200">
+            {contribution.authorName || 'Orvexa Contributor'}
+          </span>
+
+          {isDiscussionAuthor && (
+            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-[#eef1ff] text-[#3f5ce8] dark:bg-blue-900/40 dark:text-blue-300">
+              Author
+            </span>
+          )}
+
+          {contribution.isMigratedFromPost && (
+            <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+              Migrated
+            </span>
+          )}
+
+          <span className="text-[10px] text-slate-400">·</span>
+          <span className="text-[10px] text-slate-400">
+            {new Date(contribution.createdAt).toLocaleDateString(undefined, {
+              month: 'short',
+              day: 'numeric',
+            })}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => toggleCollapse(contribution.id)}
+          className="ml-auto text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer"
+          title={isCollapsed ? 'Expand comment thread' : 'Collapse comment thread'}
+        >
+          {isCollapsed ? (
+            <ChevronRight className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" />
+          )}
+        </button>
+      </div>
+
+      {!isCollapsed && (
+        <div className="pl-8 pt-1.5 space-y-2">
+          {isEditingContribution ? (
+            <div className="space-y-2">
+              <textarea
+                rows={3}
+                value={editingContributionBody}
+                onChange={(e) => setEditingContributionBody(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#3f5ce8] resize-none"
+              />
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingContributionId(null);
+                    setEditingContributionBody('');
+                  }}
+                  className="text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!editingContributionBody.trim()}
+                  onClick={() => handleSaveContributionEdit(contribution.id)}
+                  className="text-[11px] font-bold text-[#3f5ce8] hover:text-[#324ecc] disabled:opacity-50 cursor-pointer flex items-center gap-1"
+                >
+                  <Check className="w-3 h-3" />
+                  <span>Save</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p
+              className={`text-xs leading-relaxed whitespace-pre-line ${
+                isInactive
+                  ? 'text-slate-400 dark:text-slate-500 italic'
+                  : 'text-[#2b354f] dark:text-slate-300'
+              }`}
+            >
+              {contribution.body}
+            </p>
+          )}
+
+          {!isInactive && !isEditingContribution && (
+            <div className="flex items-center gap-3 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyingTo(isReplyingThis ? null : contribution);
+                  setSubBody('');
+                }}
+                className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
+              >
+                <CornerDownRight className="w-3 h-3" />
+                <span>Reply</span>
+              </button>
+
+              {isContributionOwner && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleEditContribution(contribution)}
+                    className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={deletingContributionId === contribution.id}
+                    onClick={() => handleDeleteContribution(contribution.id)}
+                    className="text-[11px] font-bold text-slate-500 hover:text-red-500 dark:text-slate-400 dark:hover:text-red-400 disabled:opacity-50 cursor-pointer flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>
+                      {deletingContributionId === contribution.id
+                        ? 'Deleting...'
+                        : 'Delete'}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {!isInactive && isReplyingThis && (
+            <div className="pt-2 pb-1">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!subBody.trim()) return;
+                  handleSubmitContribution(subBody, contribution.id);
+                  setSubBody('');
+                }}
+                className="space-y-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700"
+              >
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Replying to{' '}
+                  <b className="text-slate-700 dark:text-slate-200">
+                    {contribution.authorName}
+                  </b>
+                </div>
+
+                <input
+                  type="text"
+                  autoFocus
+                  value={subBody}
+                  onChange={(e) => setSubBody(e.target.value)}
+                  placeholder="Add your perspective..."
+                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#3f5ce8]"
+                />
+
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={submitting || !subBody.trim()}
+                    className="px-3 py-1 bg-[#3f5ce8] hover:bg-[#324ecc] text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    {submitting ? '...' : 'Reply'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {children.length > 0 && (
+            <div className="space-y-1 mt-1">
+              {children.map((child) => (
+                <ContributionThread
+                  key={child.id}
+                  contribution={child}
+                  depth={depth + 1}
+                  contributions={contributions}
+                  discussion={discussion}
+                  user={user}
+                  collapsedThreads={collapsedThreads}
+                  toggleCollapse={toggleCollapse}
+                  replyingTo={replyingTo}
+                  setReplyingTo={setReplyingTo}
+                  editingContributionId={editingContributionId}
+                  editingContributionBody={editingContributionBody}
+                  setEditingContributionId={setEditingContributionId}
+                  setEditingContributionBody={setEditingContributionBody}
+                  handleEditContribution={handleEditContribution}
+                  handleSaveContributionEdit={handleSaveContributionEdit}
+                  handleDeleteContribution={handleDeleteContribution}
+                  deletingContributionId={deletingContributionId}
+                  handleSubmitContribution={handleSubmitContribution}
+                  submitting={submitting}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export default function DiscussionReaderView() {
   const { discussionId } = useParams();
   const navigate = useNavigate();
@@ -92,7 +353,9 @@ const handleUpvote = async () => {
     }));
 
     showToast?.(hasUpvoted ? 'Upvoted discussion' : 'Upvote removed');
-  } catch {}
+ } catch (err) {
+  showToast?.(err.message || 'Failed to update upvote');
+ }
 };
 
   const handleDeleteDiscussion = async () => {
@@ -244,209 +507,6 @@ const handleUpvote = async () => {
     }));
   };
 
-  // Reddit / YouTube style contribution thread component
-  const ContributionThread = ({ contribution, depth = 0 }) => {
-    const isCollapsed = Boolean(collapsedThreads[contribution.id]);
-    const isReplyingThis = replyingTo?.id === contribution.id;
-    const [subBody, setSubBody] = useState('');
-
-    const children = contributions.filter((c) => {
-      const pid = c.parentContributionId?.id || c.parentContributionId;
-      return pid?.toString() === contribution.id.toString();
-    });
-
-    const isDiscussionAuthor =
-      String(contribution.authorId?.id || contribution.authorId) ===
-      String(discussion?.authorId?.id || discussion?.authorId);
-
-    const isContributionOwner =
-      user &&
-      String(contribution.authorId?.id || contribution.authorId) ===
-        String(user.id);
-
-    const isRemoved = contribution.status === 'removed';
-    const isEditingContribution = editingContributionId === contribution.id;
-
-    return (
-      <div className={`text-left ${depth > 0 ? 'ml-2 sm:ml-5 pl-2 sm:pl-3.5 border-l-2 border-slate-200 hover:border-slate-300 dark:border-slate-700 transition-colors' : ''} pt-3`}>
-        <div className="flex items-center gap-2">
-          <Avatar
-            initials={contribution.authorInitials || contribution.authorName?.slice(0, 2).toUpperCase() || 'CM'}
-            color={contribution.authorColor || 'blue'}
-            size="w-6 h-6 text-[9.5px]"
-          />
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-bold text-[#17213f] dark:text-slate-200">
-              {contribution.authorName || 'Orvexa Contributor'}
-            </span>
-            {isDiscussionAuthor && (
-              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-[#eef1ff] text-[#3f5ce8] dark:bg-blue-900/40 dark:text-blue-300">
-                Author
-              </span>
-            )}
-            {contribution.isMigratedFromPost && (
-              <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-                Migrated
-              </span>
-            )}
-            <span className="text-[10px] text-slate-400">·</span>
-            <span className="text-[10px] text-slate-400">
-              {new Date(contribution.createdAt).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-              })}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => toggleCollapse(contribution.id)}
-            className="ml-auto text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer"
-            title={isCollapsed ? 'Expand comment thread' : 'Collapse comment thread'}
-          >
-            {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-
-        {!isCollapsed && (
-          <div className="pl-8 pt-1.5 space-y-2">
-            {isEditingContribution ? (
-              <div className="space-y-2">
-                <textarea
-                  rows={3}
-                  value={editingContributionBody}
-                  onChange={(e) => setEditingContributionBody(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#3f5ce8] resize-none"
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingContributionId(null);
-                      setEditingContributionBody('');
-                    }}
-                    className="text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!editingContributionBody.trim()}
-                    onClick={() => handleSaveContributionEdit(contribution.id)}
-                    className="text-[11px] font-bold text-[#3f5ce8] hover:text-[#324ecc] disabled:opacity-50 cursor-pointer flex items-center gap-1"
-                  >
-                    <Check className="w-3 h-3" />
-                    <span>Save</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <p className={`text-xs leading-relaxed whitespace-pre-line ${
-                isRemoved
-                  ? 'text-slate-400 dark:text-slate-500 italic'
-                  : 'text-[#2b354f] dark:text-slate-300'
-              }`}>
-                {isRemoved ? 'Earlier contribution removed' : contribution.body}
-              </p>
-            )}
-
-            {!isRemoved && !isEditingContribution && (
-              <div className="flex items-center gap-3 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReplyingTo(isReplyingThis ? null : contribution);
-                    setSubBody('');
-                  }}
-                  className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
-                >
-                  <CornerDownRight className="w-3 h-3" />
-                  <span>Reply</span>
-                </button>
-
-                {isContributionOwner && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleEditContribution(contribution)}
-                      className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      <span>Edit</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={deletingContributionId === contribution.id}
-                      onClick={() => handleDeleteContribution(contribution.id)}
-                      className="text-[11px] font-bold text-slate-500 hover:text-red-500 dark:text-slate-400 dark:hover:text-red-400 disabled:opacity-50 cursor-pointer flex items-center gap-1 transition-colors"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>
-                        {deletingContributionId === contribution.id ? 'Deleting...' : 'Delete'}
-                      </span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Inline reply box */}
-            {isReplyingThis && (
-              <div className="pt-2 pb-1">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!subBody.trim()) return;
-                    handleSubmitContribution(subBody, contribution.id);
-                    setSubBody('');
-                  }}
-                  className="space-y-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700"
-                >
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                    Replying to <b className="text-slate-700 dark:text-slate-200">{contribution.authorName}</b>
-                  </div>
-                  <input
-                    type="text"
-                    autoFocus
-                    value={subBody}
-                    onChange={(e) => setSubBody(e.target.value)}
-                    placeholder="Add your perspective..."
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#3f5ce8]"
-                  />
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setReplyingTo(null)}
-                      className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submitting || !subBody.trim()}
-                      className="px-3 py-1 bg-[#3f5ce8] hover:bg-[#324ecc] text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer"
-                    >
-                      {submitting ? '...' : 'Reply'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {/* Sub-contributions */}
-            {children.length > 0 && (
-              <div className="space-y-1 mt-1">
-                {children.map((child) => (
-                  <ContributionThread key={child.id} contribution={child} depth={depth + 1} />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  };
 
   if (loading) {
     return (
@@ -483,6 +543,11 @@ const handleUpvote = async () => {
   if (!discussion) return null;
 
   const topLevelContributions = contributions.filter((c) => !c.parentContributionId);
+
+
+  const activeContributionCount = contributions.filter(
+     (contribution) => contribution.status === 'active'
+     ).length;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 font-sans pb-16">
@@ -606,7 +671,7 @@ const handleUpvote = async () => {
               </span>
               <span className="text-xs text-slate-400">·</span>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {contributions.length} contributions
+                {activeContributionCount} contributions
               </span>
             </div>
 
@@ -665,7 +730,7 @@ const handleUpvote = async () => {
             type="button"
             onClick={handleUpvote}
             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-              discussion.isUpvoted || discussion.hasVoted
+             discussion.hasUpvoted || discussion.viewerVote === 1
                 ? 'bg-[#eef1ff] text-[#3f5ce8] dark:bg-blue-950/50 dark:text-blue-300'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-[#eef1ff]'
             }`}
@@ -674,13 +739,13 @@ const handleUpvote = async () => {
             <span>Upvote · {discussion.votes || 0}</span>
           </button>
         </div>
-      </article>
+    </article>
 
-      {/* Contributions Section */}
+     {/* Contributions Section */}
       <section className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#f0f0f2] dark:border-slate-800 pb-3">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#17213f] dark:text-white">
-            Contributions ({contributions.length})
+           Contributions ({activeContributionCount})
           </h2>
         </div>
 
@@ -718,9 +783,30 @@ const handleUpvote = async () => {
           </div>
         ) : (
           <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
-            {topLevelContributions.map((c) => (
-              <ContributionThread key={c.id} contribution={c} />
-            ))}
+           {topLevelContributions.map((c) => (
+  <ContributionThread
+    key={c.id}
+    contribution={c}
+    depth={0}
+    contributions={contributions}
+    discussion={discussion}
+    user={user}
+    collapsedThreads={collapsedThreads}
+    toggleCollapse={toggleCollapse}
+    replyingTo={replyingTo}
+    setReplyingTo={setReplyingTo}
+    editingContributionId={editingContributionId}
+    editingContributionBody={editingContributionBody}
+    setEditingContributionId={setEditingContributionId}
+    setEditingContributionBody={setEditingContributionBody}
+    handleEditContribution={handleEditContribution}
+    handleSaveContributionEdit={handleSaveContributionEdit}
+    handleDeleteContribution={handleDeleteContribution}
+    deletingContributionId={deletingContributionId}
+    handleSubmitContribution={handleSubmitContribution}
+    submitting={submitting}
+  />
+))}
           </div>
         )}
       </section>

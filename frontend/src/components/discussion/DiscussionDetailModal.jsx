@@ -77,9 +77,9 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
       setVoted(hasUpvoted);
       setDiscussionData(updatedDiscussion);
       onDiscussionUpdate?.(updatedDiscussion);
-    } catch {
-      // rollback or handle error
-    }
+   } catch (err) {
+    alert(err.message || 'Failed to update upvote');
+  }
   };
 
   const handleAddContribution = async (e) => {
@@ -178,6 +178,8 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
       return parentId?.toString() === contribution.id.toString();
     });
 
+    const isInactive = contribution.status !== 'active';
+
     return (
       <div style={{ marginLeft: depth > 0 ? `${Math.min(depth, 3) * 18}px` : 0 }} className="space-y-2">
         <div className="border border-[#e9e9ed] dark:border-slate-700 rounded-xl p-3.5 bg-[#fcfcfd] dark:bg-slate-800/70 space-y-1.5">
@@ -194,7 +196,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               {new Date(contribution.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
-          {isSameUser(contribution.authorId, user) ? (
+         {!isInactive && isSameUser(contribution.authorId, user) ? (
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -218,7 +220,8 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                 {deletingContributionId === contribution.id ? 'Deleting…' : 'Delete'}
               </button>
             </div>
-          ) : (
+        ) : (
+            !isInactive &&
             user && (
               <div className="flex justify-end">
                 <button
@@ -269,6 +272,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
              : contribution.body}
           </p>
             )}
+          {!isInactive && (
           <button
             type="button"
             onClick={() => {
@@ -280,6 +284,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           >
             Reply
           </button>
+          )}
         </div>
         {childContributions.map((child) => (
           <ContributionThread key={child.id} contribution={child} depth={depth + 1} />

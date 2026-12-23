@@ -16,9 +16,9 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
       const newVotes = res.voteCount !== undefined ? res.voteCount : res.votes;
       const nextVoted = Boolean(res.hasUpvoted || res.viewerVote === 1);
       setOverride({ id: discussion.id, votes: newVotes, voted: nextVoted, saved });
-    } catch {
-       // Keep the existing vote state when the request fails.
-    }
+   } catch (err) {
+     alert(err.message || 'Failed to update upvote');
+   }
   };
 
   const handleSave = async () => {

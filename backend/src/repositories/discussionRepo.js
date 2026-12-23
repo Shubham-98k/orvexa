@@ -61,8 +61,34 @@ const getDiscussionRow = async (discussionId, viewerId, { lock = false, client =
 const loadContributions = async (discussionId, client = null) => {
   const execute = client ? client.query.bind(client) : query;
   const result = await execute(
-    `SELECT ${contributionColumns}, u.avatar AS "authorAvatar",
-            u.username AS "authorUsername"
+    `SELECT
+       ${contributionColumns.replace(
+         'dc.body',
+         `CASE
+            WHEN dc.status = 'active' THEN dc.body
+            ELSE 'Earlier contribution removed'
+          END AS body`
+       ).replace(
+         'COALESCE(dc.author_name, u.display_name) AS "authorName"',
+         `CASE
+            WHEN dc.status = 'active' THEN COALESCE(dc.author_name, u.display_name)
+            ELSE NULL
+          END AS "authorName"`
+       ).replace(
+         'COALESCE(dc.author_initials, u.initials) AS "authorInitials"',
+         `CASE
+            WHEN dc.status = 'active' THEN COALESCE(dc.author_initials, u.initials)
+            ELSE NULL
+          END AS "authorInitials"`
+       ).replace(
+         'COALESCE(dc.author_color, u.avatar_color) AS "authorColor"',
+         `CASE
+            WHEN dc.status = 'active' THEN COALESCE(dc.author_color, u.avatar_color)
+            ELSE NULL
+          END AS "authorColor"`
+       )},
+       CASE WHEN dc.status = 'active' THEN u.avatar ELSE NULL END AS "authorAvatar",
+       CASE WHEN dc.status = 'active' THEN u.username ELSE NULL END AS "authorUsername"
      FROM discussion_contributions dc
      JOIN users u ON u.id = dc.author_id
      WHERE dc.discussion_id = $1
@@ -135,6 +161,7 @@ export const getDiscussions = async ({
 export const getDiscussionDetail = async (discussionId, viewerId) => {
   const discussion = await getDiscussionRow(discussionId, viewerId);
   if (!discussion) return null;
+
   const [contributions, originPostResult] = await Promise.all([
     loadContributions(discussionId),
     discussion.originPostId
@@ -149,13 +176,15 @@ export const getDiscussionDetail = async (discussionId, viewerId) => {
       )
       : Promise.resolve({ rows: [] }),
   ]);
-const activeContributions = contributions.filter(
-  (contribution) => contribution.status === 'active'
-);
-const contributionCount = activeContributions.length;
-const contributorCount = new Set(
-  activeContributions.map(({ authorId }) => authorId)
-).size;
+
+  const activeContributions = contributions.filter(
+    (contribution) => contribution.status === 'active'
+  );
+  const contributionCount = activeContributions.length;
+  const contributorCount = new Set(
+    activeContributions.map(({ authorId }) => authorId)
+  ).size;
+
   return {
     discussion: {
       ...discussion,
@@ -495,11 +524,17 @@ if (existing.authorId !== userId) {
   return { error: 'Unauthorized to edit this discussion', status: 403 };
 }
 
-if (fields.title !== undefined && !String(fields.title).trim()) {
+if (
+  fields.title !== undefined &&
+  (typeof fields.title !== 'string' || !fields.title.trim())
+) {
   return { error: 'Discussion title is required', status: 400 };
 }
 
-if (fields.body !== undefined && !String(fields.body).trim()) {
+if (
+  fields.body !== undefined &&
+  (typeof fields.body !== 'string' || !fields.body.trim())
+) {
   return { error: 'Discussion body is required', status: 400 };
 }
 
