@@ -211,6 +211,7 @@ router.get('/admin/users', requireAuth, adminCtrl.getAdminUsers);
 router.get('/admin/users/:userId/content', requireAuth, adminCtrl.getAdminUserContent);
 router.patch('/admin/users/:userId/role', requireAuth, adminCtrl.updateUserRole);
 router.patch('/admin/users/:userId/status', requireAuth, adminCtrl.updateUserStatus);
+router.get('/admin/reports', requireAuth, adminCtrl.getAdminReports);
 router.patch('/admin/reports/:reportId', requireAuth, adminCtrl.updateReport);
 router.post('/reports', requireAuth, adminCtrl.submitReport);
 router.get('/dashboard/overview', requireAuth, dashboardCtrl.getDashboardOverview);

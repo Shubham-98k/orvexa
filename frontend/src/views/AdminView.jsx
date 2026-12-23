@@ -68,6 +68,7 @@ export default function AdminView() {
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState('all');
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState('');
   const [confirmUserAction, setConfirmUserAction] = useState(null);
   const [processingUserAction, setProcessingUserAction] = useState(false);
 
@@ -85,6 +86,12 @@ export default function AdminView() {
 
   // Moderation state
   const [reports, setReports] = useState([]);
+  const [reportsTotal, setReportsTotal] = useState(0);
+  const [reportPage, setReportPage] = useState(1);
+  const [reportsTotalPages, setReportsTotalPages] = useState(1);
+  const [loadingReports, setLoadingReports] = useState(false);
+  const [reportsError, setReportsError] = useState('');
+  const [reportActionError, setReportActionError] = useState('');
   const [reportFilter, setReportFilter] = useState('all');
   const [actioningReportId, setActioningReportId] = useState(null);
   const [appeals, setAppeals] = useState([]);
@@ -117,20 +124,44 @@ export default function AdminView() {
 
   const loadOverview = useCallback(() => {
     setLoading(true);
+    setError('');
     apiGet('/admin/overview')
       .then((data) => {
         setOverview(data);
-        if (data?.recentReports) setReports(data.recentReports);
+        if (data?.recentReports && activeTab !== 'reports') {
+          setReports(data.recentReports);
+        }
       })
       .catch((err) => setError(err.message || 'Failed to load admin data'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [activeTab]);
+
+  const loadReports = useCallback(() => {
+    setLoadingReports(true);
+    setReportsError('');
+    const params = new URLSearchParams({
+      page: String(reportPage),
+      limit: '10',
+    });
+    if (reportFilter && reportFilter !== 'all') {
+      params.set('status', reportFilter);
+    }
+    apiGet(`/admin/reports?${params.toString()}`)
+      .then((data) => {
+        setReports(data?.reports || []);
+        setReportsTotal(data?.total ?? 0);
+        setReportsTotalPages(data?.totalPages ?? Math.max(1, Math.ceil((data?.total ?? 0) / 10)));
+      })
+      .catch((err) => setReportsError(err.message || 'Failed to load moderation reports'))
+      .finally(() => setLoadingReports(false));
+  }, [reportFilter, reportPage]);
 
   const loadUsers = useCallback(() => {
     setLoadingUsers(true);
+    setUsersError('');
     apiGet(`/admin/users${userSearch ? `?q=${encodeURIComponent(userSearch)}` : ''}`)
       .then((data) => setAdminUsers(data?.users || []))
-      .catch((err) => console.warn('Failed to load users:', err.message))
+      .catch((err) => setUsersError(err.message || 'Failed to load users'))
       .finally(() => setLoadingUsers(false));
   }, [userSearch]);
 
@@ -141,6 +172,14 @@ export default function AdminView() {
     }, 0);
     return () => clearTimeout(t);
   }, [isStaff, loadOverview]);
+
+  useEffect(() => {
+    if (!isStaff || activeTab !== 'reports') return;
+    const t = setTimeout(() => {
+      loadReports();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [isStaff, activeTab, loadReports]);
 
   useEffect(() => {
     if (!isStaff || activeTab !== 'users') return;
@@ -214,6 +253,7 @@ export default function AdminView() {
 
   const handleReportAction = async (report, { action, reason }) => {
     setActioningReportId(report.id);
+    setReportActionError('');
     try {
       const body =
         action === 'remove_content'
@@ -232,9 +272,16 @@ export default function AdminView() {
         )
       );
       loadOverview();
+      if (activeTab === 'reports') loadReports();
       return true;
     } catch (err) {
-      alert(err.message || 'Failed to update report');
+      if (err?.status === 409) {
+        setReportActionError('Another reviewer already updated this report.');
+        loadReports();
+        loadOverview();
+      } else {
+        setReportActionError(err.message || 'Failed to update report');
+      }
       return false;
     } finally {
       setActioningReportId(null);
@@ -610,8 +657,15 @@ export default function AdminView() {
         <main className="flex-1 p-4 sm:p-6">
           <div className="mx-auto max-w-6xl space-y-6">
             {error && (
-              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-                {error}
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                <span>{error}</span>
+                <button
+                  type="button"
+                  onClick={loadOverview}
+                  className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             )}
 
@@ -1004,6 +1058,19 @@ export default function AdminView() {
                     </div>
                   </div>
 
+                  {usersError && (
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                      <span>{usersError}</span>
+                      <button
+                        type="button"
+                        onClick={loadUsers}
+                        className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+
                   {loadingUsers ? (
                     <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800">
                       {[1, 2, 3, 4].map((idx) => (
@@ -1079,7 +1146,7 @@ export default function AdminView() {
                               </button>
                             )}
 
-                            {u.id !== user.id && (
+                            {isAdmin && u.id !== user.id && (
                               <button
                                 type="button"
                                 onClick={() => handleToggleUserStatus(u)}
@@ -1102,12 +1169,9 @@ export default function AdminView() {
             })()}
 
             {/* MODERATION REPORTS TAB */}
-            {activeTab === 'reports' && (() => {
-              const filteredReports = reports.filter((r) =>
-                reportFilter === 'all' ? true : r.status === reportFilter
-              );
-              return (
-                <div className="space-y-4">
+            {activeTab === 'reports' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
                       <Flag className="h-5 w-5" />
@@ -1117,22 +1181,28 @@ export default function AdminView() {
                         Moderation Queue
                       </h1>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Review reported content, dismiss false flags, or remove violating items.
+                        Review reported content, dismiss false flags, or remove violating items. Total: {reportsTotal}
                       </p>
                     </div>
                   </div>
+                </div>
 
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       { key: 'all', label: 'All Reports' },
                       { key: 'pending', label: 'Pending' },
+                      { key: 'in_review', label: 'In Review' },
                       { key: 'actioned', label: 'Actioned' },
                       { key: 'dismissed', label: 'Dismissed' },
                     ].map((f) => (
                       <button
                         key={f.key}
                         type="button"
-                        onClick={() => setReportFilter(f.key)}
+                        onClick={() => {
+                          setReportFilter(f.key);
+                          setReportPage(1);
+                        }}
                         className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
                           reportFilter === f.key
                             ? 'bg-teal-600 text-white'
@@ -1143,50 +1213,113 @@ export default function AdminView() {
                       </button>
                     ))}
                   </div>
-
-                  {activeInspectedPost && !inspectingUser && (
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-rose-500">Reported post preview</span>
-                        <button
-                          type="button"
-                          onClick={() => setActiveInspectedPost(null)}
-                          className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-                        >
-                          Close
-                        </button>
-                      </div>
-                      <div className="max-w-[596px]">
-                        <PostCard
-                          post={activeInspectedPost}
-                          initialCommentsOpen={true}
-                          onPostUpdated={setActiveInspectedPost}
-                          onPostDeleted={() => setActiveInspectedPost(null)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {filteredReports.length === 0 ? (
-                    <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                      ✓ All clear! No moderation reports in this view.
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {filteredReports.map((report) => (
-                        <ReportModerationCard
-                          key={report.id}
-                          report={report}
-                          busy={actioningReportId === report.id}
-                          onOpenPost={handleOpenReportedPost}
-                          onAction={handleReportAction}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    Total: {reportsTotal}
+                  </span>
                 </div>
-              );
-            })()}
+
+                {reportActionError && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                    <span>{reportActionError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setReportActionError('')}
+                      className="text-xs underline cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+
+                {reportsError && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                    <span>{reportsError}</span>
+                    <button
+                      type="button"
+                      onClick={loadReports}
+                      className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {activeInspectedPost && !inspectingUser && (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-rose-500">Reported post preview</span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveInspectedPost(null)}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <div className="max-w-[596px]">
+                      <PostCard
+                        post={activeInspectedPost}
+                        initialCommentsOpen={true}
+                        onPostUpdated={setActiveInspectedPost}
+                        onPostDeleted={() => setActiveInspectedPost(null)}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {loadingReports ? (
+                  <div className="space-y-3">
+                    {[1, 2, 3].map((n) => (
+                      <div
+                        key={n}
+                        className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#11161c]"
+                      />
+                    ))}
+                  </div>
+                ) : reports.length === 0 ? (
+                  <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                    ✓ All clear! No moderation reports in this view.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {reports.map((report) => (
+                      <ReportModerationCard
+                        key={report.id}
+                        report={report}
+                        busy={actioningReportId === report.id}
+                        onOpenPost={handleOpenReportedPost}
+                        onAction={handleReportAction}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Pagination Bar */}
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-[#11161c]">
+                  <span className="font-medium text-slate-500 dark:text-slate-400">
+                    Page {reportPage} of {reportsTotalPages} • Total {reportsTotal}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={reportPage <= 1 || loadingReports}
+                      onClick={() => setReportPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reportPage >= reportsTotalPages || loadingReports}
+                      onClick={() => setReportPage((p) => Math.min(reportsTotalPages, p + 1))}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* ROLES & PERMISSIONS TAB */}
             {activeTab === 'roles' && (
@@ -1222,7 +1355,7 @@ export default function AdminView() {
                           ['Review Global Moderation Queue', true, true, false, false],
                           ['Review Circle-Level Reports', true, false, true, true],
                           ['Remove / Hide Violating Content', true, true, true, true],
-                          ['Suspend & Reactivate User Accounts', true, true, false, false],
+                          ['Suspend & Reactivate User Accounts', true, false, false, false],
                           ['Appoint or Remove Platform Admins', true, false, false, false],
                           ['View Platform Audit Trail', true, true, false, false],
                         ].map(([label, pAdmin, pMod, cAdmin, cMod]) => (

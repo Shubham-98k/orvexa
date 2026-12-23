@@ -682,6 +682,13 @@ export const resolveCircleReport = async (req, res, next) => {
       );
       const report = found.rows[0];
       if (!report) return { error: 'Circle report not found', status: 404 };
+      if (['actioned', 'dismissed'].includes(report.status)) {
+        return {
+          error: 'Another reviewer already updated this report.',
+          status: 409,
+          code: 'REPORT_ALREADY_DECIDED',
+        };
+      }
       const removal = isRemoval
         ? await removeReportedContentSql(client, report, req.user, reason, circle.id)
         : null;

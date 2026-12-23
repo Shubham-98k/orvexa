@@ -180,6 +180,45 @@ export const getAdminOverview = async (req, res, next) => {
   }
 };
 
+export const getAdminReports = async (req, res, next) => {
+  try {
+    if (!isStaff(req.user)) return res.status(403).json({ error: 'Staff access required' });
+    const page = parsePage(req.query.page, 1, Number.MAX_SAFE_INTEGER);
+    const limit = parsePage(req.query.limit, 10, 100);
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const status = rawStatus && rawStatus !== 'all' ? rawStatus : null;
+    if (status && !['pending', 'in_review', 'actioned', 'dismissed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid report status filter' });
+    }
+    const [reports, totalResult] = await Promise.all([
+      query(
+        `SELECT ${reportSelect}
+         FROM reports r JOIN users u ON u.id = r.reporter_id
+         WHERE r.circle_id IS NULL AND ($1::text IS NULL OR r.status = $1)
+         ORDER BY r.created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [status, limit, (page - 1) * limit]
+      ),
+      query(
+        `SELECT COUNT(*)::int AS total
+         FROM reports r
+         WHERE r.circle_id IS NULL AND ($1::text IS NULL OR r.status = $1)`,
+        [status]
+      ),
+    ]);
+    const total = totalResult.rows[0].total;
+    res.json({
+      reports: reports.rows,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const getAdminUsers = async (req, res, next) => {
   try {
     if (!isStaff(req.user)) return res.status(403).json({ error: 'Staff access required' });
@@ -433,7 +472,7 @@ export const updateUserStatus = async (req, res, next) => {
 
 export const updateReport = async (req, res, next) => {
   try {
-    if (!['admin', 'moderator'].includes(req.user?.platformRole)) {
+    if (!isStaff(req.user)) {
       return res.status(403).json({ error: 'Moderation privileges required' });
     }
     const { reportId } = req.params;
@@ -461,6 +500,13 @@ export const updateReport = async (req, res, next) => {
       if (!report) return { error: 'Report not found', statusCode: 404 };
       if (report.circleId) {
         return { error: 'Circle reports must be handled by that Circle’s moderators', statusCode: 403 };
+      }
+      if (['actioned', 'dismissed'].includes(report.status)) {
+        return {
+          error: 'Another reviewer already updated this report.',
+          statusCode: 409,
+          code: 'REPORT_ALREADY_DECIDED',
+        };
       }
       const removal = removeContent
         ? await removeGlobalReportedContent(client, report, req.user, reason)
@@ -499,7 +545,12 @@ export const updateReport = async (req, res, next) => {
         ...(removal ? { removedStatus: removal.newStatus } : {}),
       };
     });
-    if (result.error) return res.status(result.statusCode).json({ error: result.error });
+    if (result.error) {
+      return res.status(result.statusCode).json({
+        error: result.error,
+        ...(result.code ? { code: result.code } : {}),
+      });
+    }
     res.json({ success: true, ...result });
   } catch (err) {
     next(err);
