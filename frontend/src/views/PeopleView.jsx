@@ -49,6 +49,10 @@ export default function PeopleView() {
             : p
         )
       );
+      const refreshed = await apiGet(`/users?q=${encodeURIComponent(searchQuery)}`);
+      const raw = refreshed?.users || [];
+      const filtered = user ? raw.filter((p) => p.id !== user.id && p.username !== user.username) : raw;
+      setPeople(filtered);
     } catch (err) {
       alert(err.message || 'Action failed');
     }

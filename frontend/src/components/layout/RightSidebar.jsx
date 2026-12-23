@@ -68,20 +68,20 @@ export default function RightSidebar({
 
   useEffect(() => {
     let active = true;
+    setPeople([]);
+    setFollowingMap({});
     Promise.all([
       apiGet('/users?limit=6').catch(() => null),
       apiGet('/circles').catch(() => null),
     ])
       .then(([usersRes, circlesRes]) => {
         if (!active) return;
-        if (usersRes?.users && usersRes.users.length > 0) {
-          const eligible = usersRes.users
-            .filter((u) => u.id !== user?.id && u.username !== user?.username)
-            .slice(0, 5);
-          if (eligible.length > 0) {
-            setPeople(eligible);
-          }
-        }
+        const eligible = Array.isArray(usersRes?.users)
+          ? usersRes.users
+              .filter((u) => u.id !== user?.id && u.username !== user?.username)
+              .slice(0, 5)
+          : [];
+        setPeople(eligible);
         const rawCircles = circlesRes?.circles || circlesRes?.discoverCircles || [];
         if (rawCircles.length > 0) {
           setCircles(rawCircles.slice(0, 3));

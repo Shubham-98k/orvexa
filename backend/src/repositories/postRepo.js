@@ -162,7 +162,7 @@ export const getPostDetail = async (postId, viewerId) => {
       ...reply,
       authorAvatar: reply.authorAvatar || '',
       authorUsername: reply.authorUsername || '',
-      authorHeadline: reply.authorHeadline || '',
+      authorHeadline: reply.authorHeadline ?? null,
     })),
   };
 };

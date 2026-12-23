@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Avatar from '../components/common/Avatar';
 import PostCard from '../components/discover/PostCard';
@@ -62,6 +62,19 @@ export default function ProfileView() {
     }
   };
 
+  const applyProfileResponse = useCallback((res) => {
+    const u = res?.user || res;
+    setProfileData(u);
+    setPosts(res?.posts || []);
+    setDiscussions(res?.discussions || []);
+    setKnowledge(res?.knowledge || []);
+    setHeadline(u.headline || '');
+    setBio(u.bio || '');
+    setIsFollowing(Boolean(u.isFollowing));
+    setFollowersCount(u.followersCount || 0);
+    setError(null);
+  }, []);
+
   useEffect(() => {
     if (!effectiveUsername) return undefined;
     let active = true;
@@ -69,16 +82,7 @@ export default function ProfileView() {
     apiGet(`/users/${effectiveUsername}`)
       .then((res) => {
         if (!active) return;
-        const u = res?.user || res;
-        setProfileData(u);
-        setPosts(res?.posts || []);
-        setDiscussions(res?.discussions || []);
-        setKnowledge(res?.knowledge || []);
-        setHeadline(u.headline || '');
-        setBio(u.bio || '');
-        setIsFollowing(Boolean(u.isFollowing));
-        setFollowersCount(u.followersCount || 0);
-        setError(null);
+        applyProfileResponse(res);
       })
       .catch((err) => {
         if (active) setError(err.message || 'User not found');
@@ -90,7 +94,7 @@ export default function ProfileView() {
     return () => {
       active = false;
     };
-  }, [effectiveUsername]);
+  }, [effectiveUsername, applyProfileResponse]);
 
   const handleSaveProfile = async () => {
     setSaving(true);
@@ -114,6 +118,8 @@ export default function ProfileView() {
       const res = await apiPost(`/users/${profileData.id}/follow`, {});
       setIsFollowing(res.isFollowing);
       setFollowersCount(res.followersCount);
+      const refreshed = await apiGet(`/users/${effectiveUsername}`);
+      applyProfileResponse(refreshed);
     } catch (err) {
       alert(err.message || 'Follow action failed');
     }

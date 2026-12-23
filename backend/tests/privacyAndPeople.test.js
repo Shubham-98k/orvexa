@@ -5,7 +5,8 @@ import { query, closePool } from '../src/db/client.js';
 import { getUserByUsername, searchUsers } from '../src/controllers/userController.js';
 import { getPublicUserByUsername } from '../src/controllers/publicController.js';
 import { forgotPassword } from '../src/controllers/authController.js';
-import { getPosts, getPostDetail } from '../src/repositories/postRepo.js';
+import { getPosts, getPostDetail, getPostReplies } from '../src/repositories/postRepo.js';
+import { toggleUserFollow } from '../src/repositories/userRepo.js';
 
 dotenv.config();
 
@@ -22,6 +23,119 @@ const createRes = () => ({
   },
 });
 
+const assertProfileVisibility = async ({
+  ownerId,
+  ownerUsername,
+  secretHeadline,
+  secretBio,
+  createdPostId,
+  createdReplyId,
+  roles,
+  label,
+}) => {
+  for (const [role, viewerId, expectVisible] of roles) {
+    const userRes = createRes();
+    await getUserByUsername(
+      { params: { username: ownerUsername }, user: viewerId ? { id: viewerId } : null },
+      userRes
+    );
+    assert.equal(userRes.statusCode, 200);
+    assert.equal(
+      userRes.body.user.headline,
+      expectVisible ? secretHeadline : null,
+      `${label} /api/users/:username (${role}) headline`
+    );
+    assert.equal(
+      userRes.body.user.bio,
+      expectVisible ? secretBio : null,
+      `${label} /api/users/:username (${role}) bio`
+    );
+
+    const publicRes = createRes();
+    await getPublicUserByUsername(
+      { params: { username: ownerUsername }, user: viewerId ? { id: viewerId } : null },
+      publicRes,
+      (err) => { throw err; }
+    );
+    assert.equal(publicRes.statusCode, 200);
+    assert.equal(
+      publicRes.body.user.headline,
+      expectVisible ? secretHeadline : null,
+      `${label} /api/public/users/:username (${role}) headline`
+    );
+    assert.equal(
+      publicRes.body.user.bio,
+      expectVisible ? secretBio : null,
+      `${label} /api/public/users/:username (${role}) bio`
+    );
+
+    // Search by @username
+    const atSearchRes = createRes();
+    await searchUsers(
+      { query: { q: `@${ownerUsername}` }, user: viewerId ? { id: viewerId } : null },
+      atSearchRes
+    );
+    assert.equal(atSearchRes.statusCode, 200);
+    const foundByAt = atSearchRes.body.users.find((u) => u.id === ownerId);
+    assert.ok(foundByAt, `@username search should find user for ${role}`);
+    assert.equal(
+      foundByAt.headline,
+      expectVisible ? secretHeadline : null,
+      `${label} search (${role}) headline`
+    );
+    assert.equal(
+      foundByAt.bio,
+      expectVisible ? secretBio : null,
+      `${label} search (${role}) bio`
+    );
+
+    // Search by headline
+    const headlineSearchRes = createRes();
+    await searchUsers(
+      { query: { q: secretHeadline }, user: viewerId ? { id: viewerId } : null },
+      headlineSearchRes
+    );
+    assert.equal(headlineSearchRes.statusCode, 200);
+    const foundByHeadline = headlineSearchRes.body.users.find((u) => u.id === ownerId);
+    assert.equal(Boolean(foundByHeadline), expectVisible, `${label} headline search (${role})`);
+
+    // Post & reply authorHeadline
+    const posts = await getPosts({ viewerId, limit: 20, offset: 0 });
+    const post = posts.find((p) => p.id === createdPostId);
+    assert.ok(post, `post should appear in feed for ${role}`);
+    assert.equal(
+      post.authorHeadline,
+      expectVisible ? secretHeadline : null,
+      `${label} post authorHeadline (${role})`
+    );
+
+    const detail = await getPostDetail(createdPostId, viewerId);
+    assert.ok(detail?.post, `post detail should load for ${role}`);
+    assert.equal(
+      detail.post.authorHeadline,
+      expectVisible ? secretHeadline : null,
+      `${label} post detail authorHeadline (${role})`
+    );
+
+    const detailReply = detail.replies.find((r) => r.id === createdReplyId);
+    assert.ok(detailReply, `reply should appear in post detail for ${role}`);
+    assert.equal(
+      detailReply.authorHeadline,
+      expectVisible ? secretHeadline : null,
+      `${label} post detail reply authorHeadline (${role})`
+    );
+
+    const repliesRes = await getPostReplies(createdPostId, viewerId);
+    const reply = repliesRes?.replies.find((r) => r.id === createdReplyId);
+    assert.ok(reply, `reply should appear in getPostReplies for ${role}`);
+    assert.equal(
+      reply.authorHeadline,
+      expectVisible ? secretHeadline : null,
+      `${label} getPostReplies authorHeadline (${role})`
+    );
+  }
+};
+
 const run = async () => {
   const suffix = crypto.randomBytes(4).toString('hex');
   const ownerUsername = `privowner_${suffix}`;
@@ -32,6 +146,7 @@ const run = async () => {
   const ownerEmail = `${ownerUsername}@example.com`;
   const createdUserIds = [];
   let createdPostId = null;
+  let createdReplyId = null;
 
   try {
     const ownerInsert = await query(
@@ -77,119 +192,133 @@ const run = async () => {
     );
     createdPostId = postInsert.rows[0].id;
 
+    const replyInsert = await query(
+      `INSERT INTO post_replies (post_id, author_id, body)
+       VALUES ($1, $2, 'Privacy Test Reply')
+       RETURNING id::text AS id`,
+      [createdPostId, ownerId]
+    );
+    createdReplyId = replyInsert.rows[0].id;
+
     // 1. PRIVATE profile visibility
-    for (const [role, viewerId, expectVisible] of [
-      ['owner', ownerId, true],
-      ['follower', followerId, false],
-      ['non-follower', nonFollowerId, false],
-      ['guest', null, false],
-    ]) {
-      const userRes = createRes();
-      await getUserByUsername(
-        { params: { username: ownerUsername }, user: viewerId ? { id: viewerId } : null },
-        userRes
-      );
-      assert.equal(userRes.statusCode, 200);
-      assert.equal(userRes.body.user.headline, expectVisible ? secretHeadline : null, `private /api/users/:username (${role}) headline`);
-      assert.equal(userRes.body.user.bio, expectVisible ? secretBio : null, `private /api/users/:username (${role}) bio`);
+    await assertProfileVisibility({
+      ownerId,
+      ownerUsername,
+      secretHeadline,
+      secretBio,
+      createdPostId,
+      createdReplyId,
+      label: 'private',
+      roles: [
+        ['owner', ownerId, true],
+        ['follower', followerId, false],
+        ['non-follower', nonFollowerId, false],
+        ['guest', null, false],
+      ],
+    });
 
-      const publicRes = createRes();
-      await getPublicUserByUsername(
-        { params: { username: ownerUsername }, user: viewerId ? { id: viewerId } : null },
-        publicRes,
-        (err) => { throw err; }
-      );
-      assert.equal(publicRes.statusCode, 200);
-      assert.equal(publicRes.body.user.headline, expectVisible ? secretHeadline : null, `private /api/public/users/:username (${role}) headline`);
-      assert.equal(publicRes.body.user.bio, expectVisible ? secretBio : null, `private /api/public/users/:username (${role}) bio`);
-
-      // Search by @username
-      const atSearchRes = createRes();
-      await searchUsers(
-        { query: { q: `@${ownerUsername}` }, user: viewerId ? { id: viewerId } : null },
-        atSearchRes
-      );
-      assert.equal(atSearchRes.statusCode, 200);
-      const foundByAt = atSearchRes.body.users.find((u) => u.id === ownerId);
-      assert.ok(foundByAt, `@username search should find user for ${role}`);
-      assert.equal(foundByAt.headline, expectVisible ? secretHeadline : null, `private search (${role}) headline`);
-      assert.equal(foundByAt.bio, expectVisible ? secretBio : null, `private search (${role}) bio`);
-
-      // Search by hidden headline
-      const headlineSearchRes = createRes();
-      await searchUsers(
-        { query: { q: secretHeadline }, user: viewerId ? { id: viewerId } : null },
-        headlineSearchRes
-      );
-      assert.equal(headlineSearchRes.statusCode, 200);
-      const foundByHeadline = headlineSearchRes.body.users.find((u) => u.id === ownerId);
-      assert.equal(Boolean(foundByHeadline), expectVisible, `private headline search (${role})`);
-
-      // Post authorHeadline (feed + detail)
-      const posts = await getPosts({ viewerId, limit: 20, offset: 0 });
-      const post = posts.find((p) => p.id === createdPostId);
-      assert.ok(post, `post should appear in feed for ${role}`);
-      assert.equal(post.authorHeadline, expectVisible ? secretHeadline : null, `private post authorHeadline (${role})`);
-
-      const detail = await getPostDetail(createdPostId, viewerId);
-      assert.ok(detail?.post, `post detail should load for ${role}`);
-      assert.equal(detail.post.authorHeadline, expectVisible ? secretHeadline : null, `private post detail authorHeadline (${role})`);
-    }
-
-    // 2. FOLLOWERS-ONLY profile visibility
+    // 2. FOLLOWERS-ONLY profile visibility (while following)
     await query(`UPDATE users SET privacy_profile_visibility = 'followers' WHERE id = $1`, [ownerId]);
+    await assertProfileVisibility({
+      ownerId,
+      ownerUsername,
+      secretHeadline,
+      secretBio,
+      createdPostId,
+      createdReplyId,
+      label: 'followers',
+      roles: [
+        ['owner', ownerId, true],
+        ['follower', followerId, true],
+        ['non-follower', nonFollowerId, false],
+        ['guest', null, false],
+      ],
+    });
 
-    for (const [role, viewerId, expectVisible] of [
-      ['owner', ownerId, true],
-      ['follower', followerId, true],
-      ['non-follower', nonFollowerId, false],
-      ['guest', null, false],
-    ]) {
-      const userRes = createRes();
-      await getUserByUsername(
-        { params: { username: ownerUsername }, user: viewerId ? { id: viewerId } : null },
-        userRes
-      );
-      assert.equal(userRes.body.user.headline, expectVisible ? secretHeadline : null, `followers /api/users/:username (${role}) headline`);
-      assert.equal(userRes.body.user.bio, expectVisible ? secretBio : null, `followers /api/users/:username (${role}) bio`);
+    // 3. FOLLOWERS-ONLY profile visibility AFTER unfollowing
+    const unfollowResult = await toggleUserFollow(followerId, ownerId);
+    assert.equal(unfollowResult.isFollowing, false);
+    await assertProfileVisibility({
+      ownerId,
+      ownerUsername,
+      secretHeadline,
+      secretBio,
+      createdPostId,
+      createdReplyId,
+      label: 'followers-after-unfollow',
+      roles: [
+        ['owner', ownerId, true],
+        ['former-follower', followerId, false],
+        ['non-follower', nonFollowerId, false],
+        ['guest', null, false],
+      ],
+    });
 
-      const publicRes = createRes();
-      await getPublicUserByUsername(
-        { params: { username: ownerUsername }, user: viewerId ? { id: viewerId } : null },
-        publicRes,
-        (err) => { throw err; }
-      );
-      assert.equal(publicRes.body.user.headline, expectVisible ? secretHeadline : null, `followers /api/public/users/:username (${role}) headline`);
-      assert.equal(publicRes.body.user.bio, expectVisible ? secretBio : null, `followers /api/public/users/:username (${role}) bio`);
+    // 4. PUBLIC profile visibility
+    await query(`UPDATE users SET privacy_profile_visibility = 'public' WHERE id = $1`, [ownerId]);
+    await assertProfileVisibility({
+      ownerId,
+      ownerUsername,
+      secretHeadline,
+      secretBio,
+      createdPostId,
+      createdReplyId,
+      label: 'public',
+      roles: [
+        ['owner', ownerId, true],
+        ['follower', followerId, true],
+        ['non-follower', nonFollowerId, true],
+        ['guest', null, true],
+      ],
+    });
 
-      const headlineSearchRes = createRes();
-      await searchUsers(
-        { query: { q: secretHeadline }, user: viewerId ? { id: viewerId } : null },
-        headlineSearchRes
-      );
-      const foundByHeadline = headlineSearchRes.body.users.find((u) => u.id === ownerId);
-      assert.equal(Boolean(foundByHeadline), expectVisible, `followers headline search (${role})`);
+    // 5. Forgot password must NOT log the actual reset token anywhere
+    const loggedChunks = [];
+    const originalMethods = {
+      log: console.log,
+      info: console.info,
+      warn: console.warn,
+      error: console.error,
+    };
+    for (const method of Object.keys(originalMethods)) {
+      console[method] = (...args) => {
+        loggedChunks.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+      };
     }
 
-    // 3. Forgot password must NOT log the reset token
-    const loggedLines = [];
-    const originalLog = console.log;
-    console.log = (...args) => loggedLines.push(args.join(' '));
     try {
       const forgotRes = createRes();
       await forgotPassword({ body: { email: ownerEmail } }, forgotRes, (err) => { throw err; });
       assert.equal(forgotRes.statusCode, 200);
-      assert.equal(
-        loggedLines.some((line) => line.toLowerCase().includes('reset token')),
-        false,
-        'forgotPassword must not log password reset tokens'
+
+      const tokenRow = await query(
+        `SELECT reset_password_token AS "tokenHash" FROM users WHERE id = $1`,
+        [ownerId]
       );
+      const expectedTokenHash = tokenRow.rows[0]?.tokenHash;
+      assert.ok(expectedTokenHash, 'reset_password_token hash should be saved in DB');
+
+      const allLogs = loggedChunks.join('\n');
+      const hexCandidates = allLogs.match(/[a-f0-9]{64}/gi) || [];
+      for (const candidate of hexCandidates) {
+        const candidateHash = crypto.createHash('sha256').update(candidate).digest('hex');
+        assert.notEqual(
+          candidateHash,
+          expectedTokenHash,
+          'forgotPassword must never log the actual password reset token'
+        );
+      }
     } finally {
-      console.log = originalLog;
+      for (const [method, fn] of Object.entries(originalMethods)) {
+        console[method] = fn;
+      }
     }
 
-    console.log('All privacy, search, @username, and reset-token log checks passed.');
+    console.log('All privacy, reply headline, unfollow, search, @username, and reset-token log checks passed.');
   } finally {
+    if (createdReplyId) {
+      await query(`DELETE FROM post_replies WHERE id = $1`, [createdReplyId]);
+    }
     if (createdPostId) {
       await query(`DELETE FROM posts WHERE id = $1`, [createdPostId]);
     }
