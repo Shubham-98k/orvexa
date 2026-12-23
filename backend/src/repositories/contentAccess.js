@@ -2,6 +2,23 @@ import { query } from '../db/client.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+export const canViewProfileDetailsSql = (userAlias, viewerParam) => `
+  (
+    COALESCE(${userAlias}.privacy_profile_visibility, 'public') = 'public'
+    OR ${userAlias}.id = $${viewerParam}
+    OR (
+      ${userAlias}.privacy_profile_visibility = 'followers'
+      AND $${viewerParam}::uuid IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM user_followers visible_profile_follow
+        WHERE visible_profile_follow.follower_id = $${viewerParam}
+          AND visible_profile_follow.following_id = ${userAlias}.id
+      )
+    )
+  )
+`;
+
 export const accessibleContentSql = (tableAlias, viewerParam) => `
   (
     ${tableAlias}.circle_id IS NULL
