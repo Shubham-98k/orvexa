@@ -10,7 +10,10 @@ const pageParams = (input) => {
 };
 const respondError = (res, result) => {
   if (!result?.error) return false;
-  res.status(result.status).json({ error: result.error });
+  res.status(result.status).json({
+    error: result.error,
+    ...(result.code ? { code: result.code } : {}),
+  });
   return true;
 };
 
@@ -682,6 +685,13 @@ export const resolveCircleReport = async (req, res, next) => {
       );
       const report = found.rows[0];
       if (!report) return { error: 'Circle report not found', status: 404 };
+      if (['actioned', 'dismissed'].includes(report.status)) {
+        return {
+          error: 'Another reviewer already updated this report.',
+          status: 409,
+          code: 'REPORT_ALREADY_DECIDED',
+        };
+      }
       const removal = isRemoval
         ? await removeReportedContentSql(client, report, req.user, reason, circle.id)
         : null;

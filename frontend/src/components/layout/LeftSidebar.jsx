@@ -13,6 +13,7 @@ import {
   PinOff,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { getDashboardLabels } from '../../utils/dashboardLabels';
 
 const LEFT_SIDEBAR_PINNED_KEY = 'orvexa_left_sidebar_pinned';
 const noop = () => {};
@@ -26,6 +27,7 @@ export default function LeftSidebar({
   onMouseLeave = () => {},
 }) {
   const { user } = useAuth();
+  const staffLabels = getDashboardLabels(user);
   const location = useLocation();
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(
@@ -153,13 +155,11 @@ export default function LeftSidebar({
             </NavLink>
           )}
 
-          {isStaff && (
-            <NavLink to="/admin" className={navLinkClass} onClick={onCloseMobile} title="Admin Dashboard">
+          {isStaff && staffLabels && (
+            <NavLink to="/admin" className={navLinkClass} onClick={onCloseMobile} title={staffLabels.title}>
               <LayoutDashboard className="w-5 h-5" strokeWidth={2} style={{ color: 'var(--accent-ink)' }} />
               <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
-                {user?.platformRole === 'moderator' || user?.role === 'moderator'
-                  ? 'Moderation'
-                  : 'Admin Dashboard'}
+                {staffLabels.title}
               </span>
             </NavLink>
           )}
