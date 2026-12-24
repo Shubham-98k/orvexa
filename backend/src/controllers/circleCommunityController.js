@@ -10,7 +10,10 @@ const pageParams = (input) => {
 };
 const respondError = (res, result) => {
   if (!result?.error) return false;
-  res.status(result.status).json({ error: result.error });
+  res.status(result.status).json({
+    error: result.error,
+    ...(result.code ? { code: result.code } : {}),
+  });
   return true;
 };
 

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { getDashboardLabels } from '../utils/dashboardLabels';
 import { apiGet, apiPatch, apiDelete } from '../api/client';
 import PostCard from '../components/discover/PostCard';
 import { FeedSkeleton } from '../components/discover/FeedSkeleton';
@@ -33,12 +34,14 @@ import {
   MessageSquare,
   Activity,
   ArrowRight,
+  Scale,
 } from 'lucide-react';
 
 const TAB_TITLES = {
   overview: 'Overview',
   analytics: 'Analytics',
   reports: 'Moderation Queue',
+  appeals: 'Content Appeals',
   users: 'User Management',
   roles: 'Roles & Permissions',
   audit: 'Audit Logs',
@@ -50,6 +53,11 @@ export default function AdminView() {
   const isAdmin = user?.role === 'admin' || user?.platformRole === 'admin';
   const isModerator = user?.role === 'moderator' || user?.platformRole === 'moderator';
   const isStaff = isAdmin || isModerator;
+  const labels = getDashboardLabels(user) || {
+    title: 'Admin Dashboard',
+    overview: 'Admin Overview',
+    badge: 'Platform Admin',
+  };
 
   const [activeTab, setActiveTab] = useState('overview');
   const [overview, setOverview] = useState(null);
@@ -63,10 +71,13 @@ export default function AdminView() {
   const [cmdQuery, setCmdQuery] = useState('');
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
 
-  // User management state
+  // User management state (server-side pagination & filtering)
   const [adminUsers, setAdminUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState('all');
+  const [userPage, setUserPage] = useState(1);
+  const [usersTotal, setUsersTotal] = useState(0);
+  const [usersTotalPages, setUsersTotalPages] = useState(1);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState('');
   const [confirmUserAction, setConfirmUserAction] = useState(null);
@@ -84,7 +95,7 @@ export default function AdminView() {
   const [deleting, setDeleting] = useState(false);
   const [activeInspectedPost, setActiveInspectedPost] = useState(null);
 
-  // Moderation state
+  // Moderation queue state (kept separate from overview.recentReports)
   const [reports, setReports] = useState([]);
   const [reportsTotal, setReportsTotal] = useState(0);
   const [reportPage, setReportPage] = useState(1);
@@ -94,7 +105,12 @@ export default function AdminView() {
   const [reportActionError, setReportActionError] = useState('');
   const [reportFilter, setReportFilter] = useState('all');
   const [actioningReportId, setActioningReportId] = useState(null);
+  const reportsReqIdRef = useRef(0);
+
+  // Content Appeals state
   const [appeals, setAppeals] = useState([]);
+  const [loadingAppeals, setLoadingAppeals] = useState(false);
+  const [appealsError, setAppealsError] = useState('');
   const [appealActionId, setAppealActionId] = useState(null);
 
   const toggleTheme = () => {
@@ -122,21 +138,27 @@ export default function AdminView() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    if (!isStaff) return;
+    document.title = `${labels.title} | Orvexa`;
+    return () => {
+      document.title = 'Orvexa';
+    };
+  }, [isStaff, labels.title]);
+
   const loadOverview = useCallback(() => {
     setLoading(true);
     setError('');
     apiGet('/admin/overview')
       .then((data) => {
         setOverview(data);
-        if (data?.recentReports && activeTab !== 'reports') {
-          setReports(data.recentReports);
-        }
       })
       .catch((err) => setError(err.message || 'Failed to load admin data'))
       .finally(() => setLoading(false));
-  }, [activeTab]);
+  }, []);
 
   const loadReports = useCallback(() => {
+    const reqId = ++reportsReqIdRef.current;
     setLoadingReports(true);
     setReportsError('');
     const params = new URLSearchParams({
@@ -148,22 +170,63 @@ export default function AdminView() {
     }
     apiGet(`/admin/reports?${params.toString()}`)
       .then((data) => {
-        setReports(data?.reports || []);
-        setReportsTotal(data?.total ?? 0);
-        setReportsTotalPages(data?.totalPages ?? Math.max(1, Math.ceil((data?.total ?? 0) / 10)));
+        if (reqId !== reportsReqIdRef.current) return;
+        const rows = data?.reports || [];
+        const total = data?.total ?? 0;
+        const totalPages = data?.totalPages ?? Math.max(1, Math.ceil(total / 10));
+        if (rows.length === 0 && reportPage > 1 && total > 0) {
+          setReportPage(Math.max(1, totalPages));
+          return;
+        }
+        setReports(rows);
+        setReportsTotal(total);
+        setReportsTotalPages(totalPages);
       })
-      .catch((err) => setReportsError(err.message || 'Failed to load moderation reports'))
-      .finally(() => setLoadingReports(false));
+      .catch((err) => {
+        if (reqId !== reportsReqIdRef.current) return;
+        setReportsError(err.message || 'Failed to load moderation reports');
+      })
+      .finally(() => {
+        if (reqId === reportsReqIdRef.current) {
+          setLoadingReports(false);
+        }
+      });
   }, [reportFilter, reportPage]);
 
   const loadUsers = useCallback(() => {
     setLoadingUsers(true);
     setUsersError('');
-    apiGet(`/admin/users${userSearch ? `?q=${encodeURIComponent(userSearch)}` : ''}`)
-      .then((data) => setAdminUsers(data?.users || []))
+    const params = new URLSearchParams({
+      page: String(userPage),
+      limit: '20',
+    });
+    if (userSearch.trim()) {
+      params.set('q', userSearch.trim());
+    }
+    if (['admin', 'moderator', 'user'].includes(userFilter)) {
+      params.set('role', userFilter);
+    } else if (userFilter === 'suspended') {
+      params.set('status', 'suspended');
+    }
+    apiGet(`/admin/users?${params.toString()}`)
+      .then((data) => {
+        setAdminUsers(data?.users || []);
+        const total = data?.total ?? 0;
+        setUsersTotal(total);
+        setUsersTotalPages(data?.totalPages ?? Math.max(1, Math.ceil(total / 20)));
+      })
       .catch((err) => setUsersError(err.message || 'Failed to load users'))
       .finally(() => setLoadingUsers(false));
-  }, [userSearch]);
+  }, [userSearch, userFilter, userPage]);
+
+  const loadAppeals = useCallback(() => {
+    setLoadingAppeals(true);
+    setAppealsError('');
+    apiGet('/admin/appeals')
+      .then((res) => setAppeals(res?.appeals || []))
+      .catch((err) => setAppealsError(err.message || 'Failed to load appeals'))
+      .finally(() => setLoadingAppeals(false));
+  }, []);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -191,10 +254,11 @@ export default function AdminView() {
 
   useEffect(() => {
     if (!isStaff || activeTab !== 'appeals') return;
-    apiGet('/admin/appeals')
-      .then((res) => setAppeals(res?.appeals || []))
-      .catch((err) => setError(err.message || 'Failed to load appeals'));
-  }, [isStaff, activeTab]);
+    const t = setTimeout(() => {
+      loadAppeals();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [isStaff, activeTab, loadAppeals]);
 
   const handleInspectUser = async (targetUser) => {
     setInspectingUser(targetUser);
@@ -272,11 +336,19 @@ export default function AdminView() {
         )
       );
       loadOverview();
-      if (activeTab === 'reports') loadReports();
+      if (activeTab === 'reports') {
+        if (reports.length <= 1 && reportPage > 1 && reportFilter !== 'all') {
+          setReportPage((p) => Math.max(1, p - 1));
+        } else {
+          loadReports();
+        }
+      }
       return true;
     } catch (err) {
-      if (err?.status === 409) {
-        setReportActionError('Another reviewer already updated this report.');
+      if (err?.code === 'REPORT_ALREADY_DECIDED') {
+        setReportActionError(
+          'This report has already been reviewed by another moderator. The queue has been refreshed.'
+        );
         loadReports();
         loadOverview();
       } else {
@@ -331,12 +403,12 @@ export default function AdminView() {
     setConfirmUserAction({ type: 'status', user: targetUser, nextValue: nextStatus });
   };
 
-  const handleToggleUserRole = (targetUser) => {
+  const handleRoleChange = (targetUser, nextRole) => {
     if (!isAdmin) {
       alert('Only administrators can promote or change user roles.');
       return;
     }
-    const nextRole = targetUser.platformRole === 'admin' ? 'user' : 'admin';
+    if (!nextRole || nextRole === targetUser.platformRole) return;
     setConfirmUserAction({ type: 'role', user: targetUser, nextValue: nextRole });
   };
 
@@ -347,18 +419,12 @@ export default function AdminView() {
     try {
       if (type === 'status') {
         await apiPatch(`/admin/users/${targetUser.id}/status`, { status: nextValue });
-        setAdminUsers((prev) =>
-          prev.map((u) => (u.id === targetUser.id ? { ...u, accountStatus: nextValue } : u))
-        );
       } else if (type === 'role') {
         await apiPatch(`/admin/users/${targetUser.id}/role`, { role: nextValue });
-        setAdminUsers((prev) =>
-          prev.map((u) =>
-            u.id === targetUser.id ? { ...u, platformRole: nextValue, role: nextValue } : u
-          )
-        );
       }
       setConfirmUserAction(null);
+      loadUsers();
+      loadOverview();
     } catch (err) {
       alert(err.message || `Failed to update user ${type}`);
     } finally {
@@ -400,6 +466,7 @@ export default function AdminView() {
       title: 'Community',
       items: [
         { id: 'reports', label: 'Moderation Queue', icon: Flag, badge: pendingCount },
+        { id: 'appeals', label: 'Content Appeals', icon: Scale, badge: appeals.length },
       ],
     },
     {
@@ -424,16 +491,21 @@ export default function AdminView() {
     (overview?.stats?.discussions ?? 0) +
     (overview?.stats?.knowledge ?? 0);
 
-  const weeklySeries = [
-    { label: 'Mon', count: Math.max(12, Math.round(totalContentCount * 0.45)) },
-    { label: 'Tue', count: Math.max(18, Math.round(totalContentCount * 0.58)) },
-    { label: 'Wed', count: Math.max(25, Math.round(totalContentCount * 0.82)) },
-    { label: 'Thu', count: Math.max(20, Math.round(totalContentCount * 0.68)) },
-    { label: 'Fri', count: Math.max(32, totalContentCount || 42) },
-    { label: 'Sat', count: Math.max(28, Math.round(totalContentCount * 0.9)) },
-    { label: 'Sun', count: Math.max(24, Math.round(totalContentCount * 0.75)) },
-  ];
-  const maxWeekly = Math.max(...weeklySeries.map((d) => d.count), 1);
+  const dailyAnalytics = overview?.analytics?.daily || [];
+  const last7Days = dailyAnalytics.slice(-7);
+  const max7DayTotal = Math.max(...last7Days.map((d) => d.total || 0), 1);
+  const max30DayUsers = Math.max(...dailyAnalytics.map((d) => d.users || 0), 1);
+  const totals30d = dailyAnalytics.reduce(
+    (acc, d) => ({
+      users: acc.users + (d.users || 0),
+      posts: acc.posts + (d.posts || 0),
+      discussions: acc.discussions + (d.discussions || 0),
+      knowledge: acc.knowledge + (d.knowledge || 0),
+      total: acc.total + (d.total || 0),
+    }),
+    { users: 0, posts: 0, discussions: 0, knowledge: 0, total: 0 }
+  );
+  const overviewRecentReports = overview?.recentReports || [];
 
   const renderSidebarBody = (isCompact = false) => (
     <div className="flex h-full flex-col justify-between border-r border-slate-200 bg-white text-slate-700 dark:border-slate-800 dark:bg-[#0d1117] dark:text-slate-300">
@@ -453,7 +525,7 @@ export default function AdminView() {
                   ORVE<span className="text-teal-600 dark:text-teal-400">XA</span>
                 </span>
                 <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Admin Console
+                  {labels.title}
                 </span>
               </div>
             )}
@@ -524,7 +596,7 @@ export default function AdminView() {
                   {user?.displayName || user?.username || 'Staff'}
                 </p>
                 <p className="truncate text-[11px] capitalize text-slate-500 dark:text-slate-400">
-                  {isAdmin ? 'Platform Admin' : 'Moderator'}
+                  {labels.badge}
                 </p>
               </div>
             )}
@@ -594,7 +666,7 @@ export default function AdminView() {
             </Link>
 
             <div className="hidden items-center gap-1.5 pl-1 text-xs text-slate-400 sm:flex">
-              <span>Dashboard</span>
+              <span>{labels.title}</span>
               <span>/</span>
               <span className="font-semibold text-slate-800 dark:text-slate-100">
                 {TAB_TITLES[activeTab] || 'Overview'}
@@ -679,7 +751,7 @@ export default function AdminView() {
                     </span>
                     <div>
                       <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        Admin Overview
+                        {labels.overview}
                       </h1>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         A clear view of community activity, moderation queue, and platform health.
@@ -797,31 +869,42 @@ export default function AdminView() {
                             </p>
                           </div>
                           <span className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
-                            Live Metrics
+                            Last 7 Days
                           </span>
                         </div>
 
-                        <div className="mt-6 flex h-48 items-end gap-3 px-2">
-                          {weeklySeries.map((day) => {
-                            const heightPct = Math.max(14, Math.round((day.count / maxWeekly) * 100));
-                            return (
-                              <div key={day.label} className="flex flex-1 flex-col items-center gap-2">
-                                <div className="flex h-36 w-full flex-col items-center justify-end">
-                                  <span className="mb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                    {day.count}
+                        {last7Days.length === 0 || last7Days.every((d) => (d.total || 0) === 0) ? (
+                          <div className="mt-6 flex h-48 items-center justify-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400 dark:border-slate-800">
+                            No platform content activity recorded in the last 7 days.
+                          </div>
+                        ) : (
+                          <div className="mt-6 flex h-48 items-end gap-3 px-2">
+                            {last7Days.map((day) => {
+                              const count = day.total || 0;
+                              const heightPct = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 2;
+                              const dayLabel = new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, {
+                                weekday: 'short',
+                              });
+                              return (
+                                <div key={day.date} className="flex flex-1 flex-col items-center gap-2">
+                                  <div className="flex h-36 w-full flex-col items-center justify-end">
+                                    <span className="mb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                      {count}
+                                    </span>
+                                    <div
+                                      style={{ height: `${heightPct}%` }}
+                                      title={`${day.date}: ${count} items`}
+                                      className="w-full max-w-10 rounded-t-lg bg-gradient-to-t from-teal-600 to-emerald-400 transition-all"
+                                    />
+                                  </div>
+                                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                    {dayLabel}
                                   </span>
-                                  <div
-                                    style={{ height: `${heightPct}%` }}
-                                    className="w-full max-w-10 rounded-t-lg bg-gradient-to-t from-teal-600 to-emerald-400 transition-all"
-                                  />
                                 </div>
-                                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                  {day.label}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </section>
 
                       <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
@@ -884,9 +967,9 @@ export default function AdminView() {
                             View queue <ArrowRight className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        {reports.length > 0 ? (
+                        {overviewRecentReports.length > 0 ? (
                           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {reports.slice(0, 4).map((r) => (
+                            {overviewRecentReports.slice(0, 4).map((r) => (
                               <li key={r.id} className="py-3 flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-100">
@@ -970,45 +1053,144 @@ export default function AdminView() {
                       Platform Analytics
                     </h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Breakdown of published posts, discussions, knowledge articles, and Circles.
+                      Actual 30-day activity, new member growth, and daily breakdown from PostgreSQL.
                     </p>
                   </div>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {/* Last 30 days summary */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                   {[
-                    { label: 'Published Posts', val: overview?.stats?.posts ?? 0 },
-                    { label: 'Discussions', val: overview?.stats?.discussions ?? 0 },
-                    { label: 'Knowledge Base', val: overview?.stats?.knowledge ?? 0 },
-                    { label: 'Active Circles', val: overview?.stats?.circles ?? 0 },
+                    { label: 'New Members (30d)', val: totals30d.users },
+                    { label: 'Posts (30d)', val: totals30d.posts },
+                    { label: 'Discussions (30d)', val: totals30d.discussions },
+                    { label: 'Knowledge (30d)', val: totals30d.knowledge },
+                    { label: 'Total Activity (30d)', val: totals30d.total },
                   ].map((m) => (
                     <div
                       key={m.label}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]"
+                      className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#11161c]"
                     >
-                      <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         {m.label}
                       </p>
-                      <p className="mt-2 text-3xl font-bold text-slate-900 dark:text-white">
+                      <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
                         {m.val}
                       </p>
                     </div>
                   ))}
                 </div>
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  {/* New Member Growth (30d) */}
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      New Member Growth (Last 30 Days)
+                    </h2>
+                    {dailyAnalytics.length === 0 || totals30d.users === 0 ? (
+                      <div className="mt-4 flex h-40 items-center justify-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400 dark:border-slate-800">
+                        No new member signups in the last 30 days.
+                      </div>
+                    ) : (
+                      <div className="mt-4 flex h-40 items-end gap-1">
+                        {dailyAnalytics.map((day) => {
+                          const h = day.users > 0 ? Math.max(8, Math.round((day.users / max30DayUsers) * 100)) : 2;
+                          return (
+                            <div
+                              key={day.date}
+                              style={{ height: `${h}%` }}
+                              title={`${day.date}: ${day.users} new members`}
+                              className="flex-1 rounded-t bg-indigo-500/85 hover:bg-indigo-400 transition-all"
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Last 7 Days Content Activity */}
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Last 7 Days of Content Activity
+                    </h2>
+                    {last7Days.length === 0 || last7Days.every((d) => (d.total || 0) === 0) ? (
+                      <div className="mt-4 flex h-40 items-center justify-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400 dark:border-slate-800">
+                        No content published in the last 7 days.
+                      </div>
+                    ) : (
+                      <div className="mt-4 flex h-40 items-end gap-3">
+                        {last7Days.map((day) => {
+                          const count = day.total || 0;
+                          const h = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 2;
+                          return (
+                            <div key={day.date} className="flex flex-1 flex-col items-center gap-1.5">
+                              <div className="flex h-32 w-full flex-col items-center justify-end">
+                                <span className="mb-1 text-[10px] text-slate-500">{count}</span>
+                                <div
+                                  style={{ height: `${h}%` }}
+                                  className="w-full max-w-8 rounded-t bg-teal-500"
+                                />
+                              </div>
+                              <span className="text-[11px] text-slate-500">{day.date.slice(5)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                </div>
+
+                {/* Daily Activity Breakdown */}
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#11161c]">
+                  <div className="border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Daily Activity Breakdown
+                    </h2>
+                  </div>
+                  {dailyAnalytics.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400">
+                      No daily activity data available.
+                    </div>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto">
+                      <table className="min-w-full divide-y divide-slate-100 text-left text-xs dark:divide-slate-800">
+                        <thead className="sticky top-0 bg-slate-50 text-[11px] font-bold uppercase text-slate-500 dark:bg-[#0d1117] dark:text-slate-400">
+                          <tr>
+                            <th className="px-4 py-2.5">Date</th>
+                            <th className="px-4 py-2.5 text-right">New Users</th>
+                            <th className="px-4 py-2.5 text-right">Posts</th>
+                            <th className="px-4 py-2.5 text-right">Discussions</th>
+                            <th className="px-4 py-2.5 text-right">Knowledge</th>
+                            <th className="px-4 py-2.5 text-right">Total Content</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                          {[...dailyAnalytics].reverse().map((row) => (
+                            <tr key={row.date}>
+                              <td className="px-4 py-2 font-medium text-slate-800 dark:text-slate-200">
+                                {row.date}
+                              </td>
+                              <td className="px-4 py-2 text-right">{row.users || 0}</td>
+                              <td className="px-4 py-2 text-right">{row.posts || 0}</td>
+                              <td className="px-4 py-2 text-right">{row.discussions || 0}</td>
+                              <td className="px-4 py-2 text-right">{row.knowledge || 0}</td>
+                              <td className="px-4 py-2 text-right font-bold text-teal-600 dark:text-teal-400">
+                                {row.total || 0}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
               </div>
             )}
 
-            {/* USERS & CONTENT INSPECTION TAB */}
-            {activeTab === 'users' && (() => {
-              const filteredUsers = adminUsers.filter((u) => {
-                if (userFilter === 'suspended') return u.accountStatus === 'suspended';
-                if (userFilter === 'admin') return u.platformRole === 'admin';
-                if (userFilter === 'moderator') return u.platformRole === 'moderator';
-                if (userFilter === 'user') return u.platformRole === 'user' && u.accountStatus !== 'suspended';
-                return true;
-              });
-              return (
-                <div className="space-y-4">
+            {/* USERS & CONTENT INSPECTION TAB (Server-side Search, Role/Status Filtering & Pagination) */}
+            {activeTab === 'users' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
                       <Users className="h-5 w-5" />
@@ -1018,155 +1200,203 @@ export default function AdminView() {
                         User Management & Content Inspection
                       </h1>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Search members, inspect authored content, and manage roles or suspensions.
+                        Search members, inspect authored content, and manage roles or suspensions. Total: {usersTotal}
                       </p>
                     </div>
                   </div>
+                </div>
 
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={userSearch}
-                        onChange={(e) => setUserSearch(e.target.value)}
-                        placeholder="Search users by name, username, or email..."
-                        className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[
-                        { key: 'all', label: 'All' },
-                        { key: 'admin', label: 'Admins' },
-                        { key: 'moderator', label: 'Moderators' },
-                        { key: 'user', label: 'Members' },
-                        { key: 'suspended', label: 'Suspended' },
-                      ].map((f) => (
-                        <button
-                          key={f.key}
-                          type="button"
-                          onClick={() => setUserFilter(f.key)}
-                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
-                            userFilter === f.key
-                              ? 'bg-teal-600 text-white'
-                              : 'bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={userSearch}
+                      onChange={(e) => {
+                        setUserSearch(e.target.value);
+                        setUserPage(1);
+                      }}
+                      placeholder="Search users by name, username, or email..."
+                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                    />
                   </div>
-
-                  {usersError && (
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-                      <span>{usersError}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { key: 'all', label: 'All' },
+                      { key: 'admin', label: 'Admins' },
+                      { key: 'moderator', label: 'Moderators' },
+                      { key: 'user', label: 'Members' },
+                      { key: 'suspended', label: 'Suspended' },
+                    ].map((f) => (
                       <button
+                        key={f.key}
                         type="button"
-                        onClick={loadUsers}
-                        className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                        onClick={() => {
+                          setUserFilter(f.key);
+                          setUserPage(1);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                          userFilter === f.key
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
                       >
-                        Retry
+                        {f.label}
                       </button>
-                    </div>
-                  )}
+                    ))}
+                  </div>
+                </div>
 
-                  {loadingUsers ? (
-                    <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800">
-                      {[1, 2, 3, 4].map((idx) => (
-                        <div key={idx} className="p-4 flex items-center justify-between gap-3">
-                          <div className="space-y-2 flex-1">
-                            <div className="lantern-skeleton h-3.5 w-44 rounded-full" />
-                            <div className="lantern-skeleton h-3 w-32 rounded-full" />
-                          </div>
-                          <div className="lantern-skeleton h-7 w-20 rounded-xl" />
+                {usersError && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                    <span>{usersError}</span>
+                    <button
+                      type="button"
+                      onClick={loadUsers}
+                      className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {loadingUsers ? (
+                  <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800">
+                    {[1, 2, 3, 4].map((idx) => (
+                      <div key={idx} className="p-4 flex items-center justify-between gap-3">
+                        <div className="space-y-2 flex-1">
+                          <div className="lantern-skeleton h-3.5 w-44 rounded-full" />
+                          <div className="lantern-skeleton h-3 w-32 rounded-full" />
                         </div>
-                      ))}
-                    </div>
-                  ) : filteredUsers.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                      No users found matching your search or filter.
-                    </div>
-                  ) : (
-                    <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
-                      {filteredUsers.map((u) => (
-                        <div
-                          key={u.id}
-                          className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
-                        >
-                          <div className="space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white">
-                                {u.displayName}
-                              </span>
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                @{u.username}
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                                  u.platformRole === 'admin'
-                                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
-                                    : u.platformRole === 'moderator'
-                                      ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
-                                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                                }`}
-                              >
-                                {u.platformRole}
-                              </span>
-                              <span
-                                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                                  u.accountStatus === 'suspended'
-                                    ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
-                                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                                }`}
-                              >
-                                {u.accountStatus || 'active'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-400">{u.email}</div>
+                        <div className="lantern-skeleton h-7 w-20 rounded-xl" />
+                      </div>
+                    ))}
+                  </div>
+                ) : adminUsers.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                    No users found matching your search or filter.
+                  </div>
+                ) : (
+                  <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+                    {adminUsers.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">
+                              {u.displayName}
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              @{u.username}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                                u.platformRole === 'admin'
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
+                                  : u.platformRole === 'moderator'
+                                    ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
+                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {u.platformRole}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                                u.accountStatus === 'suspended'
+                                  ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
+                                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                              }`}
+                            >
+                              {u.accountStatus || 'active'}
+                            </span>
                           </div>
+                          <div className="text-[11px] text-slate-400">{u.email}</div>
+                        </div>
 
-                          <div className="flex items-center gap-2 self-end sm:self-auto">
+                        <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleInspectUser(u)}
+                            className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 hover:bg-teal-100 transition-colors cursor-pointer flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Inspect Content</span>
+                          </button>
+
+                          {isAdmin && u.id !== user.id && (
+                            <select
+                              aria-label={`Change role for ${u.displayName || u.username}`}
+                              value={u.platformRole}
+                              onChange={(e) => handleRoleChange(u, e.target.value)}
+                              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-[#0d1117] dark:text-slate-200 cursor-pointer"
+                            >
+                              <option value="user">
+                                {u.platformRole === 'user'
+                                  ? 'Member'
+                                  : u.platformRole === 'moderator'
+                                    ? 'Remove Moderator'
+                                    : 'Remove Admin'}
+                              </option>
+                              <option value="moderator">
+                                {u.platformRole === 'moderator'
+                                  ? 'Moderator'
+                                  : u.platformRole === 'admin'
+                                    ? 'Change to Moderator'
+                                    : 'Make Moderator'}
+                              </option>
+                              <option value="admin">
+                                {u.platformRole === 'admin' ? 'Admin' : 'Make Admin'}
+                              </option>
+                            </select>
+                          )}
+
+                          {isAdmin && u.id !== user.id && (
                             <button
                               type="button"
-                              onClick={() => handleInspectUser(u)}
-                              className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 hover:bg-teal-100 transition-colors cursor-pointer flex items-center gap-1"
+                              onClick={() => handleToggleUserStatus(u)}
+                              className={`text-[11px] font-bold px-3 py-1.5 rounded-xl transition-colors cursor-pointer ${
+                                u.accountStatus === 'suspended'
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
+                              }`}
                             >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>Inspect Content</span>
+                              {u.accountStatus === 'suspended' ? 'Activate' : 'Suspend'}
                             </button>
-
-                            {isAdmin && u.id !== user.id && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleUserRole(u)}
-                                className="text-[11px] font-bold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                              >
-                                {u.platformRole === 'admin' ? 'Remove Admin' : 'Make Admin'}
-                              </button>
-                            )}
-
-                            {isAdmin && u.id !== user.id && (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleUserStatus(u)}
-                                className={`text-[11px] font-bold px-3 py-1.5 rounded-xl transition-colors cursor-pointer ${
-                                  u.accountStatus === 'suspended'
-                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                    : 'bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
-                                }`}
-                              >
-                                {u.accountStatus === 'suspended' ? 'Activate' : 'Suspend'}
-                              </button>
-                            )}
-                          </div>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* User Pagination Bar */}
+                <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-[#11161c]">
+                  <span className="font-medium text-slate-500 dark:text-slate-400">
+                    Page {userPage} of {usersTotalPages} • Total {usersTotal}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={userPage <= 1 || loadingUsers}
+                      onClick={() => setUserPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={userPage >= usersTotalPages || loadingUsers}
+                      onClick={() => setUserPage((p) => Math.min(usersTotalPages, p + 1))}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
                 </div>
-              );
-            })()}
+              </div>
+            )}
 
             {/* MODERATION REPORTS TAB */}
             {activeTab === 'reports' && (
@@ -1321,6 +1551,111 @@ export default function AdminView() {
               </div>
             )}
 
+            {/* CONTENT APPEALS TAB */}
+            {activeTab === 'appeals' && (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
+                    <Scale className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+                      Content Appeals
+                    </h1>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Review member appeals for moderated or hidden content.
+                    </p>
+                  </div>
+                </div>
+
+                {appealsError && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+                    <span>{appealsError}</span>
+                    <button
+                      type="button"
+                      onClick={loadAppeals}
+                      className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {loadingAppeals ? (
+                  <div className="space-y-3">
+                    {[1, 2, 3].map((n) => (
+                      <div
+                        key={n}
+                        className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#11161c]"
+                      />
+                    ))}
+                  </div>
+                ) : appeals.length === 0 ? (
+                  <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                    ✓ No pending content appeals.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {appeals.map((appeal) => (
+                      <div
+                        key={appeal.id}
+                        className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#11161c]"
+                      >
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                {appeal.targetType} appeal
+                              </span>
+                              <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                                {appeal.status?.replaceAll('_', ' ')}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {appeal.reason}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              By {appeal.appellantName || 'Member'} •{' '}
+                              {new Date(appeal.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {appeal.status !== 'under_review' && (
+                              <button
+                                type="button"
+                                disabled={appealActionId === appeal.id}
+                                onClick={() => handleAppealDecision(appeal, 'under_review')}
+                                className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                Mark Under Review
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={appealActionId === appeal.id}
+                              onClick={() => handleAppealDecision(appeal, 'accepted')}
+                              className="rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              disabled={appealActionId === appeal.id}
+                              onClick={() => handleAppealDecision(appeal, 'rejected')}
+                              className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* ROLES & PERMISSIONS TAB */}
             {activeTab === 'roles' && (
               <div className="space-y-4">
@@ -1353,10 +1688,11 @@ export default function AdminView() {
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
                         {[
                           ['Review Global Moderation Queue', true, true, false, false],
-                          ['Review Circle-Level Reports', true, false, true, true],
-                          ['Remove / Hide Violating Content', true, true, true, true],
+                          ['Review Content Appeals', true, true, false, false],
+                          ['Review Circle-Level Reports (Circle Staff Only)', false, false, true, true],
+                          ['Remove / Hide Violating Global Content', true, true, false, false],
                           ['Suspend & Reactivate User Accounts', true, false, false, false],
-                          ['Appoint or Remove Platform Admins', true, false, false, false],
+                          ['Appoint or Remove Moderators & Admins', true, false, false, false],
                           ['View Platform Audit Trail', true, true, false, false],
                         ].map(([label, pAdmin, pMod, cAdmin, cMod]) => (
                           <tr key={label}>
@@ -1399,20 +1735,32 @@ export default function AdminView() {
                 <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                   {overview?.recentAudit?.length > 0 ? (
                     overview.recentAudit.map((log) => (
-                      <div key={log.id} className="p-4 flex items-center justify-between text-xs">
-                        <div>
-                          <span className="font-bold text-slate-900 dark:text-white">
-                            {log.actorName || 'Staff'}
-                          </span>
-                          <span className="text-slate-500 dark:text-slate-400"> performed </span>
-                          <span className="font-semibold text-teal-600 dark:text-teal-400">
-                            {log.action}
-                          </span>
+                      <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {log.actorName || 'Staff'}
+                            </span>
+                            {log.actorRole && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {log.actorRole}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+                              {log.action}
+                            </span>
+                            {log.targetType && (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                on {log.targetType}
+                                {log.metadata?.username ? ` (@${log.metadata.username})` : log.targetId ? ` (${log.targetId.slice(0, 8)}…)` : ''}
+                              </span>
+                            )}
+                          </div>
                           {log.reason && (
-                            <p className="text-[11px] text-slate-400 mt-0.5">{log.reason}</p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{log.reason}</p>
                           )}
                         </div>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="shrink-0 text-[11px] text-slate-400">
                           {new Date(log.createdAt).toLocaleString()}
                         </span>
                       </div>
