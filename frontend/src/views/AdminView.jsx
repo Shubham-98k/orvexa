@@ -37,6 +37,28 @@ import {
   Scale,
 } from 'lucide-react';
 
+const ROLE_DISPLAY_NAMES = {
+  admin: 'Platform Admin',
+  moderator: 'Platform Moderator',
+  user: 'Member',
+};
+
+const ROLE_SHORT_NAMES = {
+  admin: 'Admin',
+  moderator: 'Moderator',
+  user: 'Member',
+};
+
+const formatAuditDescription = (log) => {
+  const prevRole = log?.metadata?.previousRole;
+  const nextRole = log?.metadata?.newRole;
+  if (prevRole && nextRole && (log.metadata?.username || log.reason)) {
+    const handle = log.metadata?.username ? `@${log.metadata.username}` : 'user';
+    return `Changed ${handle}'s role from ${ROLE_SHORT_NAMES[prevRole] || prevRole} to ${ROLE_SHORT_NAMES[nextRole] || nextRole}.`;
+  }
+  return log?.reason || log?.action || '';
+};
+
 const TAB_TITLES = {
   overview: 'Overview',
   analytics: 'Analytics',
@@ -71,9 +93,10 @@ export default function AdminView() {
   const [cmdQuery, setCmdQuery] = useState('');
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
 
-  // User management state (server-side pagination & filtering)
+  // User management state (server-side pagination, debounced search & filtering)
   const [adminUsers, setAdminUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState('all');
   const [userPage, setUserPage] = useState(1);
   const [usersTotal, setUsersTotal] = useState(0);
@@ -82,6 +105,7 @@ export default function AdminView() {
   const [usersError, setUsersError] = useState('');
   const [confirmUserAction, setConfirmUserAction] = useState(null);
   const [processingUserAction, setProcessingUserAction] = useState(false);
+  const usersReqIdRef = useRef(0);
 
   // User Inspection Modal state
   const [inspectingUser, setInspectingUser] = useState(null);
@@ -112,6 +136,7 @@ export default function AdminView() {
   const [loadingAppeals, setLoadingAppeals] = useState(false);
   const [appealsError, setAppealsError] = useState('');
   const [appealActionId, setAppealActionId] = useState(null);
+  const [activeAppealDecision, setActiveAppealDecision] = useState(null); // { appealId, status, reason, error }
 
   const toggleTheme = () => {
     const root = document.documentElement;
@@ -146,6 +171,14 @@ export default function AdminView() {
     };
   }, [isStaff, labels.title]);
 
+  // Debounce user search input by 300ms and reset to page 1 when search changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedUserSearch(userSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [userSearch]);
+
   const loadOverview = useCallback(() => {
     setLoading(true);
     setError('');
@@ -153,7 +186,7 @@ export default function AdminView() {
       .then((data) => {
         setOverview(data);
       })
-      .catch((err) => setError(err.message || 'Failed to load admin data'))
+      .catch((err) => setError(err.message || 'Failed to load dashboard data'))
       .finally(() => setLoading(false));
   }, []);
 
@@ -194,14 +227,15 @@ export default function AdminView() {
   }, [reportFilter, reportPage]);
 
   const loadUsers = useCallback(() => {
+    const reqId = ++usersReqIdRef.current;
     setLoadingUsers(true);
     setUsersError('');
     const params = new URLSearchParams({
       page: String(userPage),
       limit: '20',
     });
-    if (userSearch.trim()) {
-      params.set('q', userSearch.trim());
+    if (debouncedUserSearch) {
+      params.set('q', debouncedUserSearch);
     }
     if (['admin', 'moderator', 'user'].includes(userFilter)) {
       params.set('role', userFilter);
@@ -210,14 +244,28 @@ export default function AdminView() {
     }
     apiGet(`/admin/users?${params.toString()}`)
       .then((data) => {
-        setAdminUsers(data?.users || []);
+        if (reqId !== usersReqIdRef.current) return;
+        const rows = data?.users || [];
         const total = data?.total ?? 0;
+        const totalPages = data?.totalPages ?? Math.max(1, Math.ceil(total / 20));
+        if ((rows.length === 0 && userPage > 1 && total > 0) || userPage > totalPages) {
+          setUserPage(Math.max(1, totalPages));
+          return;
+        }
+        setAdminUsers(rows);
         setUsersTotal(total);
-        setUsersTotalPages(data?.totalPages ?? Math.max(1, Math.ceil(total / 20)));
+        setUsersTotalPages(totalPages);
       })
-      .catch((err) => setUsersError(err.message || 'Failed to load users'))
-      .finally(() => setLoadingUsers(false));
-  }, [userSearch, userFilter, userPage]);
+      .catch((err) => {
+        if (reqId !== usersReqIdRef.current) return;
+        setUsersError(err.message || 'Failed to load users');
+      })
+      .finally(() => {
+        if (reqId === usersReqIdRef.current) {
+          setLoadingUsers(false);
+        }
+      });
+  }, [debouncedUserSearch, userFilter, userPage]);
 
   const loadAppeals = useCallback(() => {
     setLoadingAppeals(true);
@@ -227,6 +275,18 @@ export default function AdminView() {
       .catch((err) => setAppealsError(err.message || 'Failed to load appeals'))
       .finally(() => setLoadingAppeals(false));
   }, []);
+
+  const handleRefresh = useCallback(() => {
+    if (activeTab === 'users') {
+      loadUsers();
+    } else if (activeTab === 'reports') {
+      loadReports();
+    } else if (activeTab === 'appeals') {
+      loadAppeals();
+    } else {
+      loadOverview();
+    }
+  }, [activeTab, loadOverview, loadUsers, loadReports, loadAppeals]);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -307,6 +367,7 @@ export default function AdminView() {
       }
 
       setDeleteTarget(null);
+      loadOverview();
       alert('Content removed through moderation.');
     } catch (err) {
       alert(err.message || 'Failed to remove content');
@@ -360,29 +421,39 @@ export default function AdminView() {
     }
   };
 
-  const handleAppealDecision = async (appeal, status) => {
-    const reason = status === 'under_review'
-      ? ''
-      : window.prompt(
-        status === 'accepted'
-          ? 'Explain why the appeal is accepted.'
-          : 'Explain why the appeal is rejected.'
-      );
-    if (status !== 'under_review' && (!reason || reason.trim().length < 5)) return;
+  const submitAppealDecision = async (appeal, status, rawReason = '') => {
+    const trimmedReason = rawReason.trim();
+    if (status !== 'under_review' && trimmedReason.length < 5) {
+      setActiveAppealDecision({
+        appealId: appeal.id,
+        status,
+        reason: rawReason,
+        error: 'Please enter a reason of at least 5 characters.',
+      });
+      return;
+    }
     setAppealActionId(appeal.id);
+    setAppealsError('');
     try {
-      await apiPatch(`/admin/appeals/${appeal.id}`, { status, reason: reason?.trim() || '' });
+      await apiPatch(`/admin/appeals/${appeal.id}`, { status, reason: trimmedReason });
       if (status === 'under_review') {
-        setAppeals((items) => items.map((item) => (
-          item.id === appeal.id ? { ...item, status } : item
-        )));
-        alert('Appeal marked under review.');
+        setAppeals((items) =>
+          items.map((item) => (item.id === appeal.id ? { ...item, status } : item))
+        );
       } else {
         setAppeals((items) => items.filter((item) => item.id !== appeal.id));
-        alert(status === 'accepted' ? 'Appeal accepted.' : 'Appeal rejected.');
+        setActiveAppealDecision(null);
       }
+      loadOverview();
     } catch (err) {
-      alert(err.message || 'Failed to review appeal');
+      if (status !== 'under_review') {
+        setActiveAppealDecision((prev) => ({
+          ...(prev || { appealId: appeal.id, status, reason: rawReason }),
+          error: err.message || 'Failed to review appeal',
+        }));
+      } else {
+        setAppealsError(err.message || 'Failed to review appeal');
+      }
     } finally {
       setAppealActionId(null);
     }
@@ -689,8 +760,9 @@ export default function AdminView() {
 
             <button
               type="button"
-              onClick={loadOverview}
-              title="Refresh data"
+              onClick={handleRefresh}
+              title={`Refresh ${TAB_TITLES[activeTab] || 'dashboard'}`}
+              aria-label={`Refresh ${TAB_TITLES[activeTab] || 'dashboard'}`}
               className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-[#161b22] dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
             >
               <RefreshCw className="h-4 w-4" />
@@ -881,7 +953,7 @@ export default function AdminView() {
                           <div className="mt-6 flex h-48 items-end gap-3 px-2">
                             {last7Days.map((day) => {
                               const count = day.total || 0;
-                              const heightPct = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 2;
+                              const heightPct = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 0;
                               const dayLabel = new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, {
                                 weekday: 'short',
                               });
@@ -945,7 +1017,7 @@ export default function AdminView() {
                               Audit Trail
                             </p>
                             <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
-                              Inspect recent admin actions →
+                              View recent staff activity →
                             </p>
                           </button>
                         </div>
@@ -1008,23 +1080,24 @@ export default function AdminView() {
                         {overview?.recentAudit?.length > 0 ? (
                           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                             {overview.recentAudit.slice(0, 4).map((log) => (
-                              <li key={log.id} className="flex items-center justify-between py-3 text-xs">
+                              <li key={log.id} className="flex items-start justify-between gap-2 py-3 text-xs">
                                 <div className="min-w-0">
-                                  <span className="font-semibold text-slate-900 dark:text-white">
-                                    {log.actorName || 'Staff'}
-                                  </span>{' '}
-                                  <span className="text-slate-500 dark:text-slate-400">performed</span>{' '}
-                                  <span className="font-semibold text-teal-600 dark:text-teal-400">
-                                    {log.action}
-                                  </span>
-                                  {log.reason && (
-                                    <p className="truncate text-[11px] text-slate-400 mt-0.5">
-                                      {log.reason}
-                                    </p>
-                                  )}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-slate-900 dark:text-white">
+                                      {log.actorName || 'Staff'}
+                                    </span>
+                                    {log.actorRole && (
+                                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                        — {ROLE_DISPLAY_NAMES[log.actorRole] || log.actorRole}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="truncate text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                    {formatAuditDescription(log)}
+                                  </p>
                                 </div>
                                 <span className="shrink-0 text-[11px] text-slate-400">
-                                  {new Date(log.createdAt).toLocaleDateString()}
+                                  {new Date(log.createdAt).toLocaleString()}
                                 </span>
                               </li>
                             ))}
@@ -1094,7 +1167,7 @@ export default function AdminView() {
                     ) : (
                       <div className="mt-4 flex h-40 items-end gap-1">
                         {dailyAnalytics.map((day) => {
-                          const h = day.users > 0 ? Math.max(8, Math.round((day.users / max30DayUsers) * 100)) : 2;
+                          const h = day.users > 0 ? Math.max(8, Math.round((day.users / max30DayUsers) * 100)) : 0;
                           return (
                             <div
                               key={day.date}
@@ -1121,7 +1194,7 @@ export default function AdminView() {
                       <div className="mt-4 flex h-40 items-end gap-3">
                         {last7Days.map((day) => {
                           const count = day.total || 0;
-                          const h = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 2;
+                          const h = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 0;
                           return (
                             <div key={day.date} className="flex flex-1 flex-col items-center gap-1.5">
                               <div className="flex h-32 w-full flex-col items-center justify-end">
@@ -1596,61 +1669,163 @@ export default function AdminView() {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {appeals.map((appeal) => (
-                      <div
-                        key={appeal.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#11161c]"
-                      >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white">
-                                {appeal.targetType} appeal
-                              </span>
-                              <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-                                {appeal.status?.replaceAll('_', ' ')}
-                              </span>
+                    {appeals.map((appeal) => {
+                      const isDeciding = activeAppealDecision?.appealId === appeal.id;
+                      const formattedType = appeal.contentType
+                        ? `${appeal.contentType.charAt(0).toUpperCase()}${appeal.contentType.slice(1)}`
+                        : 'Content';
+                      const submittedLabel = appeal.submittedAt
+                        ? new Date(appeal.submittedAt).toLocaleString()
+                        : 'Unknown date';
+                      return (
+                        <div
+                          key={appeal.id}
+                          className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#11161c]"
+                        >
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                  {formattedType} appeal
+                                </span>
+                                <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                                  {appeal.status?.replaceAll('_', ' ') || 'submitted'}
+                                </span>
+                              </div>
+                              {appeal.contentTitle && (
+                                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                                  {appeal.contentTitle}
+                                </p>
+                              )}
+                              {appeal.decisionReason && (
+                                <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                                  Original decision: {appeal.decisionReason}
+                                </p>
+                              )}
+                              <p className="text-xs text-slate-700 dark:text-slate-200">
+                                <span className="font-semibold">Appeal reason:</span>{' '}
+                                {appeal.appealReason || 'No appeal reason provided.'}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                By <span className="font-semibold text-slate-700 dark:text-slate-200">{appeal.displayName || appeal.username || 'Member'}</span>
+                                {appeal.username ? ` (@${appeal.username})` : ''} • {submittedLabel}
+                              </p>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300">
-                              {appeal.reason}
-                            </p>
-                            <p className="text-[11px] text-slate-400">
-                              By {appeal.appellantName || 'Member'} •{' '}
-                              {new Date(appeal.createdAt).toLocaleString()}
-                            </p>
-                          </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {appeal.status !== 'under_review' && (
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              {appeal.status !== 'under_review' && (
+                                <button
+                                  type="button"
+                                  disabled={appealActionId === appeal.id}
+                                  onClick={() => submitAppealDecision(appeal, 'under_review')}
+                                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Mark Under Review
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={appealActionId === appeal.id}
-                                onClick={() => handleAppealDecision(appeal, 'under_review')}
-                                className="rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                                onClick={() =>
+                                  setActiveAppealDecision({
+                                    appealId: appeal.id,
+                                    status: 'accepted',
+                                    reason: '',
+                                    error: '',
+                                  })
+                                }
+                                className="rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                               >
-                                Mark Under Review
+                                Accept
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={appealActionId === appeal.id}
-                              onClick={() => handleAppealDecision(appeal, 'accepted')}
-                              className="rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                            >
-                              Accept
-                            </button>
-                            <button
-                              type="button"
-                              disabled={appealActionId === appeal.id}
-                              onClick={() => handleAppealDecision(appeal, 'rejected')}
-                              className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
-                            >
-                              Reject
-                            </button>
+                              <button
+                                type="button"
+                                disabled={appealActionId === appeal.id}
+                                onClick={() =>
+                                  setActiveAppealDecision({
+                                    appealId: appeal.id,
+                                    status: 'rejected',
+                                    reason: '',
+                                    error: '',
+                                  })
+                                }
+                                className="rounded-xl bg-rose-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </div>
                           </div>
+
+                          {isDeciding && (
+                            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-[#0d1117]">
+                              <p className="text-xs font-bold text-slate-900 dark:text-white">
+                                {activeAppealDecision.status === 'accepted'
+                                  ? 'Accept Appeal'
+                                  : 'Reject Appeal'}
+                              </p>
+                              <label className="mt-2 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                Decision reason (minimum 5 characters)
+                                <textarea
+                                  rows={2}
+                                  autoFocus
+                                  value={activeAppealDecision.reason}
+                                  onChange={(e) =>
+                                    setActiveAppealDecision((prev) => ({
+                                      ...prev,
+                                      reason: e.target.value,
+                                      error: '',
+                                    }))
+                                  }
+                                  placeholder={
+                                    activeAppealDecision.status === 'accepted'
+                                      ? 'Explain why this appeal is accepted...'
+                                      : 'Explain why this appeal is rejected...'
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-[#11161c] dark:text-white"
+                                />
+                              </label>
+                              {activeAppealDecision.error && (
+                                <p className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                                  {activeAppealDecision.error}
+                                </p>
+                              )}
+                              <div className="mt-3 flex justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={appealActionId === appeal.id}
+                                  onClick={() => setActiveAppealDecision(null)}
+                                  className="rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={appealActionId === appeal.id}
+                                  onClick={() =>
+                                    submitAppealDecision(
+                                      appeal,
+                                      activeAppealDecision.status,
+                                      activeAppealDecision.reason
+                                    )
+                                  }
+                                  className={`rounded-lg px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50 cursor-pointer ${
+                                    activeAppealDecision.status === 'accepted'
+                                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                                      : 'bg-rose-600 hover:bg-rose-700'
+                                  }`}
+                                >
+                                  {appealActionId === appeal.id
+                                    ? 'Saving...'
+                                    : activeAppealDecision.status === 'accepted'
+                                      ? 'Confirm Accept'
+                                      : 'Confirm Reject'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1735,30 +1910,26 @@ export default function AdminView() {
                 <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                   {overview?.recentAudit?.length > 0 ? (
                     overview.recentAudit.map((log) => (
-                      <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs">
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-slate-900 dark:text-white">
                               {log.actorName || 'Staff'}
+                              {log.actorRole ? ` — ${ROLE_DISPLAY_NAMES[log.actorRole] || log.actorRole}` : ''}
                             </span>
-                            {log.actorRole && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                {log.actorRole}
-                              </span>
-                            )}
                             <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
                               {log.action}
                             </span>
                             {log.targetType && (
                               <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                on {log.targetType}
-                                {log.metadata?.username ? ` (@${log.metadata.username})` : log.targetId ? ` (${log.targetId.slice(0, 8)}…)` : ''}
+                                ({log.targetType}
+                                {log.metadata?.username ? `: @${log.metadata.username}` : log.targetId ? `: ${log.targetId.slice(0, 8)}…` : ''})
                               </span>
                             )}
                           </div>
-                          {log.reason && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{log.reason}</p>
-                          )}
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {formatAuditDescription(log)}
+                          </p>
                         </div>
                         <span className="shrink-0 text-[11px] text-slate-400">
                           {new Date(log.createdAt).toLocaleString()}
@@ -1794,7 +1965,7 @@ export default function AdminView() {
                 autoFocus
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Jump to admin section..."
+                placeholder="Jump to dashboard section..."
                 className="w-full bg-transparent text-sm text-slate-900 focus:outline-none dark:text-slate-100"
               />
               <button
@@ -1833,68 +2004,6 @@ export default function AdminView() {
                 })}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Tab 4: Content Appeals */}
-      {activeTab === 'appeals' && (
-        <div className="space-y-3">
-          {appeals.length === 0 ? (
-            <div className="py-16 text-center text-xs text-[#8b92a1] bg-white dark:bg-slate-900 border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
-              No pending content appeals.
-            </div>
-          ) : appeals.map((appeal) => (
-            <div key={appeal.id} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-extrabold uppercase text-[#e66c68]">
-                    {appeal.contentType} · Appeal by @{appeal.username} · {appeal.status.replace('_', ' ')}
-                  </div>
-                  {appeal.contentTitle && (
-                    <p className="text-xs font-bold text-[#17213f] dark:text-white mt-1">
-                      {appeal.contentTitle}
-                    </p>
-                  )}
-                  <p className="text-xs font-bold text-[#17213f] dark:text-white mt-1">
-                    {appeal.appealReason}
-                  </p>
-                  {appeal.decisionReason && (
-                    <p className="text-[11px] text-[#737b8d] dark:text-slate-400 mt-1">
-                      Original decision: {appeal.decisionReason}
-                    </p>
-                  )}
-                </div>
-                <div className="flex gap-2 shrink-0">
-                  {appeal.status === 'submitted' && (
-                    <button
-                      type="button"
-                      disabled={appealActionId === appeal.id}
-                      onClick={() => handleAppealDecision(appeal, 'under_review')}
-                      className="px-3 py-1.5 rounded-lg border border-[#3f5ce8]/30 text-[#3f5ce8] text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      Review
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={appealActionId === appeal.id}
-                    onClick={() => handleAppealDecision(appeal, 'rejected')}
-                    className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={appealActionId === appeal.id}
-                    onClick={() => handleAppealDecision(appeal, 'accepted')}
-                    className="px-3 py-1.5 rounded-lg bg-[#17213f] dark:bg-blue-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    Accept
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
         </div>
       )}
 

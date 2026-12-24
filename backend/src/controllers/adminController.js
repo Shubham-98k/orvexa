@@ -468,21 +468,20 @@ export const updateUserRole = async (req, res, next) => {
         [userId, role]
       );
       const user = updated.rows[0];
+      const roleNames = { user: 'Member', moderator: 'Moderator', admin: 'Admin' };
+      const prevLabel = roleNames[prev.previousRole] || prev.previousRole;
+      const nextLabel = roleNames[role] || role;
       let auditAction = 'update_user_role';
-      let auditReason = `Changed @${prev.username} role from ${prev.previousRole} to ${role}`;
       if (role === 'moderator' && prev.previousRole !== 'moderator') {
         auditAction = 'appoint_moderator';
-        auditReason = `Appointed @${prev.username} as moderator`;
       } else if (prev.previousRole === 'moderator' && role === 'user') {
         auditAction = 'remove_moderator';
-        auditReason = `Removed moderator role from @${prev.username}`;
       } else if (role === 'admin' && prev.previousRole !== 'admin') {
         auditAction = 'appoint_admin';
-        auditReason = `Appointed @${prev.username} as admin`;
       } else if (prev.previousRole === 'admin' && role !== 'admin') {
         auditAction = 'remove_admin';
-        auditReason = `Removed admin role from @${prev.username} (now ${role})`;
       }
+      const auditReason = `Changed @${prev.username}'s role from ${prevLabel} to ${nextLabel}.`;
       await client.query(
         `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata)
          VALUES ($1, $2, 'admin', $3, 'user', $4, $5, $6::jsonb)`,
@@ -610,7 +609,9 @@ export const updateReport = async (req, res, next) => {
            actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
         [
-          req.user.id, req.user.displayName || req.user.username, req.user.platformRole,
+          req.user.id,
+          req.user.displayName || req.user.username,
+          req.user.platformRole || req.user.role || 'moderator',
           removeContent ? 'report_content_removed' : `report_${finalStatus}`,
           report.targetType, report.targetId,
           actionReason || `Report marked as ${finalStatus}`,
