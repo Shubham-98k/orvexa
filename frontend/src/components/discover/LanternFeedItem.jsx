@@ -86,15 +86,13 @@ function PostModal({
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
-  const [override, setOverride] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const activeOverride = override?.id === post.id ? override : null;
-  const likes = activeOverride?.likes ?? (post.likeCount || 0);
-  const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
-  const saved = activeOverride?.saved ?? Boolean(post.isSaved || post.saved);
-  const commentCount = activeOverride?.commentCount ?? (replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0);
+  const likes = post.likeCount || 0;
+  const liked = Boolean(post.hasLiked || post.isLiked);
+  const saved = Boolean(post.isSaved || post.saved);
+  const commentCount = replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0;
 
   useEffect(() => {
     if (isOpen) {
@@ -116,15 +114,6 @@ function PostModal({
       const res = await apiGet(`/posts/${post.id}`);
       const fetchedReplies = res?.replies || [];
       setReplies(fetchedReplies);
-      if (res?.post) {
-        setOverride({
-          id: post.id,
-          likes: res.post.likeCount ?? likes,
-          liked: Boolean(res.post.hasLiked ?? res.post.isLiked),
-          saved: Boolean(res.post.saved ?? res.post.isSaved),
-          commentCount: fetchedReplies.length,
-        });
-      }
     } catch {
       setReplies((prev) => prev || []);
     } finally {
@@ -133,31 +122,11 @@ function PostModal({
   };
 
   const handleLike = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/like`, {});
-      const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onLike?.();
-    } catch {
-      setOverride({
-        id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
-      });
-    }
+    onLike?.();
   };
 
   const handleSave = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/save`, {});
-      const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onSave?.();
-    } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
-    }
+    onSave?.();
   };
 
   const handleShareClick = (e) => {
@@ -184,8 +153,6 @@ function PostModal({
       });
       if (res?.reply) {
         setReplies((prev) => [...(prev || []), res.reply]);
-        const updatedCount = (replies?.length || 0) + 1;
-        setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
         setCommentText('');
       }
     } catch (err) {
