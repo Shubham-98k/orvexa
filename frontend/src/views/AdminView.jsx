@@ -1190,7 +1190,11 @@ export default function AdminView() {
                         <PostCard
                           post={activeInspectedPost}
                           initialCommentsOpen={true}
-                          onPostUpdated={setActiveInspectedPost}
+                          onPostUpdated={(updated) =>
+                            setActiveInspectedPost((prev) =>
+                              prev?.id === updated.id ? { ...prev, ...updated } : prev
+                            )
+                          }
                           onPostDeleted={() => setActiveInspectedPost(null)}
                         />
                       </div>
@@ -1517,7 +1521,11 @@ export default function AdminView() {
                       <PostCard
                         post={activeInspectedPost}
                         initialCommentsOpen={true}
-                        onPostUpdated={setActiveInspectedPost}
+                        onPostUpdated={(updated) =>
+                          setActiveInspectedPost((prev) =>
+                            prev?.id === updated.id ? { ...prev, ...updated } : prev
+                          )
+                        }
                         onPostDeleted={(id) => {
                           setActiveInspectedPost(null);
                           setInspectingData((prev) =>

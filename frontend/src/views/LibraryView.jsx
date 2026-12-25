@@ -173,7 +173,11 @@ export default function LibraryView() {
                     <PostCard
                       post={expandedPost}
                       initialCommentsOpen={true}
-                      onPostUpdated={(updated) => setExpandedPost(updated)}
+                      onPostUpdated={(updated) =>
+                        setExpandedPost((prev) =>
+                          prev?.id === updated.id ? { ...prev, ...updated } : prev
+                        )
+                      }
                       onPostDeleted={() => {
                         setExpandedPost(null);
                         setItems((prev) => prev.filter((s) => s.id !== item.id));

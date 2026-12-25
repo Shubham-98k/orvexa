@@ -403,7 +403,7 @@ export default function CircleDetailView() {
     }
     setTabState((previous) => ({
       ...previous,
-      data: previous.data ? { ...previous.data, posts: previous.data.posts?.map((item) => item.id === updatedPost.id ? updatedPost : item) } : previous.data,
+      data: previous.data ? { ...previous.data, posts: previous.data.posts?.map((item) => item.id === updatedPost.id ? { ...item, ...updatedPost } : item) } : previous.data,
     }));
   };
 
@@ -904,7 +904,9 @@ export default function CircleDetailView() {
                     post={reportedPost}
                     initialCommentsOpen={true}
                     onPostUpdated={(updated) => {
-                      setReportedPost(updated);
+                      setReportedPost((prev) =>
+                        prev?.id === updated.id ? { ...prev, ...updated } : prev
+                      );
                       handlePostUpdated(updated);
                     }}
                     onPostDeleted={(id) => {

@@ -22,6 +22,8 @@ export default function PostCard({
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
+  const likeInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
 
   // Inline owner actions (Edit, Delete, Convert to Discussion)
   const [panelMode, setPanelMode] = useState(null); // null | 'edit' | 'delete' | 'convert'
@@ -89,6 +91,8 @@ export default function PostCard({
   };
 
   const handleLike = async () => {
+    if (likeInFlightRef.current) return;
+    likeInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/like`, {});
       const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
@@ -104,23 +108,16 @@ export default function PostCard({
         hasLiked: nextLiked,
         isLiked: nextLiked,
       });
-    } catch {
-      setOverride((prev) => {
-        const current = prev?.id === post.id ? prev : null;
-        const currentLikes = current?.likes ?? likes;
-        const currentLiked = current?.liked ?? liked;
-        const nextLiked = !currentLiked;
-        return {
-          ...(current || {}),
-          id: post.id,
-          likes: nextLiked ? currentLikes + 1 : Math.max(0, currentLikes - 1),
-          liked: nextLiked,
-        };
-      });
+    } catch (err) {
+      setActionError(err?.message || 'Like action failed.');
+    } finally {
+      likeInFlightRef.current = false;
     }
   };
 
   const handleSave = async () => {
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/save`, {});
       const nextSaved = Boolean(res.saved);
@@ -138,29 +135,19 @@ export default function PostCard({
         ...(res.saveCount != null ? { saveCount: res.saveCount } : {}),
         ...(res.savesCount != null ? { savesCount: res.savesCount } : {}),
       });
-    } catch {
-      setOverride((prev) => {
-        const current = prev?.id === post.id ? prev : null;
-        const currentSaved = current?.saved ?? saved;
-        const nextSaved = !currentSaved;
-        const currentSaveCount =
-          current?.saveCount ?? current?.savesCount ?? post.saveCount ?? post.savesCount;
-        const next = { ...(current || {}), id: post.id, saved: nextSaved };
-        if (currentSaveCount != null) {
-          const adjustedCount = nextSaved
-            ? currentSaveCount + 1
-            : Math.max(0, currentSaveCount - 1);
-          next.saveCount = adjustedCount;
-          next.savesCount = adjustedCount;
-        }
-        return next;
-      });
+    } catch (err) {
+      setActionError(err?.message || 'Save action failed.');
+    } finally {
+      saveInFlightRef.current = false;
     }
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editBody.trim()) return;
+    if (!editBody.trim()) {
+      setActionError('Post content cannot be blank.');
+      return;
+    }
     setActionError('');
     try {
       setActionBusy(true);
@@ -255,7 +242,6 @@ export default function PostCard({
           value={editBody}
           onChange={(e) => setEditBody(e.target.value)}
           rows={4}
-          required
           className="w-full rounded-xl border px-3 py-2 text-[14px] focus:outline-none"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' }}
         />
@@ -349,7 +335,11 @@ export default function PostCard({
     ) : null;
 
   return (
-    <LanternFeedItem
+    <>
+      {actionError && panelMode !== 'edit' && (
+        <p className="mb-2 text-xs text-red-600" role="alert">{actionError}</p>
+      )}
+      <LanternFeedItem
       itemId={post.id}
       targetType="post"
       circleId={post.circleId}
@@ -415,6 +405,7 @@ export default function PostCard({
         ) : null
       }
       authorId={post.authorId}
-    />
+      />
+    </>
   );
 }
