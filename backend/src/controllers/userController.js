@@ -90,9 +90,10 @@ export async function searchUsers(req, res) {
     const rawLimit = Number.parseInt(req.query.limit, 10);
     const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
     const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? Math.min(50, rawLimit) : 20;
-    const searchText = typeof req.query.q === 'string' && req.query.q.trim()
-      ? req.query.q.trim()
-      : null;
+    const rawSearch = typeof req.query.q === 'string'
+      ? req.query.q.trim().replace(/^@+/, '').trim()
+      : '';
+    const searchText = rawSearch || null;
 
     const users = await searchUsersRepo({
       searchText,

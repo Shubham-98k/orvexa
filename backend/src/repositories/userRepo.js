@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../db/client.js';
-import { accessibleContentSql } from './contentAccess.js';
+import { accessibleContentSql, canViewProfileDetailsSql } from './contentAccess.js';
 
 const userColumns = `
   id::text AS "id",
@@ -310,8 +310,8 @@ export const searchUsers = async ({ searchText, viewerId, limit, offset }) => {
        u.id::text AS "id",
        u.username,
        u.display_name AS "displayName",
-       u.headline,
-       u.bio,
+       CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.headline ELSE NULL END AS headline,
+       CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.bio ELSE NULL END AS bio,
        u.initials,
        u.avatar_color AS "avatarColor",
        u.avatar,
@@ -327,7 +327,7 @@ export const searchUsers = async ({ searchText, viewerId, limit, offset }) => {
      WHERE $1::text IS NULL
         OR position(lower($1) IN lower(u.username)) > 0
         OR position(lower($1) IN lower(u.display_name)) > 0
-        OR position(lower($1) IN lower(u.headline)) > 0
+        OR (${canViewProfileDetailsSql('u', 2)} AND position(lower($1) IN lower(u.headline)) > 0)
      ORDER BY u.followers_count DESC, u.created_at DESC
      LIMIT $3 OFFSET $4`,
     [searchText, viewerId, limit, offset]
@@ -341,8 +341,8 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
        u.id::text AS "id",
        u.username,
        u.display_name AS "displayName",
-       u.headline,
-       u.bio,
+       CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.headline ELSE NULL END AS headline,
+       CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.bio ELSE NULL END AS bio,
        u.initials,
        u.avatar_color AS "avatarColor",
        u.avatar,

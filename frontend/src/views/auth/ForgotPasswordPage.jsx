@@ -52,9 +52,9 @@ export default function ForgotPasswordPage() {
         {submitted ? (
           <div className="p-4 rounded-2xl bg-[#eff8f4] border border-[#e4f0ea] text-center space-y-2">
             <CheckCircle2 className="w-8 h-8 text-[#5aa789] mx-auto" />
-            <h4 className="text-xs font-bold text-[#17213f]">Instructions Sent</h4>
+            <h4 className="text-xs font-bold text-[#17213f]">Reset Request Recorded</h4>
             <p className="text-[11px] text-[#718278] leading-relaxed">
-              If an account exists with that email address, password reset instructions have been generated.
+              If an account exists with that email address, a password reset request has been generated. Email delivery is not configured yet—contact an administrator if you need assistance.
             </p>
             <div className="pt-2">
               <Link to="/login" className="inline-block text-xs font-bold text-[#3f5ce8] hover:underline">

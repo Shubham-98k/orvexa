@@ -13,42 +13,10 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPost } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
+import { buildFollowingMap } from '../../utils/privacyRefresh';
 
 const RIGHT_SIDEBAR_PINNED_KEY = 'orvexa_right_sidebar_pinned';
 const noop = () => {};
-
-const DEFAULT_PEOPLE = [
-  {
-    id: 'u-jamie',
-    username: 'jamie',
-    displayName: 'Jamie Scott',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-alicia',
-    username: 'alicia',
-    displayName: 'Alicia Lee',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-devon',
-    username: 'devon',
-    displayName: 'Devon Martinez',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-sarah',
-    username: 'sarah',
-    displayName: 'Sarah Rodriguez',
-    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-chloe',
-    username: 'chloe',
-    displayName: 'Chloe Patel',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-  },
-];
 
 const FALLBACK_CIRCLES = [
   {
@@ -78,7 +46,7 @@ export default function RightSidebar({
   const { user } = useAuth();
   const navigate = useNavigate();
   const userKey = user?.id || 'guest';
-  const [people, setPeople] = useState(DEFAULT_PEOPLE);
+  const [people, setPeople] = useState([]);
   const [circles, setCircles] = useState(FALLBACK_CIRCLES);
   const [loadedUserKey, setLoadedUserKey] = useState(null);
   const [followingMap, setFollowingMap] = useState({});
@@ -101,20 +69,21 @@ export default function RightSidebar({
 
   useEffect(() => {
     let active = true;
+    setPeople([]);
+    setFollowingMap({});
     Promise.all([
       apiGet('/users?limit=6').catch(() => null),
       apiGet('/circles').catch(() => null),
     ])
       .then(([usersRes, circlesRes]) => {
         if (!active) return;
-        if (usersRes?.users && usersRes.users.length > 0) {
-          const eligible = usersRes.users
-            .filter((u) => u.id !== user?.id && u.username !== user?.username)
-            .slice(0, 5);
-          if (eligible.length > 0) {
-            setPeople(eligible);
-          }
-        }
+        const eligible = Array.isArray(usersRes?.users)
+          ? usersRes.users
+              .filter((u) => u.id !== user?.id && u.username !== user?.username)
+              .slice(0, 5)
+          : [];
+        setPeople(eligible);
+        setFollowingMap(buildFollowingMap(eligible));
         const rawCircles = circlesRes?.circles || circlesRes?.discoverCircles || [];
         if (rawCircles.length > 0) {
           setCircles(rawCircles.slice(0, 3));
@@ -139,7 +108,13 @@ export default function RightSidebar({
       [person.id]: !isCurrentlyFollowing,
     }));
     try {
-      await apiPost(`/users/${person.id}/follow`, {});
+      const res = await apiPost(`/users/${person.id}/follow`, {});
+      if (typeof res?.isFollowing === 'boolean') {
+        setFollowingMap((prev) => ({
+          ...prev,
+          [person.id]: res.isFollowing,
+        }));
+      }
     } catch {
       setFollowingMap((prev) => ({
         ...prev,
@@ -220,6 +195,10 @@ export default function RightSidebar({
                   </div>
                 </div>
               ))
+            ) : people.length === 0 ? (
+              <p className="lantern-nav-label text-[11px] px-2.5 py-1" style={{ color: 'var(--muted)' }}>
+                No people to suggest yet.
+              </p>
             ) : (
               people.map((person) => {
                 const isFollowing = Boolean(followingMap[person.id]);

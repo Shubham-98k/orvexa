@@ -1,6 +1,6 @@
 import { getGuestPreviewSeconds, issueGuestPreviewToken } from '../middleware/guestPreview.js';
 import { query } from '../db/client.js';
-import { accessibleContentSql } from '../repositories/contentAccess.js';
+import { accessibleContentSql, canViewProfileDetailsSql } from '../repositories/contentAccess.js';
 import { areDemoAccountsEnabled, getSeedPassword } from '../config/demoAccounts.js';
 
 const demoUsernames = ['shubham', 'jamie', 'alicia', 'devon', 'sarah', 'chloe', 'rahul'];
@@ -247,13 +247,16 @@ export const getPublicUserByUsername = async (req, res, next) => {
   try {
     const username = req.params.username.toLowerCase().trim();
     const users = await query(
-      `SELECT id::text AS "id", username,
-              display_name AS "displayName", headline, bio, initials,
-              avatar_color AS "avatarColor", avatar, platform_role AS "platformRole",
-              followers_count AS "followersCount", following_count AS "followingCount",
-              created_at AS "createdAt"
-       FROM users WHERE lower(username) = $1 LIMIT 1`,
-      [username]
+      `SELECT u.id::text AS "id", u.username,
+              u.display_name AS "displayName",
+              CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.headline ELSE NULL END AS headline,
+              CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.bio ELSE NULL END AS bio,
+              u.initials,
+              u.avatar_color AS "avatarColor", u.avatar, u.platform_role AS "platformRole",
+              u.followers_count AS "followersCount", u.following_count AS "followingCount",
+              u.created_at AS "createdAt"
+       FROM users u WHERE lower(u.username) = $1 LIMIT 1`,
+      [username, req.user?.id ?? null]
     );
     const user = users.rows[0];
     if (!user) return res.status(404).json({ error: 'User not found' });

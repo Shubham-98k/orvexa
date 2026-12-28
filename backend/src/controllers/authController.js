@@ -204,14 +204,11 @@ export const forgotPassword = async (req, res, next) => {
       const resetToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
       await savePasswordReset(cleanEmail, tokenHash);
-
-      // Development notice / log capture
-      console.log(`[Auth] Password reset token for ${cleanEmail}: ${resetToken}`);
     }
 
     // Always return safe generic confirmation to prevent user enumeration
     res.json({
-      message: 'If an account exists with that email address, password reset instructions have been sent.',
+      message: 'If an account exists with that email address, a password reset request has been recorded. Email delivery is not enabled yet.',
     });
   } catch (err) {
     next(err);

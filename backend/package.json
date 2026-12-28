@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "nodemon index.js",
     "start": "node index.js",
-    "test": "node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js",
+    "test": "node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js",
     "db:migrate": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema --migration-lock migrate",
     "db:status": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema status",
     "db:new": "dbmate --migrations-dir migrations new",
