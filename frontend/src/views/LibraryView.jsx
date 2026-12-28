@@ -464,7 +464,19 @@ export default function LibraryView() {
       {activeDiscussion && <DiscussionDetailModal discussion={activeDiscussion} onClose={() => setActiveDiscussion(null)} />}
       {activePost && (
         <div className="fixed inset-0 z-50 bg-black/50 p-4 overflow-y-auto" onClick={(event) => event.target === event.currentTarget && setActivePost(null)}>
-          <div className="max-w-[596px] mx-auto"><PostCard post={activePost} initialCommentsOpen={true} onPostUpdated={setActivePost} /></div>
+          <div className="max-w-[596px] mx-auto">
+            <PostCard
+              post={activePost}
+              initialCommentsOpen={true}
+              onPostUpdated={(updated) =>
+                setActivePost((prev) =>
+                  prev?.id === updated.id
+                    ? { ...prev, ...updated }
+                    : prev
+                )
+              }
+            />
+          </div>
         </div>
       )}
     </div>
