@@ -483,7 +483,11 @@ export default function KnowledgeReaderView() {
                 <PostCard
                   post={activePost}
                   initialCommentsOpen={true}
-                  onPostUpdated={setActivePost}
+                  onPostUpdated={(updated) =>
+                    setActivePost((prev) =>
+                      prev?.id === updated.id ? { ...prev, ...updated } : prev
+                    )
+                  }
                   onPostDeleted={() => setActivePost(null)}
                 />
               </div>
