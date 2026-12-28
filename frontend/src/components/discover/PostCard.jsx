@@ -32,6 +32,8 @@ export default function PostCard({
   const [convertTitle, setConvertTitle] = useState(post.title || '');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [likeError, setLikeError] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const likes = activeOverride?.likes ?? (post.likeCount || 0);
   const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
@@ -108,8 +110,9 @@ export default function PostCard({
         hasLiked: nextLiked,
         isLiked: nextLiked,
       });
+      setLikeError('');
     } catch (err) {
-      setActionError(err?.message || 'Like action failed.');
+      setLikeError(err?.message || 'Like action failed.');
     } finally {
       likeInFlightRef.current = false;
     }
@@ -135,8 +138,9 @@ export default function PostCard({
         ...(res.saveCount != null ? { saveCount: res.saveCount } : {}),
         ...(res.savesCount != null ? { savesCount: res.savesCount } : {}),
       });
+      setSaveError('');
     } catch (err) {
-      setActionError(err?.message || 'Save action failed.');
+      setSaveError(err?.message || 'Save action failed.');
     } finally {
       saveInFlightRef.current = false;
     }
@@ -336,6 +340,8 @@ export default function PostCard({
 
   return (
     <>
+      {likeError && <p className="mb-2 text-xs text-red-600" role="alert">{likeError}</p>}
+      {saveError && <p className="mb-2 text-xs text-red-600" role="alert">{saveError}</p>}
       {actionError && panelMode !== 'edit' && (
         <p className="mb-2 text-xs text-red-600" role="alert">{actionError}</p>
       )}

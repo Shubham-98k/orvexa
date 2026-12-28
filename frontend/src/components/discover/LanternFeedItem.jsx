@@ -14,12 +14,9 @@ import {
   GitBranch,
   Sparkles,
   X,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import ReportModal from '../common/ReportModal';
-import InlinePostComments from './InlinePostComments';
 import { apiGet, apiPost } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import FeedLayoutContext from '../../context/FeedLayoutContext';
@@ -70,12 +67,6 @@ function PostModal({
   onLike,
   onSave,
   onComment,
-  onShare,
-  onStartEdit,
-  onStartDelete,
-  onStartConvert,
-  onSynthesizeKnowledge,
-  isOwner,
   user,
   navigate,
 }) {
@@ -84,7 +75,6 @@ function PostModal({
   const [errorImageUrl, setErrorImageUrl] = useState('');
   const [replies, setReplies] = useState(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
-  const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
   const [commentText, setCommentText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -93,20 +83,6 @@ function PostModal({
   const liked = Boolean(post.hasLiked || post.isLiked);
   const saved = Boolean(post.isSaved || post.saved);
   const commentCount = replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0;
-
-  useEffect(() => {
-    if (isOpen) {
-      // Prevent body scroll when modal is open
-      document.body.style.overflow = 'hidden';
-      // Load comments when modal opens
-      if (replies === null) {
-        loadReplies();
-      }
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
 
   const loadReplies = async () => {
     setLoadingReplies(true);
@@ -120,6 +96,16 @@ function PostModal({
       setLoadingReplies(false);
     }
   };
+
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = 'hidden';
+      if (replies === null) loadReplies();
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isOpen]);
 
   const handleLike = async () => {
     onLike?.();
@@ -165,7 +151,6 @@ function PostModal({
   const hasLongBody = typeof post.body === 'string' && post.body.trim().length > 110;
   const profileHref = post.authorUsername ? `/profile/${post.authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[post.targetType || 'post'] || TYPE_BADGE_STYLES.post;
-  const relativeShort = formatRelativeShort(post.createdAt);
   const relativeAgo = formatRelativeAgo(post.createdAt);
   const imgLoaded = Boolean(post.imageUrl) && loadedImageUrl === post.imageUrl;
   const imgError = Boolean(post.imageUrl) && errorImageUrl === post.imageUrl;
