@@ -1318,50 +1318,6 @@ export default function AdminView() {
                       </button>
                     ))}
                   </div>
-                  {activeInspectedPost && !inspectingUser && (
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161c] p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-rose-500">Reported post preview</span>
-                        <button
-                          type="button"
-                          onClick={() => setActiveInspectedPost(null)}
-                          className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-                        >
-                          Close
-                        </button>
-                      </div>
-                      <div className="max-w-[596px]">
-                        <PostCard
-                          post={activeInspectedPost}
-                          initialCommentsOpen={true}
-                          onPostUpdated={(updated) =>
-                            setActiveInspectedPost((prev) =>
-                              prev?.id === updated.id ? { ...prev, ...updated } : prev
-                            )
-                          }
-                          onPostDeleted={() => setActiveInspectedPost(null)}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {filteredReports.length === 0 ? (
-                    <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                      ✓ All clear! No moderation reports in this view.
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {filteredReports.map((report) => (
-                        <ReportModerationCard
-                          key={report.id}
-                          report={report}
-                          busy={actioningReportId === report.id}
-                          onOpenPost={handleOpenReportedPost}
-                          onAction={handleReportAction}
-                        />
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 {usersError && (
@@ -1607,7 +1563,13 @@ export default function AdminView() {
                       <PostCard
                         post={activeInspectedPost}
                         initialCommentsOpen={true}
-                        onPostUpdated={setActiveInspectedPost}
+                        onPostUpdated={(updated) =>
+                          setActiveInspectedPost((prev) =>
+                            prev?.id === updated.id
+                              ? { ...prev, ...updated }
+                              : prev
+                          )
+                        }
                         onPostDeleted={() => setActiveInspectedPost(null)}
                       />
                     </div>
