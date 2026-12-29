@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useLayoutEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { checkAuth } from './store/slices/authSlice'
 
@@ -32,6 +32,16 @@ import MessagesView from './views/MessagesView'
 import AdminView from './views/AdminView'
 import DashboardView from './views/DashboardView'
 
+function ScrollToTop() {
+  const { pathname } = useLocation()
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  return null
+}
+
 export default function App() {
   const dispatch = useDispatch()
 
@@ -42,6 +52,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Routes>
         {/* Public landing & auth flows */}
         <Route path="/" element={<LandingPage />} />
