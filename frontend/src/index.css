@@ -74,6 +74,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html:has(.create-modal-backdrop),
+body:has(.create-modal-backdrop) {
+  overflow: hidden;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

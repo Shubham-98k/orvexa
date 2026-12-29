@@ -381,9 +381,9 @@ export default function CreateModal({
   return (
     <div
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 bg-[#17213f]/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-200 font-sans"
+      className="create-modal-backdrop fixed inset-0 bg-[#17213f]/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-200 font-sans"
     >
-      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl p-5 sm:p-7 w-full max-w-2xl shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-4 max-h-[92vh] overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl p-5 sm:p-7 w-full max-w-2xl shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-y-contain">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[#f0f0f2] dark:border-slate-800">
           <div className="flex items-center gap-2">
@@ -490,16 +490,16 @@ export default function CreateModal({
                 ? 'Title (optional for everyday posts)'
                 : 'Title *'}
             </label>
-            <input
-              type="text"
+            <textarea
+              rows={1}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, ' '))}
               placeholder={
                 contentType === 'Circle'
                   ? 'e.g. Design Thinkers'
                   : 'Give it a clear, compelling title...'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8]"
+              className="block resize-y min-h-[42px] w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8]"
             />
           </div>
 
@@ -581,7 +581,7 @@ export default function CreateModal({
                         value={block.value}
                         onChange={(e) => updateBlock(block.id, { value: e.target.value })}
                         placeholder="Write your thoughts, observations or details here..."
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#3f5ce8] resize-none leading-relaxed"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#3f5ce8] resize-y min-h-16 leading-relaxed"
                       />
                     )}
 
@@ -591,7 +591,7 @@ export default function CreateModal({
                         value={block.value}
                         onChange={(e) => updateBlock(block.id, { value: e.target.value })}
                         placeholder="Quote, takeaway, or key highlight..."
-                        className="w-full px-3 py-2 rounded-xl border-l-4 border-amber-500 border-t border-r border-b border-slate-300 dark:border-slate-600 bg-amber-50/50 dark:bg-amber-950/20 text-xs sm:text-sm italic text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none resize-none leading-relaxed"
+                        className="w-full px-3 py-2 rounded-xl border-l-4 border-amber-500 border-t border-r border-b border-slate-300 dark:border-slate-600 bg-amber-50/50 dark:bg-amber-950/20 text-xs sm:text-sm italic text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none resize-y min-h-16 leading-relaxed"
                       />
                     )}
 
@@ -602,7 +602,7 @@ export default function CreateModal({
                           value={block.value}
                           onChange={(e) => updateBlock(block.id, { value: e.target.value })}
                           placeholder="Item one&#10;Item two&#10;Item three"
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#3f5ce8] resize-none leading-relaxed font-mono"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-[#3f5ce8] resize-y min-h-16 leading-relaxed font-mono"
                         />
                         <div className="text-[10px] text-slate-400 mt-0.5">
                           Each line will become a bullet point.
@@ -823,7 +823,7 @@ export default function CreateModal({
                   value={circleDescription}
                   onChange={(e) => setCircleDescription(e.target.value)}
                   placeholder="Describe what this Circle is about and who should join..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8] resize-none leading-relaxed"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8] resize-y min-h-16 leading-relaxed"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
