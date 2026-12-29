@@ -4,13 +4,14 @@ import { mock, test } from 'node:test';
 import sharp from 'sharp';
 import app from '../src/app.js';
 import { generateToken } from '../src/middleware/auth.js';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { migrateMedia } from '../scripts/migrateMedia.js';
 import { getPool, closePool } from '../src/db/client.js';
 import { canRead } from '../src/controllers/mediaController.js';
-import { readImage } from '../src/services/mediaStorage.js';
+import { readImage, usingMinio } from '../src/services/mediaStorage.js';
 
-test('migration and private reads on temporary local tables with in-memory objects', async () => {
+const live = process.env.TEST_MINIO === 'true';
+test('migration and private reads on temporary local tables with ' + (live ? 'MinIO' : 'in-memory objects'), async () => {
   const db = new URL(process.env.DATABASE_URL);
   assert.ok(['localhost', '127.0.0.1'].includes(db.hostname) && db.pathname === '/orvexa_dev');
   const pool = getPool();
@@ -18,16 +19,29 @@ test('migration and private reads on temporary local tables with in-memory objec
   const run = client.query.bind(client);
   const objects = new Map();
   mock.method(pool, 'query', run);
-  mock.method(S3Client.prototype, 'send', async command => {
-    const { Key, Body } = command.input;
-    if (command instanceof PutObjectCommand) return objects.set(Key, Body);
-    return { Body: { transformToByteArray: async () => objects.get(Key) } };
-  });
-  Object.assign(process.env, {
-    APP_ENV: 'staging', RENDER_SERVICE_NAME: 'orvexa-staging', MEDIA_STORAGE: 'r2',
-    R2_BUCKET: 'orvexa-media-staging', R2_ACCOUNT_ID: '0'.repeat(32),
-    R2_ACCESS_KEY_ID: 'fake', R2_SECRET_ACCESS_KEY: 'fake',
-  });
+  if (live) {
+    assert.ok(usingMinio(), 'Use development settings and MEDIA_STORAGE=minio');
+    const send = S3Client.prototype.send;
+    mock.method(S3Client.prototype, 'send', async function (command) {
+      const { Bucket, Key } = command.input;
+      assert.equal(Bucket, 'orvexa-media-local');
+      assert.equal((await this.config.endpoint()).hostname, '127.0.0.1');
+      const result = await send.call(this, command);
+      if (command instanceof PutObjectCommand) objects.set(Key, this);
+      return result;
+    });
+  } else {
+    mock.method(S3Client.prototype, 'send', async command => {
+      const { Key, Body } = command.input;
+      if (command instanceof PutObjectCommand) return objects.set(Key, Body);
+      return { Body: { transformToByteArray: async () => objects.get(Key) } };
+    });
+    Object.assign(process.env, {
+      APP_ENV: 'staging', RENDER_SERVICE_NAME: 'orvexa-staging', MEDIA_STORAGE: 'r2',
+      R2_BUCKET: 'orvexa-media-staging', R2_ACCOUNT_ID: '0'.repeat(32),
+      R2_ACCESS_KEY_ID: 'fake', R2_SECRET_ACCESS_KEY: 'fake',
+    });
+  }
   let server;
   try {
     await run('BEGIN');
@@ -95,6 +109,10 @@ test('migration and private reads on temporary local tables with in-memory objec
     });
     const { url } = await (await request('/media/content', viewer, true)).json();
     assert.match(url, /^\/media\/content\//);
+    if (live) {
+      const directRead = await fetch('http://127.0.0.1:9000/orvexa-media-local' + url);
+      assert.equal(directRead.status, 403);
+    }
     assert.equal((await request(url, viewer)).status, 200);
     assert.equal((await request(url, stranger)).status, 404);
     const send = '/conversations/' + group + '/messages';
@@ -121,5 +139,10 @@ test('migration and private reads on temporary local tables with in-memory objec
     mock.restoreAll();
     client.release();
     await closePool();
+    if (live) {
+      for (const [Key, storage] of objects) {
+        await storage.send(new DeleteObjectCommand({ Bucket: 'orvexa-media-local', Key }));
+      }
+    }
   }
 });

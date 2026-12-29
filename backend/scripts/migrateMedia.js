@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
 import { query, closePool } from '../src/db/client.js';
-import { enabled, prepareImage, saveImage } from '../src/services/mediaStorage.js';
+import { enabled, prepareImage, saveImage, usingMinio } from '../src/services/mediaStorage.js';
 import { replaceInlineImages } from '../src/services/mediaReferences.js';
 
 // Identifiers are fixed here. The last column lists JSONB fields.
@@ -19,9 +19,15 @@ const sources = [
 ];
 
 export async function migrateMedia({ apply = false, run = query, store = saveImage } = {}) {
-  if (apply && (!enabled() || process.env.RENDER_SERVICE_NAME !== 'orvexa-staging' ||
+  if (apply && usingMinio()) {
+    const db = new URL(process.env.DATABASE_URL);
+    if (!['localhost', '127.0.0.1'].includes(db.hostname) || db.pathname !== '/orvexa_dev' ||
+        (db.port && db.port !== '5432') || [...db.searchParams.keys()].some(key => key !== 'sslmode')) {
+      throw new Error('MinIO migration requires the local Docker orvexa_dev database.');
+    }
+  } else if (apply && (!enabled() || process.env.RENDER_SERVICE_NAME !== 'orvexa-staging' ||
       process.env.R2_BUCKET !== 'orvexa-media-staging')) {
-    throw new Error('Apply requires the configured orvexa-staging Render service.');
+    throw new Error('Apply requires local MinIO or the configured orvexa-staging Render service.');
   }
   let failures = 0;
   let total = 0;

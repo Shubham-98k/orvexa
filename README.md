@@ -198,32 +198,56 @@ A secure back-office dashboard only accessible to users with the role of moderat
 
 ## Getting Started
 
-### 1. Frontend Development
+### Local development
 
-```bash
-cd frontend
-npm install
-npm run dev
+Install Docker with Compose v2, Node.js 24 and npm. Only PostgreSQL and MinIO run continuously in Docker. Express and Vite run on your machine. No Cloudflare, AWS or Neon account is needed.
+
+From the repository root, **on first setup** copy the environment templates if the files don't already exist and install both sets of dependencies.
+
+```sh
+cp -n backend/.env.example backend/.env
+cp -n frontend/.env.example frontend/.env
+npm ci --prefix backend
+npm ci --prefix frontend
 ```
 
-Runs the Vite development server at `http://localhost:5173`.
+For an existing checkout, keep `DATABASE_URL` and `DIRECT_URL` pointed at the Docker database `orvexa_dev` on localhost:5432. Set `NODE_ENV=development`, `APP_ENV=development` and `MEDIA_STORAGE=minio` in `backend/.env`. Replace a previous `MEDIA_STORAGE=legacy` setting. The frontend uses `VITE_API_URL=http://localhost:5001/api`. No R2 keys or frontend media flags are needed locally.
 
-### 2. Backend Development
+**Start local services** from the repository root.
 
-```bash
-cd backend
-npm install
-npm run dev
+```sh
+docker compose up -d
+docker compose ps -a
 ```
 
-Runs the Express server with nodemon at `http://localhost:5001`.
+The first run downloads dependencies and builds [MinIO from upstream source](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z) inside Docker. Allow several minutes. Subsequent runs reuse the image. Look for healthy `db` and `minio` services. The one-time `migrate` and `minio-init` jobs should exit with code 0. If either fails, check `docker compose logs migrate minio-init minio` and rerun `docker compose up -d` after resolving the issue.
 
-### 3. Backend Tests
+**Start the app** in two separate terminals from the repository root.
 
-```bash
-cd backend
-npm test
+```sh
+npm run dev --prefix backend
 ```
 
-The suite includes regression checks for post/discussion conversion, post ownership, Circle membership authorization, and messaging access.
+```sh
+npm run dev --prefix frontend
+```
 
+Open [Orvexa](http://localhost:5173) and check [Express health](http://localhost:5001/health). Upload an image to a post or chat and refresh to verify it loads. Express uses the same image checks, compression and access rules as staging. Local files go to the private `orvexa-media-local` bucket at `127.0.0.1:9000`. Use the [MinIO console](http://127.0.0.1:9001) with username `orvexa-dev` and password `orvexa-local-only` to inspect objects. These credentials are for loopback development only.
+
+Stop Docker services with `docker compose down`. The `pgdata` and `miniodata` volumes persist. **Adding `-v` deletes both local database records and uploaded files.**
+
+### Backend and media tests
+
+From the repository root with Docker services running:
+
+```sh
+npm test --prefix backend
+npm run test:media:db --prefix backend
+npm run test:media:minio --prefix backend
+```
+
+The database tests use temporary tables. The MinIO test writes real local objects and cleans up the objects it created. It checks uploads, private reads, chat access and migration reruns.
+
+### Optional local Base64 migration
+
+Existing Base64 images remain readable. From `backend/`, run `npm run media:migrate` for a read-only preview. After backing up your local data, use `npm run media:migrate -- --apply` if you want to replace eligible images in your local database with MinIO references. Ordinary startup never runs this conversion. Shared staging has a [separate R2 rollout guide](R2_STAGING.md).

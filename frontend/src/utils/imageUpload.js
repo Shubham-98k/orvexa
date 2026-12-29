@@ -1,6 +1,7 @@
 import { apiRequest } from '../api/client';
 
-export const r2MediaEnabled = import.meta.env.MODE === 'staging' && import.meta.env.VITE_R2_MEDIA === 'true';
+export const objectMediaEnabled = (import.meta.env.DEV && import.meta.env.MODE === 'development') ||
+  (import.meta.env.MODE === 'staging' && import.meta.env.VITE_R2_MEDIA === 'true');
 
 export function uploadOriginal(file, endpoint) {
   if (!SUPPORTED_IMAGE_TYPES.has(file.type)) throw new Error('Choose a JPG, PNG, or WebP image.');
@@ -22,7 +23,7 @@ export const prepareImageFile = async (file, { kind = 'content', circleId, maxDi
     throw new Error('Choose a JPG, PNG, or WebP image.');
   }
 
-  if (r2MediaEnabled) {
+  if (objectMediaEnabled) {
     const query = circleId ? '?circleId=' + encodeURIComponent(circleId) : '';
     return (await uploadOriginal(file, '/media/' + kind + query)).url;
   }

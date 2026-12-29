@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "nodemon index.js",
     "start": "node index.js",
+    "test:media:minio": "cross-env TEST_MINIO=true node --test tests/mediaDb.test.js",
     "test:media:db": "node --test tests/mediaDb.test.js",
     "test": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/adminReportsAndPermissions.test.js",
     "media:migrate": "node scripts/migrateMedia.js",

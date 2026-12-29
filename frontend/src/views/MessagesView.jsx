@@ -1,4 +1,4 @@
-import { uploadOriginal, r2MediaEnabled } from '../utils/imageUpload';
+import { uploadOriginal, objectMediaEnabled } from '../utils/imageUpload';
 import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
@@ -601,7 +601,7 @@ export default function MessagesView() {
               </div>
 
               <form onSubmit={handleSendMessage} className="border-t border-[#f0f0f2] dark:border-slate-800 pt-3 flex items-center gap-2">
-                {r2MediaEnabled && (
+                {objectMediaEnabled && (
                   <label className="cursor-pointer text-indigo-500" title="Send a photo">
                     <ImagePlus className="w-5 h-5" />
                     <input type="file" className="sr-only" aria-label="Send a photo" disabled={sendingPhoto}

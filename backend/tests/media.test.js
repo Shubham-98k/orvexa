@@ -47,3 +47,28 @@ test('legacy editor blocks, captions, markdown, and external URLs survive conver
   assert.equal(calls, 1);
   await assert.rejects(convert('data:image/svg+xml;base64,AAAA'));
 });
+
+test('MinIO is isolated from Render and shared database migrations', async () => {
+  const { migrateMedia } = await import('../scripts/migrateMedia.js');
+  const { usingMinio, enabled, readable } = await import('../src/services/mediaStorage.js');
+  const previous = process.env;
+  try {
+    process.env = { NODE_ENV: 'development', DATABASE_URL: 'postgres://dev@localhost:5432/orvexa_dev' };
+    assert.ok(usingMinio() && enabled() && readable());
+    for (const url of ['postgres://dev@remote.invalid/orvexa_dev', 'postgres://dev@localhost/other',
+      'postgres://dev@localhost/orvexa_dev?host=remote.invalid']) {
+      process.env.DATABASE_URL = url;
+      await assert.rejects(migrateMedia({ apply: true, run: assert.fail }), /local Docker/);
+    }
+    process.env.RENDER = 'true';
+    assert.ok(!usingMinio() && !enabled());
+    process.env.NODE_ENV = 'production';
+    process.env.APP_ENV = 'staging';
+    process.env.MEDIA_STORAGE = 'r2-readonly';
+    assert.ok(readable() && !enabled() && !usingMinio());
+    process.env.APP_ENV = 'production';
+    assert.ok(!readable() && !enabled());
+  } finally {
+    process.env = previous;
+  }
+});
