@@ -9,7 +9,25 @@ The shared branches are `staging` and `main`. Do all work on a branch created fr
 - `chore/<name>` for maintenance
 - `hotfix/<name>` only for an urgent production fix
 
-Before pushing, update your branch with `git fetch origin && git rebase origin/main`. Open a pull request into `staging` and use the staging environment for review. Once staging is approved, promote `staging` to `main` with a normal merge commit. Do not rebase or squash the staging to main promotion. Never commit or push directly to either shared branch.
+### Before you open a PR
+
+Stay on your `feature/*`, `fix/*` or `chore/*` branch. Commit your work and check that `git status` shows a clean working tree. Before pushing, run these commands. Repeat them if time has passed since your last push and you're about to open the PR.
+
+```sh
+git fetch origin
+git log --oneline HEAD..origin/main
+git rebase origin/main
+```
+
+The log shows commits on `main` that your branch is missing. The rebase replays your commits on top of those changes so you can catch conflicts locally.
+
+1. If Git pauses, run `git status`, resolve each conflict, stage each resolved file with `git add <file>` and run `git rebase --continue`. Repeat until complete. Use `git rebase --abort` to return to the pre-rebase state if needed.
+2. Rerun your tests and try the affected flow even if Git found no conflicts.
+3. Push your branch and open the PR against `staging`. If you already pushed and the rebase rewrote commits, check for teammates' changes before using `git push --force-with-lease origin HEAD` on your own branch.
+
+### Release
+
+Use the staging environment for review. Once staging is approved, promote `staging` to `main` with a normal merge commit. Do not rebase or squash the staging to main promotion. Never commit or push directly to either shared branch.
 
 ## Local PostgreSQL, MinIO and migrations
 
