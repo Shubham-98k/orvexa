@@ -507,10 +507,15 @@ body {
   gap: clamp(20px, 5vw, 56px);
   margin: 4px 0 10px;
   padding: 18px;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border-strong);
   border-radius: 15px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--dashboard-accent-soft) 44%, var(--surface)), var(--surface));
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
   transition: border-color .2s var(--ease), box-shadow .2s var(--ease), transform .2s var(--ease);
+}
+
+.dark .dashboard-donut-panel {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
 }
 
 .dashboard-donut-panel:hover {
@@ -807,9 +812,8 @@ body {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 17px;
-  background:
-    linear-gradient(110deg, color-mix(in srgb, var(--dashboard-accent-soft) 46%, var(--surface)), var(--surface) 36%);
-  box-shadow: 0 7px 22px rgba(35, 41, 86, .035);
+  background: var(--surface);
+  box-shadow: none;
   transition: transform .2s var(--ease), border-color .2s var(--ease), box-shadow .2s var(--ease);
 }
 

@@ -636,7 +636,7 @@ export default function DashboardView() {
 
           {activeTab === 'content' && (
             <section className="space-y-3">
-              <div className="flex gap-2 overflow-x-auto no-scrollbar">
+              <div className="dashboard-tabs">
                 {[
                   ['all', 'All'],
                   ['posts', 'Posts'],
@@ -647,12 +647,7 @@ export default function DashboardView() {
                     key={value}
                     type="button"
                     onClick={() => loadContent(value, 1)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                      contentType === value
-                        ? 'bg-[#3f5ce8] text-white'
-                        : 'border'
-                    }`}
-                    style={contentType !== value ? { borderColor: 'var(--border)', color: 'var(--muted)' } : undefined}
+                    className={`dashboard-tab ${contentType === value ? 'is-active' : ''}`}
                   >
                     {label}
                   </button>
@@ -725,7 +720,7 @@ export default function DashboardView() {
           {activeTab === 'drafts' && (
             <section className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                <div className="dashboard-tabs">
                   {[
                     ['all', 'All'],
                     ['post', 'Posts'],
@@ -736,10 +731,7 @@ export default function DashboardView() {
                       key={value}
                       type="button"
                       onClick={() => setDraftFilter(value)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                        draftFilter === value ? 'bg-[#3f5ce8] text-white' : 'border'
-                      }`}
-                      style={draftFilter !== value ? { borderColor: 'var(--border)', color: 'var(--muted)' } : undefined}
+                      className={`dashboard-tab ${draftFilter === value ? 'is-active' : ''}`}
                     >
                       {label}
                     </button>
