@@ -158,19 +158,18 @@ export default function RightSidebar({
 
         {/* 1. People to follow */}
         <section
-          className="rounded-2xl transition-all duration-300"
+          className={`rounded-2xl transition-all duration-300 ${isExpanded ? 'lantern-right-card' : ''}`}
           style={{
             backgroundColor: isExpanded ? 'var(--surface)' : 'transparent',
             border: isExpanded ? '1px solid var(--border)' : '1px solid transparent',
             padding: isExpanded ? '14px' : '4px 0',
-            boxShadow: isExpanded ? 'var(--shadow-sm)' : 'none',
           }}
         >
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-2 px-1 py-1.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <Users className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} strokeWidth={1.9} />
               <h3
-                className="lantern-nav-label text-[13.5px] font-bold m-0"
+                className="lantern-nav-label text-[13px] font-bold m-0 min-w-0 truncate"
                 style={{ color: 'var(--ink)' }}
               >
                 People to follow
@@ -178,7 +177,7 @@ export default function RightSidebar({
             </div>
             <Link
               to="/people"
-              className="lantern-nav-label text-[12px] font-semibold hover:underline shrink-0"
+              className="lantern-nav-label text-[11.5px] font-semibold hover:underline shrink-0"
               style={{ color: 'var(--accent-ink)' }}
             >
               See all →
@@ -261,31 +260,30 @@ export default function RightSidebar({
 
         {/* 2. Idea Trail */}
         <section
-          className="rounded-2xl transition-all duration-300"
+          className={`rounded-2xl transition-all duration-300 ${isExpanded ? 'lantern-right-card' : ''}`}
           style={{
             backgroundColor: isExpanded ? 'var(--surface)' : 'transparent',
             border: isExpanded ? '1px solid var(--border)' : '1px solid transparent',
             padding: isExpanded ? '14px' : '4px 0',
-            boxShadow: isExpanded ? 'var(--shadow-sm)' : 'none',
           }}
         >
           <button
             type="button"
             onClick={onOpenCreateIdea}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 cursor-pointer text-left"
+            className="w-full flex items-center justify-between gap-2 px-1 py-1.5 cursor-pointer text-left"
             title="Idea trail — Start a discussion"
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <Sparkles className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} strokeWidth={1.9} />
               <h3
-                className="lantern-nav-label text-[13.5px] font-bold m-0"
+                className="lantern-nav-label text-[13px] font-bold m-0 min-w-0 truncate"
                 style={{ color: 'var(--ink)' }}
               >
                 Idea trail
               </h3>
             </div>
             <span
-              className="lantern-nav-label text-[12px] font-semibold shrink-0"
+              className="lantern-nav-label text-[11.5px] font-semibold shrink-0"
               style={{ color: 'var(--accent-ink)' }}
             >
               Start →
@@ -371,19 +369,18 @@ export default function RightSidebar({
 
         {/* 3. Your Circles (Fixed text overlap + direct circle navigation) */}
         <section
-          className="rounded-2xl transition-all duration-300"
+          className={`rounded-2xl transition-all duration-300 ${isExpanded ? 'lantern-right-card' : ''}`}
           style={{
             backgroundColor: isExpanded ? 'var(--surface)' : 'transparent',
             border: isExpanded ? '1px solid var(--border)' : '1px solid transparent',
             padding: isExpanded ? '14px' : '4px 0',
-            boxShadow: isExpanded ? 'var(--shadow-sm)' : 'none',
           }}
         >
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-            <Link to="/circles" className="flex items-center gap-3 min-w-0" title="Your Circles">
+          <div className="flex items-center justify-between gap-2 px-1 py-1.5">
+            <Link to="/circles" className="flex items-center gap-2 min-w-0 flex-1" title="Your Circles">
               <Layers className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} strokeWidth={1.9} />
               <h3
-                className="lantern-nav-label text-[13.5px] font-bold m-0"
+                className="lantern-nav-label text-[13px] font-bold m-0 min-w-0 truncate"
                 style={{ color: 'var(--ink)' }}
               >
                 Your Circles
@@ -391,7 +388,7 @@ export default function RightSidebar({
             </Link>
             <Link
               to="/circles"
-              className="lantern-nav-label text-[12px] font-semibold hover:underline shrink-0"
+              className="lantern-nav-label text-[11.5px] font-semibold hover:underline shrink-0"
               style={{ color: 'var(--accent-ink)' }}
             >
               See all →
