@@ -142,6 +142,7 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
   );
   const sourceRecord = rootResult.rows[0];
   if (!sourceRecord) return null;
+  sourceRecord.body = sourceTextOnly(sourceRecord.body);
   const boundary = new Date();
   const rawItems = [];
   let totalEligibleSources = 0;
@@ -451,8 +452,8 @@ export const getArticleSources = async (req, res, next) => {
           authorName: source.authorName,
           authorInitials: source.authorInitials,
           authorColor: source.authorColor,
-          previewText: String(source.body || '').slice(0, 200) || source.title || 'Original post content',
-          quoteText: String(source.body || '').slice(0, 140) || source.title,
+          previewText: sourceTextOnly(source.body).slice(0, 200) || source.title || 'Original post content',
+          quoteText: sourceTextOnly(source.body).slice(0, 140) || source.title,
           createdAt: source.createdAt,
           role: 'Catalyst / Original Post Author',
         });
@@ -478,8 +479,8 @@ export const getArticleSources = async (req, res, next) => {
           authorName: source.authorName,
           authorInitials: source.authorInitials,
           authorColor: source.authorColor,
-          previewText: String(source.body || '').slice(0, 200) || source.title || 'Discussion prompt',
-          quoteText: String(source.body || '').slice(0, 140) || source.title,
+          previewText: sourceTextOnly(source.body).slice(0, 200) || source.title || 'Discussion prompt',
+          quoteText: sourceTextOnly(source.body).slice(0, 140) || source.title,
           createdAt: source.createdAt,
           role: 'Discussion Catalyst',
         });
@@ -1491,3 +1492,8 @@ export const updateKnowledgeArticle = async (req, res, next) => {
     next(err);
   }
 };
+
+// Keep Base64 payloads and internal object references out of AI and citation excerpts.
+function sourceTextOnly(text) {
+  return String(text || '').replace(/!\[([^\]]*)\]\((?:data:image\/|\/media\/)[^)]+\)/gi, '$1');
+}

@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Eye, Check, Layers, Sparkles, Send, Trash2, X, MessageCircle, ClipboardCheck } from 'lucide-react';
@@ -6,7 +7,7 @@ import EditorToolbar from '../components/knowledge/EditorToolbar';
 import OutlineEditor from '../components/knowledge/OutlineEditor';
 import SourceSelectionPanel from '../components/knowledge/SourceSelectionPanel';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../api/client';
-import { compressImageFile } from '../utils/imageUpload';
+import { prepareImageFile } from '../utils/imageUpload';
 
 const FORMATS = ['guide', 'explainer', 'research', 'perspective', 'synthesis', 'freeform', 'notes', 'other'];
 const CATEGORIES = ['Thinking', 'Culture', 'Technology', 'UX', 'Engineering', 'Learning', 'Work & Culture'];
@@ -189,7 +190,7 @@ export default function KnowledgeStudioView() {
     if (!file) return;
 
     try {
-      const content = await compressImageFile(file, { maxDimension: 1600, maxBytes: 750_000 });
+      const content = await prepareImageFile(file, { maxDimension: 1600, maxBytes: 750_000 });
       const targetBlockId = imageTargetBlockIdRef.current;
       imageTargetBlockIdRef.current = null;
       setDraft((current) => {
@@ -768,7 +769,7 @@ export default function KnowledgeStudioView() {
                     {b.type === 'paragraph' && <p className="whitespace-pre-line">{b.content}</p>}
                     {b.type === 'image' && b.content && (
                       <figure className="space-y-2">
-                        <img src={b.content} alt={b.data?.caption || ''} className="max-h-[32rem] w-full rounded-2xl object-contain" />
+                        <MediaImage src={b.content} alt={b.data?.caption || ''} className="max-h-[32rem] w-full rounded-2xl object-contain" />
                         {b.data?.caption && <figcaption className="text-center text-xs text-[#737b8d] dark:text-slate-400">{b.data.caption}</figcaption>}
                       </figure>
                     )}

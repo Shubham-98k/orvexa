@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Copy, Link2, MessageCircle, Plus, Users } from 'lucide-react';
@@ -7,7 +8,7 @@ import ReportModerationCard from '../components/common/ReportModerationCard';
 import PostCard from '../components/discover/PostCard';
 import { FeedSkeleton } from '../components/discover/FeedSkeleton';
 import { useAuth } from '../hooks/useAuth';
-import { compressImageFile } from '../utils/imageUpload';
+import { prepareImageFile } from '../utils/imageUpload';
 
 const isManager = (role) => ['owner', 'admin'].includes(role);
 const isModerator = (role) => ['owner', 'admin', 'moderator'].includes(role);
@@ -530,7 +531,7 @@ export default function CircleDetailView() {
     event.target.value = '';
     if (!file) return;
     try {
-      setCircleImageUpload(field, await compressImageFile(file, { maxDimension }));
+      setCircleImageUpload(field, await prepareImageFile(file, { maxDimension, kind: 'circle', circleId: circle.id }));
     } catch (uploadError) {
       showToast(uploadError.message || 'Unable to process this image.');
     }
@@ -641,9 +642,9 @@ export default function CircleDetailView() {
 
       <section className="overflow-hidden rounded-3xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="relative h-36 sm:h-48 bg-gradient-to-r from-[#e9a49a] via-[#8c65ce] to-[#536be0]">
-          {circle.coverImage && <img src={circle.coverImage} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+          {circle.coverImage && <MediaImage src={circle.coverImage} alt="" className="absolute inset-0 h-full w-full object-cover" />}
           <div className="absolute bottom-0 left-5 z-10 flex h-16 w-16 translate-y-1/2 items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-white text-2xl shadow-sm sm:left-7 dark:border-slate-900 dark:bg-slate-800">
-            {circle.avatar ? <img src={circle.avatar} alt="" className="h-full w-full object-cover" /> : circle.icon || '✧'}
+            {circle.avatar ? <MediaImage src={circle.avatar} alt="" className="h-full w-full object-cover" /> : circle.icon || '✧'}
           </div>
         </div>
         <div className="px-5 pb-5 pt-10 sm:px-7">
@@ -966,13 +967,13 @@ function ContentList({ title, items = [], type, onFeature, onReport, onModerateD
           ? item.summary || item.content || ''
           : item.body || item.summary || item.excerpt || '';
         const markdownImage = typeof rawBody === 'string'
-          ? rawBody.match(/!\[[^\]]*\]\((https?:\/\/[^)]+)\)/)?.[1]
+          ? rawBody.match(/!\[[^\]]*\]\(((?:https?:\/\/|\/media\/|data:image\/)[^)]+)\)/)?.[1]
           : null;
         const imageUrl = item.imageUrl || item.coverImage || markdownImage;
         const body = (typeof rawBody === 'string' ? rawBody : '')
-          .replace(/!\[[^\]]*\]\(https?:\/\/[^)]+\)/g, '')
+          .replace(/!\[[^\]]*\]\((?:https?:\/\/|\/media\/|data:image\/)[^)]+\)/g, '')
           .trim();
-        const content = <>{imageUrl && <img src={imageUrl} alt={item.title || 'Circle content image'} className="mb-3 max-h-64 w-full rounded-xl bg-slate-100 object-cover dark:bg-slate-800" onError={(event) => { event.currentTarget.hidden = true; }} />}<p className="text-sm font-bold text-[#17213f] dark:text-white">{item.title || 'Community post'}</p><p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">{body}</p><p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">{item.authorName || 'Circle member'} · {publishedDate}</p></>;
+        const content = <>{imageUrl && <MediaImage src={imageUrl} alt={item.title || 'Circle content image'} className="mb-3 max-h-64 w-full rounded-xl bg-slate-100 object-cover dark:bg-slate-800" onError={(event) => { event.currentTarget.hidden = true; }} />}<p className="text-sm font-bold text-[#17213f] dark:text-white">{item.title || 'Community post'}</p><p className="mt-1 line-clamp-3 whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">{body}</p><p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400">{item.authorName || 'Circle member'} · {publishedDate}</p></>;
         return <div key={item.id}>
           {href
             ? <Link to={href} className="block rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4">{content}</Link>
@@ -1010,7 +1011,7 @@ function CircleImageUpload({ label, image, onChange, onRemove, shape }) {
       </label>
       {image ? (
         <div className="mt-3 flex items-center gap-3">
-          <img
+          <MediaImage
             src={image}
             alt={`${label} preview`}
             className={shape === 'avatar' ? 'h-14 w-14 rounded-xl object-cover' : 'h-14 w-full max-w-48 rounded-xl object-cover'}

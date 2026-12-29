@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link, useOutletContext } from 'react-router-dom';
 import { ArrowLeft, Bookmark, Share2, ThumbsUp, Database, ExternalLink, Clock, Calendar, ListTree, UserPlus, UserCheck, Trash2, Edit3, Flag } from 'lucide-react';
@@ -371,7 +372,7 @@ export default function KnowledgeReaderView() {
         {/* Cover Image if provided */}
         {article.coverImage && (
           <div className="rounded-3xl overflow-hidden max-h-96 w-full border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800">
-            <img
+            <MediaImage
               src={article.coverImage}
               alt={article.title}
               className="w-full h-full object-cover"
@@ -577,7 +578,7 @@ export default function KnowledgeReaderView() {
                   )}
                   {b.type === 'image' && b.content && (
                     <figure className="space-y-2 py-2">
-                      <img src={b.content} alt={b.data?.caption || ''} className="max-h-[36rem] w-full rounded-2xl object-contain" />
+                      <MediaImage src={b.content} alt={b.data?.caption || ''} className="max-h-[36rem] w-full rounded-2xl object-contain" />
                       {b.data?.caption && (
                         <figcaption className="text-center text-xs text-[#737b8d] dark:text-slate-400">
                           {b.data.caption}

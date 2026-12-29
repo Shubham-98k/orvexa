@@ -1,3 +1,4 @@
+import MediaImage from '../common/MediaImage';
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -212,7 +213,7 @@ export default function RightSidebar({
                       className="flex items-center gap-2.5 min-w-0 flex-1 group"
                       title={person.displayName}
                     >
-                      <img
+                      <MediaImage
                         src={
                           person.avatar ||
                           'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'
@@ -424,7 +425,7 @@ export default function RightSidebar({
                     className="w-8 h-8 rounded-full overflow-hidden border group-hover:scale-105 transition-transform shrink-0"
                     style={{ borderColor: 'var(--border)' }}
                   >
-                    <img src={circleImg} alt={circle.name} className="w-full h-full object-cover" />
+                    <MediaImage src={circleImg} alt={circle.name} className="w-full h-full object-cover" />
                   </div>
                   <span
                     className="lantern-nav-label is-wrap text-[11.5px] font-semibold leading-tight line-clamp-2 min-w-0"

@@ -1,3 +1,5 @@
+import MediaBody from '../components/common/MediaBody';
+import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
 import {
@@ -494,7 +496,7 @@ export default function DiscussionReaderView() {
         {/* Discussion Image if present */}
         {discussion.imageUrl && (
           <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 max-h-96 bg-slate-100 dark:bg-slate-800">
-            <img
+            <MediaImage
               src={discussion.imageUrl}
               alt={discussion.title}
               className="w-full h-full object-cover"
@@ -508,7 +510,7 @@ export default function DiscussionReaderView() {
         {/* Body prompt */}
         {discussion.body && (
           <div className="text-sm text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line pt-2">
-            {discussion.body}
+            <MediaBody text={discussion.body} cover={discussion.imageUrl} />
           </div>
         )}
 
