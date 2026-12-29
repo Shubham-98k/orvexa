@@ -188,8 +188,8 @@ export default function ProfileView() {
 
   if (loading) {
     return (
-      <div className="space-y-6 pb-20 max-w-[596px] mx-auto w-full">
-        <div className="rounded-3xl border p-6 sm:p-8 space-y-4" style={{ borderColor: 'var(--border)' }}>
+      <div className="space-y-8 pb-20 w-full">
+        <div className="max-w-[596px] mx-auto rounded-3xl border p-6 sm:p-8 space-y-4" style={{ borderColor: 'var(--border)' }}>
           <div className="flex items-start gap-5">
             <div className="w-20 h-20 rounded-full lantern-skeleton shrink-0" />
             <div className="flex-1 space-y-2.5 pt-1">
@@ -199,7 +199,10 @@ export default function ProfileView() {
             </div>
           </div>
         </div>
-        <FeedSkeleton count={2} />
+        <FeedSkeleton
+          count={grid ? 3 : 1}
+          className={grid ? 'lantern-grid profile-loading-grid' : 'lantern-feed mx-auto'}
+        />
       </div>
     );
   }

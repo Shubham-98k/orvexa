@@ -1703,13 +1703,26 @@ body:has(.create-modal-backdrop) {
   height: 28px;
 }
 
+/* Keep profile placeholders to one row as the feed changes columns. */
+.both-sidebars-pinned .profile-loading-grid > .lantern-post:nth-child(n+3) {
+  display: none;
+}
+
 @media (max-width: 1120px) {
+  .profile-loading-grid > .lantern-post:nth-child(n+3) {
+    display: none;
+  }
+
   .lantern-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 680px) {
+  .profile-loading-grid > .lantern-post:nth-child(n+2) {
+    display: none;
+  }
+
   .lantern-grid,
   .both-sidebars-pinned .lantern-grid {
     grid-template-columns: minmax(0, 1fr);
