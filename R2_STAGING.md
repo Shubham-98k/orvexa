@@ -1,6 +1,6 @@
 # Orvexa staging media rollout
 
-This release handles static JPEG, PNG and WebP images. The browser sends the original file to Express. Express checks and stores the bytes in private R2. PostgreSQL keeps a relative reference in the existing fields. The frontend resolves it against the API and sends a bearer token when signed in. Existing data URLs and external URLs continue to display. No dbmate schema change is required.
+This release handles static JPEG, PNG and WebP images. The browser sends the original file to Express. Express checks and stores the bytes in private R2. PostgreSQL keeps a relative reference in the existing fields. The frontend resolves it against the API and sends a bearer token when signed in. Existing data URLs and external URLs continue to display. Apply the reviewed dbmate migration `20261229085417_media_usage_limits.sql` through the normal staging deployment before enabling R2. It creates the accounting, inventory and rate limit tables. The separate Base64 conversion remains opt-in.
 
 ## 1. Create the staging bucket
 
@@ -23,9 +23,22 @@ On [Render](https://render.com/docs/configure-environment-variables), open **orv
 | R2_ACCESS_KEY_ID | Bucket-scoped access key ID |
 | R2_SECRET_ACCESS_KEY | Matching secret access key |
 
+Set `MEDIA_BILLING_DAY` to the day of the month when the account's R2 usage renews. The app uses midnight UTC and defaults to day 1. Verify the date before enabling traffic. Changing it mid-period can reset counters early. Keep the bucket private and exclusive to this service.
+
 Use the existing backend build and start commands. Include optional npm dependencies for the Linux Sharp binary. Check the service health and deployment logs.
 
 In **Workers & Pages → orvexa-staging → Settings → Build**, add `VITE_R2_MEDIA=true` to build variables for staging and any staging preview builds you want to test. Keep `VITE_API_URL=https://orvexa-staging.onrender.com/api` as a separate build variable. Keep the root `frontend` and build command `npm run build:staging`. Trigger a fresh build. Keep previews pointed at staging.
+
+### Spending safeguards
+
+The app caps staging at **1,000,000,000 stored bytes**, **100,000 Class A requests** and **1,000,000 Class B requests**. These are intentionally smaller than the [Standard free allowance](https://developers.cloudflare.com/r2/pricing/). The proposed future production allocation is 7 GB, 700,000 writes/lists and 7 million reads. Production remains disabled. The app does not coordinate counters across separate databases.
+
+- Check **Admin → Overview → Media storage & usage** as a platform admin. Refresh to see current usage and warnings at 75%. Pause uploads to preserve reads, or pause all media to block new storage requests, including scans. Already reserved operations can finish. Normal mode retains the counters. The Render storage setting still takes precedence.
+- On startup and every 15 minutes, Express checks whether a daily scan is due. Each list page is a metered Class A request. Inventory scans briefly block uploads. A first scan is required and inventory older than 48 hours stops uploads. A full scan accounts for pre-existing objects and external deletions without deleting any objects.
+- From the staging backend shell run `npm run media:usage` to inspect the ledger or `npm run media:usage -- --reconcile` to request a scan. If a scan fails, the previous storage total remains in force. Pending requests less than ten minutes old defer scans. Investigate repeated failures and check credentials and remaining Class A budget.
+- Every stored image consumes a Class A reservation. Migration verification uses a separate Class B reservation, as does each image GET. Automatic SDK retries are disabled. Failures keep operation reservations. An uncertain write keeps its bytes until reconciliation. The migration stops on a quota or storage outage. Inspect skipped rows before rerunning.
+- Review the [environment knobs and local tests](README.md#check-media-limits-locally). If starting partway through a billing period, subtract any earlier account usage from the available budget. External console operations, other buckets, direct credentials and mismatched billing periods are outside the application counters. A database restore can rewind counters. Pause traffic and recheck actual usage before resuming.
+- These controls cannot guarantee a zero invoice. [Cloudflare spending controls](https://developers.cloudflare.com/billing/manage/spend-management/) do not include R2 in a Workers limit. Monitor actual usage separately and use Standard storage.
 
 ## 3. Verify with test accounts
 

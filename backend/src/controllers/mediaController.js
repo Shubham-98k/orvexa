@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { getSavedContent } from '../repositories/libraryRepo.js';
 import { query } from '../db/client.js';
 import { getAuthorizedConversation } from '../repositories/messageRepo.js';
@@ -74,7 +75,10 @@ export async function serveMedia(req, res) {
   res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
   if (!readable() || !uuid.test(id) || !['jpeg','png','webp'].includes(format) || file !== id + '.' + format ||
       !(await canRead(kind, scope, req.user?.id ?? null, path))) return res.sendStatus(404);
-  res.type('image/' + format).send(await readImage(path));
+  // Only Render's edge is trusted to append the client address.
+  const forwarded = process.env.RENDER === 'true' && req.get('x-forwarded-for')?.split(',').at(-1).trim();
+  const ip = forwarded && isIP(forwarded) ? forwarded : req.ip;
+  res.type('image/' + format).send(await readImage(path, { user: req.user?.id, ip }));
 }
 
 export async function uploadMedia(req, res) {
@@ -82,7 +86,7 @@ export async function uploadMedia(req, res) {
   if (!enabled() || !['content','circle','avatar'].includes(kind)) return res.sendStatus(404);
   const circleId = kind === 'circle' && req.query.circleId;
   if (circleId && !await canManage(circleId, req.user.id)) return res.sendStatus(403);
-  const url = await saveImage(circleId ? 'branding' : kind, circleId || req.user.id, req.body, req.get('Content-Type'));
+  const url = await saveImage(circleId ? 'branding' : kind, circleId || req.user.id, req.body, req.get('Content-Type'), { user: req.user.id });
   res.status(201).json({ url });
 }
 
@@ -92,7 +96,8 @@ export const inlineMedia = (kind, ...keys) => async (req, res, next) => {
     const fields = Object.fromEntries(keys.filter(k => Object.hasOwn(req.body, k)).map(k => [k, req.body[k]]));
     const circleId = kind === 'circle' && req.params.circleId;
     if (circleId && !await canManage(circleId, req.user.id)) return res.sendStatus(403);
-    Object.assign(req.body, await replaceInlineImages(fields, circleId ? 'branding' : kind, circleId || req.user.id));
+    Object.assign(req.body, await replaceInlineImages(fields, circleId ? 'branding' : kind, circleId || req.user.id,
+      (type, scope, bytes, mime) => saveImage(type, scope, bytes, mime, { user: req.user.id })));
   }
   next();
 };

@@ -46,7 +46,7 @@ export async function migrateMedia({ apply = false, run = query, store = saveIma
         try {
           const values = Object.fromEntries(fields.map(field => [field, row[field]]));
           const updated = await replaceInlineImages(values, kind, row.scope, async (type, owner, bytes, mime) => {
-            if (apply) return store(type, owner, bytes, mime, true);
+            if (apply) return store(type, owner, bytes, mime, { verify: true });
             await prepareImage(bytes, mime);
             return '[dry run]';
           });
@@ -60,6 +60,7 @@ export async function migrateMedia({ apply = false, run = query, store = saveIma
           }
           count++;
         } catch (err) {
+          if (err.media && [429, 503, 507].includes(err.status)) throw err;
           failures++;
           console.error('Skipped', table, row.id, err.status || err.code || 'check row or retry');
         }

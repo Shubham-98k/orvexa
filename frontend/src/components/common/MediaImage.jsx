@@ -18,6 +18,10 @@ function StoredImage({ src, token, ...props }) {
       signal: controller.signal,
       redirect: 'error',
     }).then(async (response) => {
+      if ([429, 503].includes(response.status)) {
+        if (!controller.signal.aborted) setImage({ token, url: '/media-unavailable.svg', paused: true });
+        return;
+      }
       if (!response.ok) throw new Error('Image unavailable');
       const blob = await response.blob();
       if (controller.signal.aborted) return;
@@ -32,5 +36,6 @@ function StoredImage({ src, token, ...props }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [src, token]);
-  return <img {...props} src={image?.token === token ? image.url : undefined} />;
+  return <img {...props} alt={image?.paused ? 'Image temporarily unavailable' : props.alt}
+    src={image?.token === token ? image.url : undefined} />;
 }

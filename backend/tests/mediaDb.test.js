@@ -8,10 +8,13 @@ import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client
 import { migrateMedia } from '../scripts/migrateMedia.js';
 import { getPool, closePool } from '../src/db/client.js';
 import { canRead } from '../src/controllers/mediaController.js';
-import { readImage, usingMinio } from '../src/services/mediaStorage.js';
+import { readImage, usingMinio, mediaUsage, reconcileMedia, saveImage } from '../src/services/mediaStorage.js';
 
 const live = process.env.TEST_MINIO === 'true';
 test('migration and private reads on temporary local tables with ' + (live ? 'MinIO' : 'in-memory objects'), async () => {
+  for (const key of ['MAX_BYTES','MAX_CLASS_A','MAX_CLASS_B','READS_PER_MINUTE','GUEST_READS_PER_MINUTE','UPLOADS_PER_MINUTE']) {
+    delete process.env['MEDIA_' + key];
+  }
   const db = new URL(process.env.DATABASE_URL);
   assert.ok(['localhost', '127.0.0.1'].includes(db.hostname) && db.pathname === '/orvexa_dev');
   const pool = getPool();
@@ -45,10 +48,17 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
   let server;
   try {
     await run('BEGIN');
-    for (const table of ['users','circles','circle_memberships','posts','discussions','user_content_drafts',
+    for (const table of ['media_usage','media_objects','media_rate_limits','users','circles','circle_memberships','posts','discussions','user_content_drafts',
       'knowledge_articles','knowledge_drafts','knowledge_versions','messages','message_reads','saves','conversations','conversation_participants']) {
       await run(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS INCLUDING INDEXES)`);
     }
+    mock.method(pool, 'connect', async () => ({
+      query: (sql, params) => run(({ BEGIN: 'SAVEPOINT message', COMMIT: 'RELEASE SAVEPOINT message',
+        ROLLBACK: 'ROLLBACK TO SAVEPOINT message' })[sql] || sql, params),
+      release() {},
+    }));
+    const bucket = live ? 'orvexa-media-local' : 'orvexa-media-staging';
+    await run('INSERT INTO media_usage(bucket,reconciled_at) VALUES ($1,now())',[bucket]);
     const [owner, viewer, stranger, circle, direct, group] = Array.from({length:6}, () => randomUUID());
     for (const id of [viewer,owner,stranger]) {
       await run("INSERT INTO users (id,username,email,password_hash,display_name) VALUES ($1,$2,$2,'x','Tester')",[id,id]);
@@ -96,11 +106,6 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
       assert.ok(!await canRead('chat',m.conversation_id,stranger,m.attachments[0].url));
     }
     // Exercise the same HTTP upload, message insert and authenticated GET as the browser.
-    mock.method(pool, 'connect', async () => ({
-      query: (sql, params) => run(({ BEGIN: 'SAVEPOINT message', COMMIT: 'RELEASE SAVEPOINT message',
-        ROLLBACK: 'ROLLBACK TO SAVEPOINT message' })[sql] || sql, params),
-      release() {},
-    }));
     await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
     const base = 'http://127.0.0.1:' + server.address().port + '/api';
     const request = (path, id, upload = false) => fetch(base + path, {
@@ -133,6 +138,63 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
     assert.ok(!await canRead('content',owner,owner,post.image_url));
     await run("UPDATE posts SET circle_id=NULL, visibility='public'");
     assert.ok(await canRead('content',owner,null,post.image_url));
+
+    const current = await mediaUsage();
+    assert.equal(current.used.writes, 13);
+    assert.equal(current.used.reads, 14);
+    assert.equal(current.used.storage, 13 * jpeg.length);
+    const upload = () => request('/media/content', viewer, true);
+    process.env.MEDIA_MAX_BYTES = String(current.used.storage + jpeg.length - 1);
+    assert.equal((await upload()).status, 507);
+    delete process.env.MEDIA_MAX_BYTES;
+    process.env.MEDIA_MAX_CLASS_A = '13';
+    assert.equal((await upload()).status, 429);
+    await assert.rejects(reconcileMedia(true), {status: 429});
+    delete process.env.MEDIA_MAX_CLASS_A;
+    process.env.MEDIA_MAX_CLASS_B = '14';
+    assert.equal((await request(url, viewer)).status, 429);
+    await assert.rejects(saveImage('content', owner, jpeg, 'image/jpeg', {verify:true}), {status:429});
+    delete process.env.MEDIA_MAX_CLASS_B;
+    process.env.MEDIA_READS_PER_MINUTE = '2';
+    process.env.MEDIA_UPLOADS_PER_MINUTE = '2';
+    assert.equal((await request(url, viewer)).status, 429);
+    assert.equal((await upload()).status, 429);
+    delete process.env.MEDIA_READS_PER_MINUTE;
+    delete process.env.MEDIA_UPLOADS_PER_MINUTE;
+    assert.deepEqual((await mediaUsage()).used,current.used);
+    assert.equal(objects.size,13);
+    process.env.MEDIA_GUEST_READS_PER_MINUTE = '1';
+    assert.equal((await fetch(base + post.image_url)).status,200);
+    assert.equal((await fetch(base + post.image_url, { headers: { 'X-Guest-Preview-Token': 'changed' } })).status,429);
+
+    await run("UPDATE users SET platform_role='admin' WHERE id=$1",[owner]);
+    const mode = (id, value) => fetch(base + '/admin/media', {
+      method: 'PATCH', headers: {Authorization: 'Bearer '+generateToken(id), 'Content-Type':'application/json'},
+      body: JSON.stringify({mode:value}),
+    });
+    assert.equal((await request('/admin/media', viewer)).status,403);
+    assert.equal((await (await request('/admin/media', owner)).json()).mode, 'normal');
+    assert.equal((await mode(viewer, 'paused')).status,403);
+    assert.equal((await mode(owner, 'read-only')).status,200);
+    assert.equal((await upload()).status,503);
+    assert.equal((await request(url, viewer)).status,200);
+    assert.equal((await mode(owner, 'paused')).status,200);
+    assert.equal((await request(url, viewer)).status,503);
+    assert.equal((await upload()).status,503);
+    assert.equal(await reconcileMedia(true),false);
+    assert.equal((await mode(owner, 'normal')).status,200);
+    await run("UPDATE media_usage SET period_start = current_date - 60");
+    assert.deepEqual((await mediaUsage()).used,{storage:current.used.storage,writes:0,reads:0});
+    if (live) {
+      await run("UPDATE media_usage SET storage_bytes=0");
+      assert.ok(await reconcileMedia(true));
+      const after = await mediaUsage();
+      assert.ok(after.used.storage >= current.used.storage);
+      assert.ok(after.used.writes >= 1);
+    }
+    await run('DELETE FROM media_usage');
+    assert.equal((await upload()).status,503);
+    assert.equal((await request(url, viewer)).status,503);
   } finally {
     server?.close();
     await run('ROLLBACK');

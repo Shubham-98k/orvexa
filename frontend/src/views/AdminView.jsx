@@ -1,3 +1,4 @@
+import MediaUsagePanel from '../components/common/MediaUsagePanel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -840,6 +841,8 @@ export default function AdminView() {
                     Full Analytics
                   </button>
                 </div>
+
+                {isAdmin && <MediaUsagePanel />}
 
                 {loading ? (
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

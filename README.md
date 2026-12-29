@@ -246,7 +246,35 @@ npm run test:media:db --prefix backend
 npm run test:media:minio --prefix backend
 ```
 
-The database tests use temporary tables. The MinIO test writes real local objects and cleans up the objects it created. It checks uploads, private reads, chat access and migration reruns.
+The media tests use temporary tables and an isolated test bucket identifier in PostgreSQL for concurrent reservations. The MinIO suite writes real local objects and cleans up only its own test keys. It exercises storage and operation cutoffs, per-user and guest limits, admin controls, chat permissions, concurrent reservations, incomplete scans and migration reruns. The tests use their own limits, leaving your normal usage counters unchanged.
+
+### Check media limits locally
+
+Run `docker compose up -d` after pulling this change so dbmate creates the quota tables. Restart Express and allow the first inventory scan to finish. A PostgreSQL row lock coordinates requests from the API and migration scripts. No Redis server is required.
+
+From the repository root, inspect the counters or request an immediate inventory scan.
+
+```sh
+npm run media:usage --prefix backend
+npm run media:usage --prefix backend -- --reconcile
+```
+
+The second command lists the local bucket and counts each page as one Class A request. Ordinary uploads use the size of the final encoded image and never list the bucket. Express checks on startup and every 15 minutes whether the daily inventory is due. Uploads wait for a completed inventory and return 503 during scans or after 48 hours without a successful scan. A recently uncertain upload delays reconciliation up to ten minutes.
+
+**Manual cutoff test** — Sign in as a platform admin, open **Admin → Overview → Media storage & usage** and refresh the panel. Warnings appear at 75% of each configured cap. Try **Pause uploads** and **Pause all media**, then return to **Normal**. These settings persist in PostgreSQL across restarts. They affect every user sharing that bucket.
+
+To exercise a cutoff without filling the disk, set one variable at a time in `backend/.env`, restart Express and retry the action. Remove the override or restore the default after each check and restart again.
+
+| Variable | Default | Test value | Expected result |
+| --- | ---: | ---: | --- |
+| MEDIA_MAX_BYTES | 1000000000 | 1 | A photo upload returns 507 |
+| MEDIA_MAX_CLASS_A | 100000 | 0 | Uploads and inventory requests return 429 |
+| MEDIA_MAX_CLASS_B | 1000000 | 0 | A fresh image read returns 429 and shows a placeholder |
+| MEDIA_UPLOADS_PER_MINUTE | 20 | 1 | Second upload by one user within a minute returns 429 |
+| MEDIA_READS_PER_MINUTE | 120 | 1 | Second authorized read by one user within a minute returns 429 |
+| MEDIA_GUEST_READS_PER_MINUTE | 60 | 1 | Second anonymous read from one IP within a minute returns 429 |
+
+Caps can be lowered only. Storage persists across billing periods. Class A and B counters roll over at midnight UTC on `MEDIA_BILLING_DAY` (default 1, range 1–31, clamped to the last day of shorter months). Existing usage counts toward any reduced cap. Re-enabling normal mode never clears usage. If you test low limits before the first inventory, restore the Class A budget and reconcile first.
 
 ### Optional local Base64 migration
 

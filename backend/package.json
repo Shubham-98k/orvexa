@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "nodemon index.js",
     "start": "node index.js",
-    "test:media:minio": "cross-env TEST_MINIO=true node --test tests/mediaDb.test.js",
-    "test:media:db": "node --test tests/mediaDb.test.js",
+    "test:media:minio": "cross-env TEST_MINIO=true node --test tests/mediaDb.test.js tests/mediaQuotaDb.test.js",
+    "test:media:db": "node --test tests/mediaDb.test.js tests/mediaQuotaDb.test.js",
     "test": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/adminReportsAndPermissions.test.js",
+    "media:usage": "node scripts/mediaUsage.js",
     "media:migrate": "node scripts/migrateMedia.js",
     "db:migrate": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema --migration-lock migrate",
     "db:status": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema status",

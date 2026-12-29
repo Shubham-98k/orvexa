@@ -226,6 +226,8 @@ router.get('/search', optionalAuth, requireGuestPreviewOrAuth, publicSearchRateL
 router.delete('/admin/posts/:postId', requireAuth, postCtrl.moderateDeletePost);
 router.delete('/admin/discussions/:discussionId', requireAuth, adminCtrl.moderateDeleteDiscussion);
 router.delete('/admin/knowledge/:articleId', requireAuth, adminCtrl.moderateDeleteKnowledgeArticle);
+router.get('/admin/media', requireAuth, adminCtrl.mediaControls);
+router.patch('/admin/media', requireAuth, adminCtrl.mediaControls);
 router.get('/admin/overview', requireAuth, adminCtrl.getAdminOverview);
 router.get('/admin/users', requireAuth, adminCtrl.getAdminUsers);
 router.get('/admin/users/:userId/content', requireAuth, adminCtrl.getAdminUserContent);

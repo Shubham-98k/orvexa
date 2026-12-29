@@ -90,7 +90,7 @@ export const sendMessage = async (req, res, next) => {
     const attachments = [];
     if (req.is('image/*')) {
       if (!enabled()) return res.sendStatus(404);
-      const url = await saveImage('chat', access.conversation.id, req.body, req.get('Content-Type'));
+      const url = await saveImage('chat', access.conversation.id, req.body, req.get('Content-Type'), { user: req.user.id });
       attachments.push({ type: 'image', url });
     }
     const message = await createMessage({
