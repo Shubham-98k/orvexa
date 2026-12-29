@@ -3,20 +3,20 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #ffffff;
+  --bg: #f4f2ee;
   --surface: #ffffff;
-  --surface-2: #f7f7f8;
-  --discover-canvas: #ffffff;
-  --ink: #17213f;
-  --ink-2: #38425b;
-  --muted: #737b8d;
-  --border: #e9e9ed;
-  --border-strong: #d8dae2;
-  --accent: #3f5ce8;
-  --accent-hover: #324ecc;
-  --accent-soft: #eef1ff;
-  --accent-ink: #3f5ce8;
-  --btn-dark: #17213f;
+  --surface-2: #eef3f8;
+  --discover-canvas: #f4f2ee;
+  --ink: #191919;
+  --ink-2: #404040;
+  --muted: #666666;
+  --border: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --accent: #0a66c2;
+  --accent-hover: #004182;
+  --accent-soft: rgba(10, 102, 194, 0.10);
+  --accent-ink: #0a66c2;
+  --btn-dark: #191919;
   --btn-dark-ink: #ffffff;
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -28,8 +28,8 @@
   --s5: 24px;
   --s6: 32px;
   --s7: 48px;
-  --shadow-sm: 0 1px 2px rgba(23, 33, 63, .06);
-  --shadow-md: 0 18px 40px -22px rgba(23, 33, 63, .28);
+  --shadow-sm: none;
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
 }
@@ -1362,6 +1362,58 @@ body {
   padding: 20px 12px 32px;
   box-shadow: none;
   background: var(--bg);
+}
+
+:root:not(.dark) .lantern-topbar {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom-color: var(--border);
+}
+
+:root:not(.dark) .lantern-search {
+  background: var(--surface);
+  border-color: rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+:root:not(.dark) .lantern-search:focus-within {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+:root:not(.dark) .lantern-grid .lantern-post,
+:root:not(.dark) .lantern-feed .lantern-post {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+:root:not(.dark) .lantern-grid .lantern-post.is-grid-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+:root:not(.dark) .lantern-media {
+  box-shadow: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+:root:not(.dark) .lantern-feed .lantern-post {
+  padding: 16px;
+}
+
+:root:not(.dark) .lantern-feed .lantern-post + .lantern-post {
+  margin-top: 8px;
+}
+
+:root:not(.dark) .lantern-sidebar-panel,
+:root:not(.dark) .lantern-right-panel,
+:root:not(.dark) .lantern-sidebar-slot.is-pinned .lantern-sidebar-panel,
+:root:not(.dark) .lantern-right-slot.is-pinned .lantern-right-panel,
+:root:not(.dark) .lantern-sidebar-slot.is-expanded .lantern-sidebar-panel,
+:root:not(.dark) .lantern-right-slot.is-expanded .lantern-right-panel {
+  background: var(--surface);
 }
 
 .dark .lantern-topbar {
