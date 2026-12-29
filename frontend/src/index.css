@@ -1704,12 +1704,12 @@ body:has(.create-modal-backdrop) {
 }
 
 /* Keep profile placeholders to one row as the feed changes columns. */
-.both-sidebars-pinned .profile-loading-grid > .lantern-post:nth-child(n+3) {
+.both-sidebars-pinned .feed-loading-grid > .lantern-post:nth-child(n+3) {
   display: none;
 }
 
 @media (max-width: 1120px) {
-  .profile-loading-grid > .lantern-post:nth-child(n+3) {
+  .feed-loading-grid > .lantern-post:nth-child(n+3) {
     display: none;
   }
 
@@ -1719,7 +1719,7 @@ body:has(.create-modal-backdrop) {
 }
 
 @media (max-width: 680px) {
-  .profile-loading-grid > .lantern-post:nth-child(n+2) {
+  .feed-loading-grid > .lantern-post:nth-child(n+2) {
     display: none;
   }
 

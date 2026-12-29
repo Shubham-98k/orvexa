@@ -4,11 +4,12 @@ import Avatar from '../components/common/Avatar';
 import PostCard from '../components/discover/PostCard';
 import DiscussionCard from '../components/discover/DiscussionCard';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
-import FeedSkeleton from '../components/discover/FeedSkeleton';
+import FeedControls from '../components/discover/FeedControls';
+import { ResponsiveFeedSkeleton } from '../components/discover/FeedSkeleton';
 import { apiGet, apiPatch, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
-import { Layers, LayoutGrid, Rows3, Edit3, Check, UserPlus, UserCheck, Shield, MessageSquare, BookOpen, MessagesSquare } from 'lucide-react';
+import { Edit3, Check, UserPlus, UserCheck, Shield, MessagesSquare } from 'lucide-react';
 
 export default function ProfileView() {
   const { username: routeUsername } = useParams();
@@ -23,7 +24,7 @@ export default function ProfileView() {
   const [discussions, setDiscussions] = useState([]);
   const [knowledge, setKnowledge] = useState([]);
   const [activeTab, setActiveTab] = useState('all');
-  const { feedLayout, toggleFeedLayout } = useOutletContext() || {};
+  const { feedLayout } = useOutletContext() || {};
   const grid = feedLayout === 'grid';
   const [loadedUsername, setLoadedUsername] = useState(null);
   const [error, setError] = useState(null);
@@ -199,10 +200,7 @@ export default function ProfileView() {
             </div>
           </div>
         </div>
-        <FeedSkeleton
-          count={grid ? 3 : 1}
-          className={grid ? 'lantern-grid profile-loading-grid' : 'lantern-feed mx-auto'}
-        />
+        <ResponsiveFeedSkeleton grid={grid} />
       </div>
     );
   }
@@ -218,13 +216,11 @@ export default function ProfileView() {
   }
 
   const groups = [
-    { id: 'posts', label: 'Posts', icon: MessageSquare, items: posts },
-    { id: 'discussions', label: 'Discussions', icon: MessagesSquare, items: discussions },
-    { id: 'knowledge', label: 'Knowledge', icon: BookOpen, items: knowledge },
+    { id: 'posts', label: 'Posts', items: posts },
+    { id: 'discussions', label: 'Discussions', items: discussions },
+    { id: 'knowledge', label: 'Knowledge', items: knowledge },
   ];
   const total = posts.length + discussions.length + knowledge.length;
-  const tabs = [{ id: 'all', label: 'All', icon: Layers, count: total },
-    ...groups.map(group => ({ ...group, count: group.items.length }))];
   const visible = groups
     .filter(group => activeTab === 'all' || activeTab === group.id)
     .flatMap(group => group.items.map(item => ({ type: group.id, item })));
@@ -379,31 +375,11 @@ export default function ProfileView() {
         </div>
       </div>
 
-      <div className={grid ? 'grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2' : 'flex items-center justify-between gap-2'}>
-        <div className={`dashboard-tabs flex-wrap ${grid ? 'col-start-2 justify-center' : 'justify-start'}`}>
-          {tabs.map(({ id, label, icon: Icon, count }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={activeTab === id}
-              onClick={() => setActiveTab(id)}
-              className={`dashboard-tab ${activeTab === id ? 'is-active' : ''}`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{label} ({count})</span>
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={toggleFeedLayout}
-          className="dashboard-tab w-[38px] justify-center shrink-0" style={{ padding: 0 }}
-          aria-label={grid ? 'Switch to single column view' : 'Switch to multi-column grid view'}
-          title={grid ? 'Single column view' : 'Multi-column grid view'}
-        >
-          {grid ? <Rows3 size={19} strokeWidth={1.8} /> : <LayoutGrid size={19} strokeWidth={1.8} />}
-        </button>
-      </div>
+      <FeedControls
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        counts={{ all: total, posts: posts.length, discussions: discussions.length, knowledge: knowledge.length }}
+      />
 
       {visible.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-[#737b8d] dark:text-slate-400">

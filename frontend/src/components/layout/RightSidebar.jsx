@@ -317,6 +317,20 @@ export default function RightSidebar({
 
   const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
+  const pinButton = (
+    <button
+      type="button"
+      onClick={togglePinned}
+      className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+      style={{ color: pinned ? 'var(--accent)' : 'var(--ink-2)' }}
+      aria-pressed={pinned}
+      title={pinned ? 'Unpin Messaging' : 'Pin Messaging'}
+      aria-label={pinned ? 'Unpin Messaging' : 'Pin Messaging'}
+    >
+      {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+    </button>
+  );
+
   return (
     <div
       className={`lantern-right-slot hidden lg:block ${isExpanded ? 'is-expanded' : ''} ${pinned ? 'is-pinned' : ''}`}
@@ -388,21 +402,27 @@ export default function RightSidebar({
           </div>
         ) : !user ? (
           <div
-            className="lantern-right-card rounded-2xl p-4 text-center space-y-2.5 mt-1"
+            className="lantern-right-card rounded-2xl overflow-hidden"
             style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
           >
-            <MessageSquare className="w-6 h-6 mx-auto" style={{ color: 'var(--accent)' }} />
-            <p className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-              Sign in to message members and Circles
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              className="w-full py-2 rounded-lg text-xs font-bold text-white cursor-pointer"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              Sign In
-            </button>
+            <div className="flex items-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+              <MessageSquare className="w-4 h-4" style={{ color: 'var(--accent-ink)' }} />
+              <h2 className="flex-1 text-sm font-bold" style={{ color: 'var(--ink)' }}>Messaging</h2>
+              {pinButton}
+            </div>
+            <div className="p-4 text-center space-y-3">
+              <p className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                Sign in to message members and in circles
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="w-full py-2 rounded-lg text-xs font-bold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                Sign In
+              </button>
+            </div>
           </div>
         ) : (
           <div
@@ -477,16 +497,7 @@ export default function RightSidebar({
                 >
                   {composeOpen ? <X className="w-4 h-4" /> : <SquarePen className="w-4 h-4" />}
                 </button>
-                <button
-                  type="button"
-                  onClick={togglePinned}
-                  className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
-                  style={{ color: pinned ? 'var(--accent)' : 'var(--ink-2)' }}
-                  title={pinned ? 'Unpin Messaging' : 'Pin Messaging'}
-                  aria-label={pinned ? 'Unpin Messaging' : 'Pin Messaging'}
-                >
-                  {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                </button>
+                {pinButton}
               </div>
             </div>
 

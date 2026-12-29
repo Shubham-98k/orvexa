@@ -1,3 +1,4 @@
+import { useDarkMode } from '../../hooks/useDarkMode';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
@@ -50,9 +51,7 @@ export default function AppLayout() {
   const [searchScope, setSearchScope] = useState('All');
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('orvexa_dark_mode') === 'true';
-  });
+  const { darkMode, toggleDarkMode } = useDarkMode();
   const [feedLayout, setFeedLayout] = useState(() => {
     return localStorage.getItem('orvexa_feed_layout') === 'grid' ? 'grid' : 'single';
   });
@@ -91,17 +90,6 @@ export default function AppLayout() {
     navigate('/');
   };
 
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('orvexa_dark_mode', 'true');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('orvexa_dark_mode', 'false');
-    }
-  }, [darkMode]);
-
-  const toggleDarkMode = () => setDarkMode((prev) => !prev);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
