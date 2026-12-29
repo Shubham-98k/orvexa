@@ -82,15 +82,18 @@ export default function ActivityView() {
 
   return (
     <div className="space-y-6 font-sans">
-      <div className="flex items-center justify-between pb-4 border-b border-[#f0f0f2] dark:border-slate-800">
+      <div
+        className="flex items-center justify-between rounded-2xl border p-5 sm:p-6"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
         <div>
           <div className="text-[11px] font-extrabold uppercase tracking-[1.1px] text-[#e66c68] mb-1">
             NOTIFICATIONS CENTER
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#17213f] dark:text-white leading-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight" style={{ color: 'var(--ink)' }}>
             Notifications
           </h1>
-          <p className="text-xs sm:text-[13.5px] text-[#737b8d] dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-[13.5px] mt-1" style={{ color: 'var(--muted)' }}>
             Stay up to date with conversations, replies, mentions, and community notices.
           </p>
         </div>

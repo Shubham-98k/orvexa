@@ -131,10 +131,12 @@ body {
 
 .dashboard-heading {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--border);
+  padding: 18px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 
 .dashboard-eyebrow {
@@ -177,13 +179,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  background: transparent;
-  color: var(--muted);
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   cursor: pointer;
   transition: color .18s var(--ease), background .18s var(--ease), border-color .18s var(--ease), transform .18s var(--ease);
 }
@@ -191,12 +193,13 @@ body {
 .dashboard-tab:hover {
   color: var(--ink);
   background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 
 .dashboard-tab.is-active {
-  color: var(--dashboard-accent);
-  background: var(--dashboard-accent-soft);
-  border-color: color-mix(in srgb, var(--dashboard-accent) 10%, transparent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
 .dashboard-overview {

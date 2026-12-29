@@ -708,9 +708,14 @@ export default function CircleDetailView() {
         </section>
       )}
 
-      <nav className="flex gap-1 overflow-x-auto border-b border-[#e9e9ed] dark:border-slate-800">
+      <nav className="dashboard-tabs">
         {tabs.map((item) => (
-          <button key={item} onClick={() => setTab(item)} className={`whitespace-nowrap px-3 py-2 text-xs font-bold ${tab === item ? 'border-b-2 border-[#3f5ce8] text-[#3f5ce8] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`}>
+          <button
+            key={item}
+            type="button"
+            onClick={() => setTab(item)}
+            className={`dashboard-tab ${tab === item ? 'is-active' : ''}`}
+          >
             {item}
           </button>
         ))}

@@ -415,15 +415,18 @@ export default function MessagesView() {
 
   return (
     <div className="space-y-6">
-      <div className="pb-4 border-b border-[#f0f0f2] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div
+        className="rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
         <div>
           <div className="text-[11px] font-extrabold uppercase tracking-[1.1px] text-[#e66c68] mb-1">
             PRIVATE COMMUNICATION
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-1.2px] text-[#17213f] dark:text-white leading-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-1.2px] leading-tight" style={{ color: 'var(--ink)' }}>
             Messages
           </h1>
-          <p className="text-xs sm:text-[13.5px] text-[#737b8d] dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-[13.5px] mt-1" style={{ color: 'var(--muted)' }}>
             Private conversations and Circle group chats in one inbox.
           </p>
         </div>
