@@ -112,22 +112,98 @@ export async function searchUsers(req, res) {
  * PATCH /api/users/me
  * Update authenticated user profile fields.
  */
+
+/**
+ * PATCH /api/users/me
+ * Update the authenticated user's profile.
+ */
 export async function updateProfile(req, res) {
   try {
-    const { displayName, headline, bio, avatar } = req.body;
-    const updates = {};
-    if (displayName !== undefined) updates.displayName = displayName.trim().slice(0, 80);
-    if (headline !== undefined) updates.headline = headline.trim().slice(0, 120);
-    if (bio !== undefined) updates.bio = bio.trim().slice(0, 500);
-    if (avatar !== undefined) updates.avatar = avatar;
+    // Get profile fields from the request body.
+    const { displayName, headline, bio, avatar, interests } = req.body;
 
+    // Store only the fields that the user actually wants to update.
+    const updates = {};
+
+    if (displayName !== undefined) {
+      if (typeof displayName !== 'string') {
+        return res.status(400).json({ error: 'Invalid display name' });
+      }
+      updates.displayName = displayName.trim().slice(0, 80);
+    }
+
+    if (headline !== undefined) {
+      if (typeof headline !== 'string') {
+        return res.status(400).json({ error: 'Invalid headline' });
+      }
+      updates.headline = headline.trim().slice(0, 120);
+    }
+
+    if (bio !== undefined) {
+      if (typeof bio !== 'string') {
+        return res.status(400).json({ error: 'Invalid bio' });
+      }
+      updates.bio = bio.trim().slice(0, 500);
+    }
+
+    if (avatar !== undefined) {
+      updates.avatar = avatar;
+    }
+
+    // Validate interests only when the request contains this field.
+    if (interests !== undefined) {
+      if (!Array.isArray(interests)) {
+        return res.status(400).json({
+          error: 'Interests must be an array',
+        });
+      }
+
+      if (!interests.every((item) => typeof item === 'string')) {
+        return res.status(400).json({
+          error: 'Every interest must be a string',
+        });
+      }
+
+      // Remove extra spaces and ignore empty values.
+      const cleanedInterests = interests
+        .map((interest) => interest.trim())
+        .filter((interest) => interest.length > 0);
+
+      // Remove duplicates without considering letter case.
+      // Example: React and react are treated as duplicates.
+      const uniqueInterests = [];
+      const seenInterests = new Set();
+
+      for (const interest of cleanedInterests) {
+        const normalized = interest.toLowerCase();
+
+        if (!seenInterests.has(normalized)) {
+          seenInterests.add(normalized);
+          uniqueInterests.push(interest);
+        }
+      }
+
+      updates.interests = uniqueInterests;
+    }
+
+    // Update only the authenticated user's own account.
     const user = await updateUserProfile(req.user.id, updates);
-    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
     res.json(user);
   } catch (err) {
-    res.status(400).json({ error: 'Update failed', details: err.message });
+    console.error('Profile update failed:', err);
+
+    res.status(400).json({
+      error: 'Update failed',
+      details: err.message,
+    });
   }
 }
+
 
 export async function updateAccountPrivacy(req, res, next) {
   try {

@@ -183,6 +183,8 @@ const updateColumns = new Map([
   ['headline', 'headline'],
   ['bio', 'bio'],
   ['avatar', 'avatar'],
+    // Allow the profile update function to save interests.
+  ['interests', 'interests'],
 ]);
 
 export const updateUserProfile = async (userId, updates) => {
