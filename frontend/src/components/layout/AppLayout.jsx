@@ -210,6 +210,7 @@ export default function AppLayout() {
 
   const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
   const isLibraryRoute = location.pathname === '/library';
+  const isAdminRoute = location.pathname === '/admin';
 
   // Track sidebar hover state for blur effect
   const [leftSidebarHovered, setLeftSidebarHovered] = useState(false);
@@ -489,6 +490,8 @@ export default function AppLayout() {
           <div className={
             isLibraryRoute
               ? 'w-full max-w-none min-w-0'
+              : isAdminRoute
+                ? 'w-full max-w-[1180px] min-w-0'
               : isFeedRoute && feedLayout !== 'grid'
                 ? 'lantern-feed'
                 : 'w-full max-w-5xl min-w-0'

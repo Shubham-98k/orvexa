@@ -127,17 +127,15 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <AdminView />
+              </ProtectedRoute>
+            }
+          />
         </Route>
-
-        {/* Full-screen Orvexa Admin Console */}
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute>
-              <AdminView />
-            </ProtectedRoute>
-          }
-        />
 
         {/* Catch-all */}
         <Route path="*" element={<Navigate to="/" replace />} />
