@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
 import Avatar from '../components/common/Avatar';
 import PostCard from '../components/discover/PostCard';
 import DiscussionCard from '../components/discover/DiscussionCard';
@@ -8,7 +8,7 @@ import FeedSkeleton from '../components/discover/FeedSkeleton';
 import { apiGet, apiPatch, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
-import { Edit3, Check, UserPlus, UserCheck, Shield, MessageSquare, BookOpen, MessagesSquare } from 'lucide-react';
+import { Layers, LayoutGrid, Rows3, Edit3, Check, UserPlus, UserCheck, Shield, MessageSquare, BookOpen, MessagesSquare } from 'lucide-react';
 
 export default function ProfileView() {
   const { username: routeUsername } = useParams();
@@ -22,7 +22,9 @@ export default function ProfileView() {
   const [posts, setPosts] = useState([]);
   const [discussions, setDiscussions] = useState([]);
   const [knowledge, setKnowledge] = useState([]);
-  const [activeTab, setActiveTab] = useState('posts');
+  const [activeTab, setActiveTab] = useState('all');
+  const { feedLayout, toggleFeedLayout } = useOutletContext() || {};
+  const grid = feedLayout === 'grid';
   const [loadedUsername, setLoadedUsername] = useState(null);
   const [error, setError] = useState(null);
 
@@ -38,7 +40,9 @@ export default function ProfileView() {
   const requestRunnerRef = useRef(createLatestRequestRunner());
   const followRunnerRef = useRef(createLatestRequestRunner());
   const activeUsernameRef = useRef(effectiveUsername);
-  activeUsernameRef.current = effectiveUsername;
+  useLayoutEffect(() => {
+    activeUsernameRef.current = effectiveUsername;
+  }, [effectiveUsername]);
 
   const loading = Boolean(effectiveUsername) && loadedUsername !== effectiveUsername;
 
@@ -210,135 +214,151 @@ export default function ProfileView() {
     );
   }
 
+  const groups = [
+    { id: 'posts', label: 'Posts', icon: MessageSquare, items: posts },
+    { id: 'discussions', label: 'Discussions', icon: MessagesSquare, items: discussions },
+    { id: 'knowledge', label: 'Knowledge', icon: BookOpen, items: knowledge },
+  ];
+  const total = posts.length + discussions.length + knowledge.length;
+  const tabs = [{ id: 'all', label: 'All', icon: Layers, count: total },
+    ...groups.map(group => ({ ...group, count: group.items.length }))];
+  const visible = groups
+    .filter(group => activeTab === 'all' || activeTab === group.id)
+    .flatMap(group => group.items.map(item => ({ type: group.id, item })));
+  if (activeTab === 'all') {
+    visible.sort((a, b) => Date.parse(b.item.createdAt) - Date.parse(a.item.createdAt));
+  }
+
   return (
-    <div className="space-y-8 pb-20 max-w-[596px] mx-auto w-full">
+    <div className={`space-y-8 pb-20 mx-auto w-full ${grid ? '' : 'max-w-[596px]'}`}>
       {/* Header Profile Card */}
-      <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          <div className="flex items-start gap-5">
-            <Avatar
-              initials={profileData.initials || profileData.displayName?.slice(0, 2).toUpperCase()}
-              color={profileData.avatarColor || 'purple'}
-              src={profileData.avatar}
-              size="w-20 h-20 text-2xl"
-            />
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-black text-[#17213f] dark:text-white leading-tight">
-                  {profileData.displayName}
-                </h1>
-                {(profileData.role === 'admin' || profileData.platformRole === 'admin') && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#fff0ee] text-[#e66c68] border border-red-200 dark:bg-red-950/40 dark:border-red-900">
-                    <Shield className="w-3 h-3" /> ADMIN
-                  </span>
+      <div className="max-w-[596px] mx-auto bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xs space-y-6">
+        <div className="flex items-start gap-5">
+          <Avatar
+            initials={profileData.initials || profileData.displayName?.slice(0, 2).toUpperCase()}
+            color={profileData.avatarColor || 'purple'}
+            src={profileData.avatar}
+            size="w-20 h-20 text-2xl"
+          />
+          <div className="flex-1 min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1 basis-40 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-xl sm:text-2xl font-black text-[#17213f] dark:text-white leading-tight">
+                    {profileData.displayName}
+                  </h1>
+                  {(profileData.role === 'admin' || profileData.platformRole === 'admin') && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#fff0ee] text-[#e66c68] border border-red-200 dark:bg-red-950/40 dark:border-red-900">
+                      <Shield className="w-3 h-3" /> ADMIN
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-semibold text-[#737b8d] dark:text-slate-400">
+                  @{profileData.username}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                {isViewingSelf ? (
+                  !editing && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(true)}
+                      className="px-4 py-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 text-xs font-bold text-[#17213f] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit Profile</span>
+                    </button>
+                  )
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleToggleFollow}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        isFollowing
+                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                          : 'dashboard-tab is-active'
+                      }`}
+                    >
+                      {isFollowing ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                      <span>{isFollowing ? 'Following' : 'Follow'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDirectMessage}
+                      disabled={startingChat}
+                      className="px-3.5 py-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-[#17213f] dark:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+                    >
+                      <MessagesSquare className="w-3.5 h-3.5 text-[var(--accent-ink)]" />
+                      <span>{startingChat ? 'Opening...' : 'Message'}</span>
+                    </button>
+                  </>
                 )}
               </div>
-              <p className="text-xs font-semibold text-[#737b8d] dark:text-slate-400">
-                @{profileData.username}
-              </p>
+            </div>
 
-              {!editing ? (
-                <>
-                  <p className="text-xs sm:text-sm font-semibold text-[#38425b] dark:text-slate-200 pt-1">
-                    {profileData.headline || 'Curious thinker on Orvexa'}
-                  </p>
-                  <p className="text-xs text-[#737b8d] dark:text-slate-400 leading-relaxed max-w-xl">
-                    {profileData.bio || 'Exploring ideas, connecting perspectives and learning from the community.'}
-                  </p>
-                  {refreshError && (
-                    <div className="mt-2 flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-1.5">
-                      <span>{refreshError}</span>
-                      <button
-                        type="button"
-                        onClick={handleRetryRefresh}
-                        className="font-bold underline cursor-pointer"
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="space-y-2.5 pt-2 w-full max-w-lg">
-                  <input
-                    type="text"
-                    value={headline}
-                    onChange={(e) => setHeadline(e.target.value)}
-                    placeholder="Short headline..."
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
-                  />
-                  <textarea
-                    rows={3}
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder="Tell people what you explore..."
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
-                  />
-                  <div className="flex gap-2">
+            {!editing ? (
+              <>
+                <p className="text-xs sm:text-sm font-semibold text-[#38425b] dark:text-slate-200 pt-1">
+                  {profileData.headline || 'Curious thinker on Orvexa'}
+                </p>
+                <p className="text-xs text-[#737b8d] dark:text-slate-400 leading-relaxed max-w-xl">
+                  {profileData.bio || 'Exploring ideas, connecting perspectives and learning from the community.'}
+                </p>
+                {refreshError && (
+                  <div className="mt-2 flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-1.5">
+                    <span>{refreshError}</span>
                     <button
                       type="button"
-                      onClick={handleSaveProfile}
-                      disabled={saving}
-                      className="px-3.5 py-1.5 bg-[#e66c68] text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      onClick={handleRetryRefresh}
+                      className="font-bold underline cursor-pointer"
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>{saving ? 'Saving...' : 'Save Changes'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditing(false)}
-                      className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
-                    >
-                      Cancel
+                      Retry
                     </button>
                   </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {isViewingSelf ? (
-              !editing && (
-                <button
-                  type="button"
-                  onClick={() => setEditing(true)}
-                  className="px-4 py-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 text-xs font-bold text-[#17213f] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Profile</span>
-                </button>
-              )
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={handleToggleFollow}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    isFollowing
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                      : 'bg-[#e66c68] text-white hover:bg-[#d55e5a]'
-                  }`}
-                >
-                  {isFollowing ? <UserCheck className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
-                  <span>{isFollowing ? 'Following' : 'Follow'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDirectMessage}
-                  disabled={startingChat}
-                  className="px-3.5 py-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-bold text-[#17213f] dark:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
-                >
-                  <MessagesSquare className="w-3.5 h-3.5 text-[#e66c68]" />
-                  <span>{startingChat ? 'Opening...' : 'Message'}</span>
-                </button>
+                )}
               </>
+            ) : (
+              <div className="space-y-2.5 pt-2 w-full max-w-lg">
+                <input
+                  type="text"
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  placeholder="Short headline..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
+                />
+                <textarea
+                  rows={3}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Tell people what you explore..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveProfile}
+                    disabled={saving}
+                    className="dashboard-tab is-active disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{saving ? 'Saving...' : 'Save Changes'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditing(false)}
+                    className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </div>
 
         {/* Follower & Activity Stats */}
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-4 pt-4 border-t border-[#f0f0f2] dark:border-slate-800 text-center sm:text-left">
+        <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#f0f0f2] dark:border-slate-800 text-center">
           <div>
             <div className="text-lg font-black text-[#17213f] dark:text-white">{followersCount}</div>
             <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Followers</div>
@@ -349,110 +369,74 @@ export default function ProfileView() {
           </div>
           <div>
             <div className="text-lg font-black text-[#17213f] dark:text-white">
-              {posts.length + discussions.length + knowledge.length}
+              {total}
             </div>
             <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Contributions</div>
           </div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="dashboard-tabs">
+      <div className={grid ? 'grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2' : 'flex items-center justify-between gap-2'}>
+        <div className={`dashboard-tabs flex-wrap ${grid ? 'col-start-2 justify-center' : 'justify-start'}`}>
+          {tabs.map(({ id, label, icon: Icon, count }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={activeTab === id}
+              onClick={() => setActiveTab(id)}
+              className={`dashboard-tab ${activeTab === id ? 'is-active' : ''}`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{label} ({count})</span>
+            </button>
+          ))}
+        </div>
         <button
           type="button"
-          onClick={() => setActiveTab('posts')}
-          className={`dashboard-tab ${activeTab === 'posts' ? 'is-active' : ''}`}
+          onClick={toggleFeedLayout}
+          className="dashboard-tab w-[38px] justify-center shrink-0" style={{ padding: 0 }}
+          aria-label={grid ? 'Switch to single column view' : 'Switch to multi-column grid view'}
+          title={grid ? 'Single column view' : 'Multi-column grid view'}
         >
-          <MessageSquare className="w-3.5 h-3.5" />
-          <span>Posts ({posts.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('discussions')}
-          className={`dashboard-tab ${activeTab === 'discussions' ? 'is-active' : ''}`}
-        >
-          <MessagesSquare className="w-3.5 h-3.5" />
-          <span>Discussions ({discussions.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('knowledge')}
-          className={`dashboard-tab ${activeTab === 'knowledge' ? 'is-active' : ''}`}
-        >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span>Knowledge ({knowledge.length})</span>
+          {grid ? <Rows3 size={19} strokeWidth={1.8} /> : <LayoutGrid size={19} strokeWidth={1.8} />}
         </button>
       </div>
 
-      {/* Content List (Same 596px width as Discover) */}
-      <div>
-        {activeTab === 'posts' && (
-          posts.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-[#737b8d] dark:text-slate-400">
-              No posts published yet.
-            </div>
-          ) : (
-            <div>
-              {posts.map((post) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  onPostDeleted={(postId) => {
-                    setPosts((prev) => prev.filter((p) => p.id !== postId));
-                  }}
-                  onPostUpdated={(updated) => {
-                    if (updated?.status === 'deleted') {
-                      setPosts((prev) => prev.filter((p) => p.id !== updated.id));
-                    } else {
-                      setPosts((prev) =>
-                        prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
-                      );
-                    }
-                  }}
-                />
-              ))}
-            </div>
-          )
-        )}
-
-        {activeTab === 'discussions' && (
-          discussions.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-[#737b8d] dark:text-slate-400">
-              No discussions published yet.
-            </div>
-          ) : (
-            <div>
-              {discussions.map((disc) => (
-                <DiscussionCard
-                  key={disc.id}
-                  discussion={disc}
-                  onOpenDetail={(d) => navigate(`/discussions/${d.id}`)}
-                />
-              ))}
-            </div>
-          )
-        )}
-
-        {activeTab === 'knowledge' && (
-          knowledge.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-[#737b8d] dark:text-slate-400">
-              No knowledge guides published yet.
-            </div>
-          ) : (
-            <div>
-              {knowledge.map((art) => (
-                <KnowledgeCard
-                  key={art.id}
-                  article={art}
-                  onOpenReader={(item) => navigate(`/knowledge/${item.id}`)}
-                />
-              ))}
-            </div>
-          )
-        )}
-      </div>
+      {visible.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-[#737b8d] dark:text-slate-400">
+          No {activeTab === 'all' ? 'contributions' : activeTab === 'knowledge' ? 'knowledge guides' : activeTab} published yet.
+        </div>
+      ) : (
+        <div className={grid ? 'lantern-grid' : 'lantern-feed'}>
+          {visible.map(({ type, item }) => {
+            const key = `${type}-${item.id}`;
+            if (type === 'knowledge') {
+              return <KnowledgeCard key={key} article={item} onOpenReader={(art) => navigate(`/knowledge/${art.id}`)} />;
+            }
+            if (type === 'discussions') {
+              return <DiscussionCard key={key} discussion={item} onOpenDetail={(disc) => navigate(`/discussions/${disc.id}`)} />;
+            }
+            return (
+              <PostCard
+                key={key}
+                post={item}
+                onPostDeleted={(postId) => {
+                  setPosts((prev) => prev.filter((p) => p.id !== postId));
+                }}
+                onPostUpdated={(updated) => {
+                  if (updated?.status === 'deleted') {
+                    setPosts((prev) => prev.filter((p) => p.id !== updated.id));
+                  } else {
+                    setPosts((prev) =>
+                      prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p))
+                    );
+                  }
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

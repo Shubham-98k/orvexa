@@ -97,7 +97,7 @@ export const sendMessage = async (req, res, next) => {
       attachments,
       conversation: access.conversation,
       user: req.user,
-      body: attachments.length ? 'Photo' : req.body.body,
+      body: attachments.length ? '' : req.body.body,
     });
     await emitConversationEvent(req.app.get('io'), access.conversation, 'new_message', message);
     res.status(201).json({ message });

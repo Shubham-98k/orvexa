@@ -781,7 +781,7 @@ export default function DashboardView() {
                   <button type="button" onClick={() => startDraft('discussion')} className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
                     New Discussion draft
                   </button>
-                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="px-3 py-2 rounded-xl bg-[#e66c68] text-white text-xs font-bold cursor-pointer">
+                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-tab is-active">
                     New Knowledge
                   </button>
                 </div>
@@ -1187,7 +1187,7 @@ export default function DashboardView() {
             />
             <div className="flex justify-end gap-2 mt-3">
               <button type="button" onClick={() => setAppealTarget(null)} className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>Cancel</button>
-              <button type="button" disabled={submittingAppeal || appealReason.trim().length < 20} onClick={submitAppeal} className="px-3.5 py-2 rounded-xl bg-[#e66c68] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+              <button type="button" disabled={submittingAppeal || appealReason.trim().length < 20} onClick={submitAppeal} className="dashboard-tab is-active disabled:opacity-50">
                 {submittingAppeal ? 'Submitting...' : 'Submit appeal'}
               </button>
             </div>
