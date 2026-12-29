@@ -59,7 +59,7 @@ export default function KnowledgeReaderView() {
       })
       .catch((err) => {
         alert(err.message || 'Article not found');
-        navigate('/knowledge');
+        navigate('/app');
       })
       .finally(() => setLoading(false));
   }, [articleId, navigate]);
@@ -119,7 +119,7 @@ export default function KnowledgeReaderView() {
     try {
       await apiDelete(`/knowledge/${articleId}`);
       showToast?.('Knowledge article deleted.');
-      navigate('/knowledge');
+      navigate('/app');
     } catch (err) {
       alert(err.message || 'Failed to delete article');
     }
@@ -241,11 +241,11 @@ export default function KnowledgeReaderView() {
       <div className="flex items-center justify-between border-b border-[#f0f0f2] dark:border-slate-800 pb-3">
         <button
           type="button"
-          onClick={() => navigate('/knowledge')}
+          onClick={() => navigate('/app')}
           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#737b8d] dark:text-slate-400 hover:text-[#17213f] dark:hover:text-white cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Knowledge</span>
+          <span>Back to Discover</span>
         </button>
 
         <div className="flex items-center gap-2">

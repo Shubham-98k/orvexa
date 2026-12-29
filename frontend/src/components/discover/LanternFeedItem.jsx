@@ -635,7 +635,7 @@ export default function LanternFeedItem({
         } ${isEditorialCentered ? 'is-editorial-centered' : ''}`}
         onClick={handleCardClick}
       >
-        {/* Author Header + Type Tag + Kebab */}
+        {/* Author Header + Sub-row (Type Tag + Time) + Kebab */}
         <div className="lantern-post-head">
           {profileHref ? (
             <Link to={profileHref} className="shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -643,7 +643,7 @@ export default function LanternFeedItem({
                 src={authorAvatar}
                 initials={authorInitials}
                 color={authorColor}
-                size="w-8 h-8 text-[11px]"
+                size="w-9 h-9 text-[12px]"
               />
             </Link>
           ) : (
@@ -651,29 +651,36 @@ export default function LanternFeedItem({
               src={authorAvatar}
               initials={authorInitials}
               color={authorColor}
-              size="w-8 h-8 text-[11px]"
+              size="w-9 h-9 text-[12px]"
             />
           )}
 
-          {profileHref ? (
-            <Link to={profileHref} className="lantern-post-author hover:underline" onClick={(e) => e.stopPropagation()}>
-              {authorName}
-            </Link>
-          ) : (
-            <span className="lantern-post-author">{authorName}</span>
-          )}
+          <div className="min-w-0 flex-1 flex flex-col">
+            {profileHref ? (
+              <Link
+                to={profileHref}
+                className="lantern-post-author hover:underline"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {authorName}
+              </Link>
+            ) : (
+              <span className="lantern-post-author">{authorName}</span>
+            )}
 
-          <span className="lantern-post-dot">·</span>
-          <span className="lantern-post-time">{relativeShort}</span>
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+              <span
+                className={`lantern-type-badge lantern-type-badge--${typeBadge.label.toLowerCase()}`}
+              >
+                {typeBadge.label}
+              </span>
+              <span className="lantern-post-dot">·</span>
+              <span className="lantern-post-time">{relativeShort}</span>
+            </div>
+          </div>
 
-          {/* Right side: Content Type Pill + Kebab */}
-          <div className="ml-auto flex items-center gap-2">
-            <span
-              className={`lantern-type-badge lantern-type-badge--${typeBadge.label.toLowerCase()}`}
-            >
-              {typeBadge.label}
-            </span>
-
+          {/* Right side: Kebab */}
+          <div className="ml-auto flex items-center shrink-0">
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
@@ -899,87 +906,91 @@ export default function LanternFeedItem({
           )}
         </div>
 
-        {/* Action Row (No clock icon!) */}
+        {/* Action Row */}
         <div className="lantern-actions">
-          <button
-            type="button"
-            onClick={handleShareClick}
-            className={`lantern-action cursor-pointer ${copied ? 'is-on' : ''}`}
-            aria-label="Share"
-            title={copied ? 'Link copied!' : 'Share'}
-          >
-            <Send className="w-5 h-5" strokeWidth={1.7} />
-            {copied && <span className="text-xs">Copied</span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onLike?.();
-            }}
-            className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
-            aria-label={`${likeCount} likes`}
-          >
-            <Heart
-              className="w-5 h-5"
-              strokeWidth={1.7}
-              fill={isLiked ? 'currentColor' : 'none'}
-            />
-            <span>{formatNumber(likeCount)}</span>
-          </button>
-
-          {showComment && (
+          <div className="lantern-actions-group">
             <button
               type="button"
-              onClick={handleCommentClick}
-              className={`lantern-action cursor-pointer ${commentsOpen ? 'is-on' : ''}`}
-              style={
-                commentsOpen
-                  ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }
-                  : undefined
-              }
-              aria-expanded={commentsOpen}
-              aria-label={`${commentCount} comments`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onLike?.();
+              }}
+              className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
+              aria-label={`${likeCount} likes`}
             >
-              <MessageCircle
-                className="w-5 h-5"
+              <Heart
+                className="w-[18px] h-[18px]"
                 strokeWidth={1.7}
-                fill={commentsOpen ? 'currentColor' : 'none'}
+                fill={isLiked ? 'currentColor' : 'none'}
               />
-              <span>{formatNumber(commentCount)}</span>
+              <span>{formatNumber(likeCount)}</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSave?.();
-            }}
-            className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
-            aria-label="Save to library"
-            title={isSaved ? 'Saved to library' : 'Save to library'}
-          >
-            <Bookmark
-              className="w-5 h-5"
-              strokeWidth={1.7}
-              fill={isSaved ? 'currentColor' : 'none'}
-            />
-          </button>
+            {showComment && (
+              <button
+                type="button"
+                onClick={handleCommentClick}
+                className={`lantern-action cursor-pointer ${commentsOpen ? 'is-on' : ''}`}
+                style={
+                  commentsOpen
+                    ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }
+                    : undefined
+                }
+                aria-expanded={commentsOpen}
+                aria-label={`${commentCount} comments`}
+              >
+                <MessageCircle
+                  className="w-[18px] h-[18px]"
+                  strokeWidth={1.7}
+                  fill={commentsOpen ? 'currentColor' : 'none'}
+                />
+                <span>{formatNumber(commentCount)}</span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setReportOpen(true);
-            }}
-            className="lantern-action cursor-pointer"
-            aria-label="Report"
-            title="Report"
-          >
-            <Flag className="w-5 h-5" strokeWidth={1.7} />
-          </button>
+            <button
+              type="button"
+              onClick={handleShareClick}
+              className={`lantern-action cursor-pointer ${copied ? 'is-on' : ''}`}
+              aria-label="Share"
+              title={copied ? 'Link copied!' : 'Share'}
+            >
+              <Send className="w-[18px] h-[18px]" strokeWidth={1.7} />
+              {copied && <span className="text-xs">Copied</span>}
+            </button>
+          </div>
+
+          <div className="lantern-actions-group">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSave?.();
+              }}
+              className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
+              aria-label="Save to library"
+              title={isSaved ? 'Saved to library' : 'Save to library'}
+            >
+              <Bookmark
+                className="w-[18px] h-[18px]"
+                strokeWidth={1.7}
+                fill={isSaved ? 'currentColor' : 'none'}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setReportOpen(true);
+              }}
+              className="lantern-action cursor-pointer"
+              aria-label="Report"
+              title="Report"
+            >
+              <Flag className="w-[18px] h-[18px]" strokeWidth={1.7} />
+            </button>
+          </div>
         </div>
 
         {/* LinkedIn-Style Inline Comments Section (only in single column) */}

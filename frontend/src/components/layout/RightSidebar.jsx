@@ -346,7 +346,7 @@ export default function RightSidebar({
               </div>
 
               <Link
-                to="/knowledge"
+                to="/app"
                 className="p-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/40 bg-[#ecfdf5] dark:bg-emerald-950/30 block transition-opacity hover:opacity-90"
               >
                 <div className="flex items-start gap-2">

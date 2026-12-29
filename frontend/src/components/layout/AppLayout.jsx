@@ -6,6 +6,7 @@ import {
   BookOpen,
   Layers,
   User,
+  Users,
   Bell,
   Search,
   Globe,
@@ -245,8 +246,8 @@ export default function AppLayout() {
         className="lantern-topbar"
         ref={topbarRef}
         style={{
-          '--feed-center-offset': `${((leftSidebarPinned ? 264 : 72) - (rightSidebarPinned ? 316 : 72)) / 2}px`,
-          '--feed-center-offset-left-only': `${(leftSidebarPinned ? 264 : 72) / 2}px`,
+          '--feed-center-offset': `${((leftSidebarPinned ? 224 : 72) - (rightSidebarPinned ? 272 : 72)) / 2}px`,
+          '--feed-center-offset-left-only': `${(leftSidebarPinned ? 224 : 72) / 2}px`,
         }}
       >
         <div className="lantern-topbar-brand flex items-center gap-2.5 flex-none">
@@ -475,7 +476,7 @@ export default function AppLayout() {
       </header>
 
       {/* Main Shell */}
-      <div className="lantern-shell">
+      <div className={`lantern-shell ${leftSidebarPinned && rightSidebarPinned ? 'both-sidebars-pinned' : ''}`}>
         <LeftSidebar
           onOpenCreate={() => handleOpenCreate('Post')}
           onCloseMobile={closeMenus}
@@ -538,12 +539,12 @@ export default function AppLayout() {
           <span className="text-[10px] font-semibold">Discover</span>
         </Link>
         <Link
-          to="/knowledge"
+          to="/people"
           className="flex flex-col items-center gap-0.5 py-1 px-2"
           style={{ color: 'var(--ink-2)' }}
         >
-          <BookOpen className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Knowledge</span>
+          <Users className="w-4 h-4" />
+          <span className="text-[10px] font-semibold">People</span>
         </Link>
         <button
           type="button"
