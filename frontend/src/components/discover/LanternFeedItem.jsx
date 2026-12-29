@@ -1,6 +1,6 @@
 import MediaBody from '../common/MediaBody';
 import MediaImage from '../common/MediaImage';
-import { useState, useRef, useEffect, useContext } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Send,
@@ -62,13 +62,14 @@ const TYPE_BADGE_STYLES = {
 };
 
 // Instagram-style Modal Component for Posts in Grid Layout
-function PostModal({
+export function PostModal({
   post,
   isOpen,
   onClose,
   onLike,
   onSave,
-  onComment,
+  openAtComments = false,
+  onReplyAdded,
 }) {
   const [expandedBody, setExpandedBody] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
@@ -82,28 +83,30 @@ function PostModal({
   const saved = Boolean(post.isSaved || post.saved);
   const commentCount = replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0;
 
-  const loadReplies = async () => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    let active = true;
     setLoadingReplies(true);
-    try {
-      const res = await apiGet(`/posts/${post.id}`);
-      const fetchedReplies = res?.replies || [];
-      setReplies(fetchedReplies);
-    } catch {
-      setReplies((prev) => prev || []);
-    } finally {
-      setLoadingReplies(false);
-    }
+    apiGet(`/posts/${post.id}`)
+      .then(res => { if (active) setReplies(res?.replies || []); })
+      .catch(() => { if (active) setReplies([]); })
+      .finally(() => { if (active) setLoadingReplies(false); });
+    return () => {
+      active = false;
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen, post.id]);
+
+  const scrollToComments = () => {
+    commentsContainerRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   };
 
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      if (replies === null) loadReplies();
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
+  const repliesReady = replies !== null;
+  useLayoutEffect(() => {
+    if (isOpen && openAtComments) scrollToComments();
+  }, [isOpen, openAtComments, repliesReady]);
 
   const handleLike = async () => {
     onLike?.();
@@ -170,7 +173,7 @@ function PostModal({
         )}
 
         {/* Right Side - Post Details and Comments */}
-        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto flex flex-col md:flex-[0_0_42%]">
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain flex flex-col md:flex-[0_0_42%]">
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b sticky top-0 z-10" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-3 min-w-0">
@@ -297,7 +300,7 @@ function PostModal({
 
               <button
                 type="button"
-                onClick={onComment}
+                onClick={scrollToComments}
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors"
                 style={{ color: 'var(--ink-2)', backgroundColor: 'var(--accent-soft)' }}
                 aria-label={`${commentCount} comments`}
@@ -327,12 +330,16 @@ function PostModal({
             </div>
 
             {/* Comments Section */}
-            <div ref={commentsContainerRef}>
+            <div ref={commentsContainerRef} className="scroll-mt-20">
               <InlinePostComments
                 post={post}
                 replies={replies || []}
                 loading={loadingReplies}
-                onReplyAdded={(reply) => setReplies((prev) => [...(prev || []), reply])}
+                autoFocusTrigger={openAtComments ? 1 : 0}
+                onReplyAdded={(reply, count) => {
+                  setReplies(prev => [...(prev || []), reply]);
+                  onReplyAdded?.(reply, count ?? commentCount + 1);
+                }}
               />
             </div>
           </div>
@@ -377,6 +384,7 @@ export default function LanternFeedItem({
   onSynthesizeKnowledge,
   inlinePanel = null,
   inlineComments = null,
+  onReplyAdded,
   authorId = null,
 }) {
   const { feedLayout } = useContext(FeedLayoutContext);
@@ -388,7 +396,8 @@ export default function LanternFeedItem({
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [showModal, setShowModal] = useState(false);
+  const [modalSection, setModalSection] = useState(null);
+  const showModal = modalSection !== null;
   const menuRef = useRef(null);
   const bodyRef = useRef(null);
 
@@ -472,7 +481,7 @@ export default function LanternFeedItem({
     }
 
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      setModalSection('post');
     } else {
       onOpenDetail?.();
     }
@@ -481,7 +490,7 @@ export default function LanternFeedItem({
     if (targetType === 'post') {
       e.stopPropagation();
       if (isGridLayout) {
-        setShowModal(true);
+        setModalSection('post');
       } else {
         onOpenDetail?.();
       }
@@ -491,7 +500,7 @@ export default function LanternFeedItem({
   const handleShowMoreClick = (e) => {
     e.stopPropagation();
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      setModalSection('post');
     } else if (targetType === 'discussion') {
       navigate(`/discussions/${itemId}`);
     } else if (targetType === 'knowledge') {
@@ -503,9 +512,8 @@ export default function LanternFeedItem({
 
   const handleCommentClick = (e) => {
     e.stopPropagation();
-    if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
-      // Focus will be handled by modal
+    if (targetType === 'post') {
+      setModalSection('comments');
     } else {
       (onComment || onOpenDetail)?.();
     }
@@ -728,7 +736,7 @@ export default function LanternFeedItem({
                   e.stopPropagation();
                   if (targetType === 'post') {
                     if (isGridLayout) {
-                      setShowModal(true);
+                      setModalSection('post');
                     } else {
                       setExpandedBody(true);
                     }
@@ -820,7 +828,7 @@ export default function LanternFeedItem({
                     ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }
                     : undefined
                 }
-                aria-expanded={commentsOpen}
+                aria-expanded={targetType === 'post' ? showModal : commentsOpen}
                 aria-label={`${commentCount} comments`}
               >
                 <MessageCircle
@@ -890,8 +898,7 @@ export default function LanternFeedItem({
         />
       )}
 
-      {/* Instagram-style Modal for Posts in Grid Layout */}
-      {targetType === 'post' && isGridLayout && (
+      {targetType === 'post' && showModal && (
         <PostModal
           post={{
             id: itemId,
@@ -917,10 +924,11 @@ export default function LanternFeedItem({
             authorId,
           }}
           isOpen={showModal}
-          onClose={() => setShowModal(false)}
+          onClose={() => setModalSection(null)}
           onLike={onLike}
           onSave={onSave}
-          onComment={() => {}}
+          openAtComments={modalSection === 'comments'}
+          onReplyAdded={onReplyAdded}
           onShare={handleShareClick}
           onStartEdit={onStartEdit}
           onStartDelete={onStartDelete}

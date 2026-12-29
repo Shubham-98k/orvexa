@@ -613,34 +613,6 @@ export default function AdminView() {
             {/* OVERVIEW TAB */}
             {activeTab === 'overview' && (
               <div className="space-y-6">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                      <LayoutDashboard className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        {labels.overview}
-                      </h1>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        A clear view of community activity, moderation queue, and platform health.
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('analytics')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-amber-300 cursor-pointer"
-                  >
-                    <TrendingUp className="h-4 w-4" />
-                    Full Analytics
-                  </button>
-                </div>
-
                 {loading ? (
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {[1, 2, 3, 4].map((n) => (
@@ -919,23 +891,6 @@ export default function AdminView() {
             {/* ANALYTICS TAB */}
             {activeTab === 'analytics' && (
               <div className="space-y-6">
-                <div
-                  className="flex items-center gap-3 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                    <BarChart3 className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                      Platform Analytics
-                    </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Actual 30-day activity, new member growth, and daily breakdown from PostgreSQL.
-                    </p>
-                  </div>
-                </div>
-
                 {/* Last 30 days summary */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
                   {[
@@ -1068,25 +1023,6 @@ export default function AdminView() {
             {/* USERS & CONTENT INSPECTION TAB (Server-side Search, Role/Status Filtering & Pagination) */}
             {activeTab === 'users' && (
               <div className="space-y-4">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                      <Users className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        User Management & Content Inspection
-                      </h1>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Search members, inspect authored content, and manage roles or suspensions. Total: {usersTotal}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                   <div className="relative flex-1">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1282,25 +1218,6 @@ export default function AdminView() {
             {/* MODERATION REPORTS TAB */}
             {activeTab === 'reports' && (
               <div className="space-y-4">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                      <Flag className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        Moderation Queue
-                      </h1>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Review reported content, dismiss false flags, or remove violating items. Total: {reportsTotal}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[
@@ -1444,23 +1361,6 @@ export default function AdminView() {
             {/* CONTENT APPEALS TAB */}
             {activeTab === 'appeals' && (
               <div className="space-y-4">
-                <div
-                  className="flex items-center gap-3 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                    <Scale className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                      Content Appeals
-                    </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Review member appeals for moderated or hidden content.
-                    </p>
-                  </div>
-                </div>
-
                 {appealsError && (
                   <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
                     <span>{appealsError}</span>
@@ -1654,23 +1554,6 @@ export default function AdminView() {
             {/* ROLES & PERMISSIONS TAB */}
             {activeTab === 'roles' && (
               <div className="space-y-4">
-                <div
-                  className="flex items-center gap-3 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                    <ShieldAlert className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                      Roles & Permissions Hierarchy
-                    </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Platform Administrators hold platform-wide authority; Moderators & Circle staff receive scoped permissions enforced by the backend.
-                    </p>
-                  </div>
-                </div>
-
                 <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs text-left">
@@ -1716,23 +1599,6 @@ export default function AdminView() {
             {/* AUDIT LOGS TAB */}
             {activeTab === 'audit' && (
               <div className="space-y-4">
-                <div
-                  className="flex items-center gap-3 rounded-2xl border p-4 sm:p-5"
-                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-600 dark:border-teal-500/30 dark:bg-teal-500/15 dark:text-teal-400">
-                    <History className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-                      Audit Logs
-                    </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Traceable record of administrative and moderation actions.
-                    </p>
-                  </div>
-                </div>
-
                 <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                   {overview?.recentAudit?.length > 0 ? (
                     overview.recentAudit.map((log) => (
