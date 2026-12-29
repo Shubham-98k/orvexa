@@ -62,7 +62,7 @@ const TYPE_BADGE_STYLES = {
 };
 
 // Instagram-style Modal Component for Posts in Grid Layout
-function PostModal({
+export function PostModal({
   post,
   isOpen,
   onClose,

@@ -1,5 +1,5 @@
 import MediaImage from './MediaImage';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   X,
   Image as ImageIcon,
@@ -17,7 +17,7 @@ import {
   Layers,
   Check,
 } from 'lucide-react';
-import { apiPost } from '../../api/client';
+import { apiPost, apiPatch } from '../../api/client';
 import { prepareImageFile } from '../../utils/imageUpload';
 
 const CATEGORIES = [
@@ -74,16 +74,61 @@ const SAMPLE_PRESET_IMAGES = [
 ];
 
 let blockCounter = 1;
-function createBlock(type = 'paragraph', value = '') {
+function createBlock(type = 'paragraph', value = '', caption = '') {
   return {
     id: `blk-${Date.now()}-${blockCounter++}`,
     type,
     value,
-    caption: '',
+    caption,
   };
 }
 
-export default function CreateModal({ isOpen, onClose, onItemCreated, defaultType = 'Post', defaultCircleId = null }) {
+function parseBodyToBlocks(body = '', imageUrl = '') {
+  const text = typeof body === 'string' ? body.trim() : '';
+  const blocks = [];
+  if (text) {
+    const chunks = text.split(/\n{2,}/);
+    for (const chunk of chunks) {
+      const trimmed = chunk.trim();
+      if (!trimmed) continue;
+      const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+      if (imgMatch) {
+        blocks.push(createBlock('image', imgMatch[2], imgMatch[1] === 'Image' ? '' : imgMatch[1]));
+      } else if (trimmed.startsWith('## ')) {
+        blocks.push(createBlock('heading', trimmed.slice(3).trim()));
+      } else if (trimmed.startsWith('> ')) {
+        blocks.push(createBlock('quote', trimmed.replace(/^>\s?/gm, '').trim()));
+      } else if (trimmed.split('\n').every((line) => line.trim().startsWith('- '))) {
+        blocks.push(
+          createBlock(
+            'list',
+            trimmed
+              .split('\n')
+              .map((line) => line.trim().replace(/^-\s+/, ''))
+              .join('\n')
+          )
+        );
+      } else {
+        blocks.push(createBlock('paragraph', trimmed));
+      }
+    }
+  }
+  if (imageUrl && !blocks.some((b) => b.type === 'image' && b.value === imageUrl)) {
+    blocks.push(createBlock('image', imageUrl, ''));
+  }
+  return blocks.length > 0 ? blocks : [createBlock('paragraph', '')];
+}
+
+export default function CreateModal({
+  isOpen,
+  onClose,
+  onItemCreated,
+  onItemUpdated,
+  editItem = null,
+  defaultType = 'Post',
+  defaultCircleId = null,
+}) {
+  const isEditing = Boolean(editItem?.id);
   const [contentType, setContentType] = useState(defaultType);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState(defaultType === 'Circle' ? 'Other' : 'Culture');
@@ -101,6 +146,30 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
   const [blocks, setBlocks] = useState([
     createBlock('paragraph', ''),
   ]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError('');
+    setMode('edit');
+    if (editItem?.id) {
+      const resolvedType = editItem.type === 'discussion' ? 'Discussion' : 'Post';
+      setContentType(resolvedType);
+      setTitle(editItem.title === 'Untitled post' ? '' : editItem.title || '');
+      setCategory(editItem.category || 'Culture');
+      setTags(
+        Array.isArray(editItem.tags)
+          ? editItem.tags.map((t) => String(t).replace(/^#/, '')).join(', ')
+          : ''
+      );
+      setBlocks(parseBodyToBlocks(editItem.body || '', editItem.imageUrl || ''));
+    } else {
+      setContentType(defaultType);
+      setTitle('');
+      setCategory(defaultType === 'Circle' ? 'Other' : 'Culture');
+      setTags('');
+      setBlocks([createBlock('paragraph', '')]);
+    }
+  }, [isOpen, editItem, defaultType]);
 
   const fileInputRef = useRef(null);
   const [targetBlockIdForUpload, setTargetBlockIdForUpload] = useState(null);
@@ -225,7 +294,35 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
         .filter(Boolean)
         .map((t) => (t.startsWith('#') ? t : `#${t}`));
 
-      if (contentType === 'Post') {
+      if (isEditing) {
+        if (contentType === 'Discussion' && !title.trim()) {
+          setError('Discussions require a title.');
+          setSubmitting(false);
+          return;
+        }
+        const endpoint =
+          contentType === 'Discussion'
+            ? `/discussions/${editItem.id}`
+            : `/posts/${editItem.id}`;
+        const payload =
+          contentType === 'Discussion'
+            ? {
+                title: title.trim(),
+                body: fullBody,
+                imageUrl: primaryImageUrl || undefined,
+                category,
+                tags: parsedTags,
+              }
+            : {
+                title: title.trim(),
+                body: fullBody,
+                imageUrl: primaryImageUrl || undefined,
+                tags: parsedTags.length > 0 ? parsedTags : ['#OrvexaCommunity'],
+              };
+        const res = await apiPatch(endpoint, payload);
+        const updated = res?.post || res?.discussion || { ...editItem, ...payload };
+        if (onItemUpdated) onItemUpdated(updated);
+      } else if (contentType === 'Post') {
         const res = await apiPost('/posts', {
           title: title.trim(),
           body: fullBody,
@@ -291,7 +388,9 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
         <div className="flex items-center justify-between pb-3 border-b border-[#f0f0f2] dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#e66c68]" />
-            <h2 className="text-base font-bold text-[#17213f] dark:text-white">Create on Orvexa</h2>
+            <h2 className="text-base font-bold text-[#17213f] dark:text-white">
+              {isEditing ? 'Editing on Orvexa' : 'Create on Orvexa'}
+            </h2>
           </div>
           <div className="flex items-center gap-2">
             {/* Edit / Preview toggle (for Post & Discussion content authoring only) */}
@@ -350,6 +449,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Content Type Selector */}
+          {!isEditing && (
           <div>
             <label className="block text-xs font-bold text-[#17213f] dark:text-slate-200 mb-1.5">
               Content Type
@@ -379,6 +479,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
               ))}
             </div>
           </div>
+          )}
 
           {/* Title */}
           <div>
@@ -820,9 +921,13 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
               <Check className="w-3.5 h-3.5" />
               <span>
                 {submitting
-                  ? contentType === 'Circle'
+                  ? isEditing
+                    ? 'Saving...'
+                    : contentType === 'Circle'
                     ? 'Creating...'
                     : 'Publishing...'
+                  : isEditing
+                  ? 'Save changes'
                   : contentType === 'Circle'
                   ? 'Create Circle'
                   : 'Publish'}
