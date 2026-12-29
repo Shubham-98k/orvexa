@@ -1114,7 +1114,7 @@ export default function DashboardView() {
               style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
             />
             <input
-              type="url"
+              type={draftEditor.imageUrl?.startsWith('/media/') ? 'text' : 'url'}
               value={draftEditor.imageUrl}
               onChange={(event) => setDraftEditor((current) => ({ ...current, imageUrl: event.target.value }))}
               placeholder="Optional image URL"

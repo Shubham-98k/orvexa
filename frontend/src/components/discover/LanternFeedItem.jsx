@@ -1,3 +1,5 @@
+import MediaBody from '../common/MediaBody';
+import MediaImage from '../common/MediaImage';
 import { useState, useRef, useEffect, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -173,7 +175,7 @@ function PostModal({
         {post.imageUrl && !imgError && (
           <div className="relative w-full md:flex-[0_0_58%] h-[38vh] md:h-full shrink-0" style={{ backgroundColor: 'var(--surface-2)' }}>
             {!imgLoaded && <div className="absolute inset-0 lantern-skeleton" />}
-            <img
+            <MediaImage
               src={post.imageUrl}
               alt={post.title || post.authorName}
               loading="lazy"
@@ -257,7 +259,7 @@ function PostModal({
             {/* Body */}
             {post.body && (
               <p className={`leading-relaxed whitespace-pre-line ${expandedBody ? '' : 'line-clamp-3'}`} style={{ color: 'var(--ink-2)', fontSize: '15px' }}>
-                {post.body}
+                <MediaBody text={post.body} cover={post.imageUrl} />
               </p>
             )}
 
@@ -808,7 +810,7 @@ export default function LanternFeedItem({
         {imageUrl && !imgError && (
           <div className="lantern-media" onClick={handleImageClick}>
             {!imgLoaded && <div className="lantern-media-fill lantern-skeleton" />}
-            <img
+            <MediaImage
               src={imageUrl}
               alt={title || authorName}
               loading="lazy"
@@ -870,7 +872,7 @@ export default function LanternFeedItem({
                     : 'is-clamped'
               }`}
             >
-              {body}
+              <MediaBody text={body} cover={imageUrl} />
             </p>
           )}
 

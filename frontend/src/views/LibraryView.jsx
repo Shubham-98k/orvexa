@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
@@ -342,7 +343,7 @@ export default function LibraryView() {
                   return (
                     <article key={item.id} className="border border-[#e7e8ed] dark:border-slate-800 rounded-xl p-3 sm:p-4 bg-white dark:bg-slate-900 flex gap-3 sm:gap-4">
                       {image ? (
-                        <img src={image} alt="" className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
+                        <MediaImage src={image} alt="" className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
                       ) : (
                         <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg shrink-0 bg-gradient-to-br from-[#eef1ff] to-[#d9dcff] flex items-center justify-center">
                           <Library className="w-8 h-8 text-[#5369ce]" />

@@ -1,3 +1,4 @@
+import MediaImage from './MediaImage';
 import { useState, useRef } from 'react';
 import {
   X,
@@ -17,7 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import { apiPost } from '../../api/client';
-import { compressImageFile } from '../../utils/imageUpload';
+import { prepareImageFile } from '../../utils/imageUpload';
 
 const CATEGORIES = [
   'Culture',
@@ -152,9 +153,9 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
     if (!file) return;
 
     try {
-      const dataUrl = await compressImageFile(file);
+      const imageUrl = await prepareImageFile(file);
       if (targetBlockIdForUpload) {
-        updateBlock(targetBlockIdForUpload, { value: dataUrl });
+        updateBlock(targetBlockIdForUpload, { value: imageUrl });
       }
     } catch (uploadError) {
       setError(uploadError.message || 'Unable to process this image.');
@@ -166,7 +167,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
     event.target.value = '';
     if (!file) return;
     try {
-      setImage(await compressImageFile(file, { maxDimension }));
+      setImage(await prepareImageFile(file, { maxDimension, kind: 'circle' }));
     } catch (uploadError) {
       setError(uploadError.message || 'Unable to process this image.');
     }
@@ -513,7 +514,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
                         {/* URL or Upload */}
                         <div className="flex gap-2">
                           <input
-                            type="url"
+                            type={block.value?.startsWith('/media/') ? 'text' : 'url'}
                             value={block.value}
                             onChange={(e) => updateBlock(block.id, { value: e.target.value })}
                             placeholder="Paste image URL (https://...)"
@@ -552,7 +553,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
                         {block.value && (
                           <div className="space-y-1.5 pt-1">
                             <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-h-44 bg-slate-100 dark:bg-slate-800">
-                              <img
+                              <MediaImage
                                 src={block.value}
                                 alt="Preview"
                                 className="w-full h-full object-cover"
@@ -680,7 +681,7 @@ export default function CreateModal({ isOpen, onClose, onItemCreated, defaultTyp
                     return (
                       <div key={b.id} className="space-y-1">
                         <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 max-h-60 bg-black/5">
-                          <img
+                          <MediaImage
                             src={b.value}
                             alt={b.caption || 'Preview'}
                             className="w-full h-full object-cover"
@@ -848,7 +849,7 @@ function CircleImageUpload({ label, image, onChange, onRemove, shape }) {
       </label>
       {image ? (
         <div className="mt-3 flex items-center gap-3">
-          <img
+          <MediaImage
             src={image}
             alt={`${label} preview`}
             className={shape === 'avatar' ? 'h-14 w-14 rounded-xl object-cover' : 'h-14 w-28 rounded-xl object-cover'}

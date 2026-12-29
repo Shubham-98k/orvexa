@@ -293,7 +293,7 @@ export const createDirectConversation = async (userId, recipientId) =>
     return conversationId;
   });
 
-export const createMessage = async ({ conversation, user, body }) => {
+export const createMessage = async ({ conversation, user, body, attachments = [] }) => {
   const cleanBody = typeof body === 'string' ? body.trim() : '';
   if (!cleanBody || cleanBody.length > 5000) {
     throwStatus(400, 'Message must be between 1 and 5000 characters');
@@ -301,10 +301,10 @@ export const createMessage = async ({ conversation, user, body }) => {
 
   return withTransaction(async (client) => {
     const inserted = await client.query(
-      `INSERT INTO messages (conversation_id, sender_id, sender_name, body)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO messages (conversation_id, sender_id, sender_name, body, attachments)
+       VALUES ($1, $2, $3, $4, $5::jsonb)
        RETURNING id::text AS id, created_at`,
-      [conversation.id, user.id, user.displayName, cleanBody]
+      [conversation.id, user.id, user.displayName, cleanBody, JSON.stringify(attachments)]
     );
     const { id, created_at: createdAt } = inserted.rows[0];
     await client.query(

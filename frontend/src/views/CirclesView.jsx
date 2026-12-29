@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { LockKeyhole, Plus, Search, Users } from 'lucide-react';
@@ -177,7 +178,7 @@ export default function CirclesView() {
             <Link to={`/circles/${circle.slug || circle.id}`} className="block">
               <div className="h-24 flex items-center justify-between px-5 bg-gradient-to-r from-[#e9a49a] to-[#536be0] text-white">
                 {circle.coverImage
-                  ? <img src={circle.coverImage} alt="" className="w-full h-full object-cover" />
+                  ? <MediaImage src={circle.coverImage} alt="" className="w-full h-full object-cover" />
                   : <span className="text-3xl font-extrabold">{circle.icon || '✧'}</span>}
                 {circle.visibility !== 'public' && <LockKeyhole className="w-4 h-4" aria-label="Private Circle" />}
               </div>

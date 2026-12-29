@@ -11,17 +11,19 @@ The shared branches are `staging` and `main`. Do all work on a branch created fr
 
 Before pushing, update your branch with `git fetch origin && git rebase origin/main`. Open a pull request into `staging` and use the staging environment for review. Once staging is approved, promote `staging` to `main` with a normal merge commit. Do not rebase or squash the staging to main promotion. Never commit or push directly to either shared branch.
 
-## Local PostgreSQL and migrations
+## Local PostgreSQL, MinIO and migrations
+
+Follow the [local setup guide](README.md#local-development) for environment files and app startup. Compose builds MinIO and creates a private `orvexa-media-local` bucket automatically. Keep `MEDIA_STORAGE=minio` in the development backend and use the local API. Cloudflare credentials belong only on Render.
 
 Each developer gets an isolated PostgreSQL 16 database in Docker. The root Compose file mounts the canonical migrations from `backend/migrations/`; do not make a second migration directory.
 
 ```sh
 docker compose up -d
-docker compose ps
+docker compose ps -a
 docker compose run --rm migrate status
 ```
 
-Compose starts `postgres:16-alpine` with database `orvexa_dev`, user `dev`, and password `dev`, then applies migrations after PostgreSQL passes its health check. The named `pgdata` volume keeps your local data between restarts. Stop the services with `docker compose down`; to intentionally remove the local database and all its data, use `docker compose down -v`.
+Compose starts `postgres:16-alpine` with database `orvexa_dev`, user `dev`, and password `dev`, then applies migrations after PostgreSQL passes its health check. Check that `db` and `minio` are healthy and both `migrate` and `minio-init` exit with code 0. Stop with `docker compose down` to preserve the `pgdata` and `miniodata` volumes. Adding `-v` deletes the database and all local uploads.
 
 Create and apply schema changes only through dbmate:
 

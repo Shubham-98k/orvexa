@@ -1,6 +1,8 @@
+import { uploadOriginal, objectMediaEnabled } from '../utils/imageUpload';
+import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { Send, MessageSquare, Plus, Search, X } from 'lucide-react';
+import { ImagePlus, Send, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { io } from 'socket.io-client';
 import Avatar from '../components/common/Avatar';
 import { apiDelete, apiGet, apiPatch, apiPost, getAuthToken, getSocketUrl } from '../api/client';
@@ -19,6 +21,7 @@ export default function MessagesView() {
   const [messages, setMessages] = useState([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [sendingPhoto, setSendingPhoto] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [editWindowTime, setEditWindowTime] = useState(() => Date.now());
@@ -292,6 +295,25 @@ export default function MessagesView() {
     }
   };
 
+  const handlePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !activeConv || sendingPhoto || !window.confirm('Send this photo to this conversation?')) return;
+    setSendingPhoto(true);
+    try {
+      const { message } = await uploadOriginal(file, '/conversations/' + activeConv.id + '/messages');
+      if (activeConversationIdRef.current === activeConv.id) {
+        setMessages(prev => prev.some(item => item.id === message.id) ? prev : [...prev, message]);
+      }
+      setConversations(prev => prev.map(c => c.id === activeConv.id
+        ? { ...c, lastMessage: message.body, lastMessageAt: message.createdAt } : c));
+    } catch (error) {
+      showToast(error.message || 'Unable to send photo.');
+    } finally {
+      setSendingPhoto(false);
+    }
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!chatInput.trim() || !activeConv) return;
@@ -542,6 +564,11 @@ export default function MessagesView() {
                               : 'bg-[#f0f1f4] dark:bg-slate-800 text-[#17213f] dark:text-slate-100 rounded-bl-xs'
                           }`}
                         >
+                          {!msg.deletedAt && msg.moderationStatus === 'active' && Array.isArray(msg.attachments) &&
+                            msg.attachments.map((attachment, index) => {
+                              const src = typeof attachment === 'string' ? attachment : attachment?.url;
+                              return src && <MediaImage key={index} src={src} alt="Attached photo" className="max-w-full max-h-80 rounded-lg" />;
+                            })}
                           {msg.moderationStatus === 'removed' ? 'Message removed' : msg.body}
                         </div>
                         {canEdit && (
@@ -574,6 +601,13 @@ export default function MessagesView() {
               </div>
 
               <form onSubmit={handleSendMessage} className="border-t border-[#f0f0f2] dark:border-slate-800 pt-3 flex items-center gap-2">
+                {objectMediaEnabled && (
+                  <label className="cursor-pointer text-indigo-500" title="Send a photo">
+                    <ImagePlus className="w-5 h-5" />
+                    <input type="file" className="sr-only" aria-label="Send a photo" disabled={sendingPhoto}
+                      accept="image/jpeg,image/png,image/webp" onChange={handlePhoto} />
+                  </label>
+                )}
                 <input
                   type="text"
                   required

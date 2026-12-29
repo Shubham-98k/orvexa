@@ -567,7 +567,7 @@ export const convertPostToDiscussion = async ({
         post.imageUrl,
         customCategory || (post.circleName ? 'Community' : 'General'),
         post.tags || [],
-        post.visibility === 'circle' ? 'circle' : 'public',
+        post.visibility,
         postId,
         JSON.stringify({
           postId,

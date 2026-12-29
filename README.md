@@ -198,32 +198,84 @@ A secure back-office dashboard only accessible to users with the role of moderat
 
 ## Getting Started
 
-### 1. Frontend Development
+### Local development
 
-```bash
-cd frontend
-npm install
-npm run dev
+Install Docker with Compose v2, Node.js 24 and npm. Only PostgreSQL and MinIO run continuously in Docker. Express and Vite run on your machine. No Cloudflare, AWS or Neon account is needed.
+
+From the repository root, **on first setup** copy the environment templates if the files don't already exist and install both sets of dependencies.
+
+```sh
+cp -n backend/.env.example backend/.env
+cp -n frontend/.env.example frontend/.env
+npm ci --prefix backend
+npm ci --prefix frontend
 ```
 
-Runs the Vite development server at `http://localhost:5173`.
+For an existing checkout, keep `DATABASE_URL` and `DIRECT_URL` pointed at the Docker database `orvexa_dev` on localhost:5432. Set `NODE_ENV=development`, `APP_ENV=development` and `MEDIA_STORAGE=minio` in `backend/.env`. Replace a previous `MEDIA_STORAGE=legacy` setting. The frontend uses `VITE_API_URL=http://localhost:5001/api`. No R2 keys or frontend media flags are needed locally.
 
-### 2. Backend Development
+**Start local services** from the repository root.
 
-```bash
-cd backend
-npm install
-npm run dev
+```sh
+docker compose up -d
+docker compose ps -a
 ```
 
-Runs the Express server with nodemon at `http://localhost:5001`.
+The first run downloads dependencies and builds [MinIO from upstream source](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z) inside Docker. Allow several minutes. Subsequent runs reuse the image. Look for healthy `db` and `minio` services. The one-time `migrate` and `minio-init` jobs should exit with code 0. If either fails, check `docker compose logs migrate minio-init minio` and rerun `docker compose up -d` after resolving the issue.
 
-### 3. Backend Tests
+**Start the app** in two separate terminals from the repository root.
 
-```bash
-cd backend
-npm test
+```sh
+npm run dev --prefix backend
 ```
 
-The suite includes regression checks for post/discussion conversion, post ownership, Circle membership authorization, and messaging access.
+```sh
+npm run dev --prefix frontend
+```
 
+Open [Orvexa](http://localhost:5173) and check [Express health](http://localhost:5001/health). Upload an image to a post or chat and refresh to verify it loads. Express uses the same image checks, compression and access rules as staging. Local files go to the private `orvexa-media-local` bucket at `127.0.0.1:9000`. Use the [MinIO console](http://127.0.0.1:9001) with username `orvexa-dev` and password `orvexa-local-only` to inspect objects. These credentials are for loopback development only.
+
+Stop Docker services with `docker compose down`. The `pgdata` and `miniodata` volumes persist. **Adding `-v` deletes both local database records and uploaded files.**
+
+### Backend and media tests
+
+From the repository root with Docker services running:
+
+```sh
+npm test --prefix backend
+npm run test:media:db --prefix backend
+npm run test:media:minio --prefix backend
+```
+
+The media tests use temporary tables and an isolated test bucket identifier in PostgreSQL for concurrent reservations. The MinIO suite writes real local objects and cleans up only its own test keys. It exercises storage and operation cutoffs, per-user and guest limits, admin controls, chat permissions, concurrent reservations, incomplete scans and migration reruns. The tests use their own limits, leaving your normal usage counters unchanged.
+
+### Check media limits locally
+
+Run `docker compose up -d` after pulling this change so dbmate creates the quota tables. Restart Express and allow the first inventory scan to finish. A PostgreSQL row lock coordinates requests from the API and migration scripts. No Redis server is required.
+
+From the repository root, inspect the counters or request an immediate inventory scan.
+
+```sh
+npm run media:usage --prefix backend
+npm run media:usage --prefix backend -- --reconcile
+```
+
+The second command lists the local bucket and counts each page as one Class A request. Ordinary uploads use the size of the final encoded image and never list the bucket. Express checks on startup and every 15 minutes whether the daily inventory is due. Uploads wait for a completed inventory and return 503 during scans or after 48 hours without a successful scan. A recently uncertain upload delays reconciliation up to ten minutes.
+
+**Manual cutoff test** — Sign in as a platform admin, open **Admin → Overview → Media storage & usage** and refresh the panel. Warnings appear at 75% of each configured cap. Try **Pause uploads** and **Pause all media**, then return to **Normal**. These settings persist in PostgreSQL across restarts. They affect every user sharing that bucket.
+
+To exercise a cutoff without filling the disk, set one variable at a time in `backend/.env`, restart Express and retry the action. Remove the override or restore the default after each check and restart again.
+
+| Variable | Default | Test value | Expected result |
+| --- | ---: | ---: | --- |
+| MEDIA_MAX_BYTES | 1000000000 | 1 | A photo upload returns 507 |
+| MEDIA_MAX_CLASS_A | 100000 | 0 | Uploads and inventory requests return 429 |
+| MEDIA_MAX_CLASS_B | 1000000 | 0 | A fresh image read returns 429 and shows a placeholder |
+| MEDIA_UPLOADS_PER_MINUTE | 20 | 1 | Second upload by one user within a minute returns 429 |
+| MEDIA_READS_PER_MINUTE | 120 | 1 | Second authorized read by one user within a minute returns 429 |
+| MEDIA_GUEST_READS_PER_MINUTE | 60 | 1 | Second anonymous read from one IP within a minute returns 429 |
+
+Caps can be lowered only. Storage persists across billing periods. Class A and B counters roll over at midnight UTC on `MEDIA_BILLING_DAY` (default 1, range 1–31, clamped to the last day of shorter months). Existing usage counts toward any reduced cap. Re-enabling normal mode never clears usage. If you test low limits before the first inventory, restore the Class A budget and reconcile first.
+
+### Optional local Base64 migration
+
+Existing Base64 images remain readable. From `backend/`, run `npm run media:migrate` for a read-only preview. After backing up your local data, use `npm run media:migrate -- --apply` if you want to replace eligible images in your local database with MinIO references. Ordinary startup never runs this conversion. Shared staging has a [separate R2 rollout guide](R2_STAGING.md).
