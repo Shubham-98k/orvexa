@@ -66,7 +66,7 @@ export default function KnowledgeStudioView() {
         })
         .catch((err) => {
           alert('Failed to initialize draft: ' + err.message);
-          navigate('/knowledge');
+          navigate('/app');
         });
       return;
     }
@@ -83,7 +83,7 @@ export default function KnowledgeStudioView() {
       })
       .catch((err) => {
         alert(err.message || 'Unable to open draft');
-        navigate('/knowledge');
+        navigate('/app');
       })
       .finally(() => setLoading(false));
   }, [draftId, initialCircleId, navigate]);
@@ -580,7 +580,7 @@ export default function KnowledgeStudioView() {
     try {
       await apiDelete(`/knowledge/drafts/${draft.id}`);
       showToast?.('Draft deleted.');
-      navigate('/knowledge');
+      navigate('/app');
     } catch (err) {
       alert(err.message || 'Failed to delete draft');
     }
@@ -616,13 +616,13 @@ export default function KnowledgeStudioView() {
   return (
     <div className="space-y-5 font-sans">
       {/* Top Studio Control Bar */}
-      <div className="sticky top-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-30 pb-3 pt-2 px-3 rounded-2xl border border-[#f0f0f2] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="sticky top-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-10 pb-3 pt-2 px-3 rounded-2xl border border-[#f0f0f2] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate('/knowledge')}
+            onClick={() => navigate('/app')}
             className="p-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 text-[#737b8d] dark:text-slate-300 hover:bg-[#f7f7f8] dark:hover:bg-slate-800 cursor-pointer"
-            title="Return to Knowledge"
+            title="Return to Discover"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>

@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useLayoutEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { checkAuth } from './store/slices/authSlice'
 
@@ -17,7 +17,6 @@ import VerifyEmailPage from './views/auth/VerifyEmailPage'
 
 // App views (previewable during 120s guest session or authenticated)
 import DiscoverView from './views/DiscoverView'
-import KnowledgeView from './views/KnowledgeView'
 import KnowledgeStudioView from './views/KnowledgeStudioView'
 import KnowledgeReaderView from './views/KnowledgeReaderView'
 import DiscussionReaderView from './views/DiscussionReaderView'
@@ -33,6 +32,16 @@ import MessagesView from './views/MessagesView'
 import AdminView from './views/AdminView'
 import DashboardView from './views/DashboardView'
 
+function ScrollToTop() {
+  const { pathname } = useLocation()
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  return null
+}
+
 export default function App() {
   const dispatch = useDispatch()
 
@@ -43,6 +52,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Routes>
         {/* Public landing & auth flows */}
         <Route path="/" element={<LandingPage />} />
@@ -57,7 +67,7 @@ export default function App() {
           {/* Public Preview & Authenticated Routes */}
           <Route path="/app" element={<DiscoverView />} />
           <Route path="/discover" element={<DiscoverView />} />
-          <Route path="/knowledge" element={<KnowledgeView />} />
+          <Route path="/knowledge" element={<Navigate to="/app" replace />} />
           <Route path="/knowledge/:articleId" element={<KnowledgeReaderView />} />
           <Route path="/discussions/:discussionId" element={<DiscussionReaderView />} />
           <Route
@@ -117,17 +127,15 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <AdminView />
+              </ProtectedRoute>
+            }
+          />
         </Route>
-
-        {/* Full-screen Orvexa Admin Console */}
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute>
-              <AdminView />
-            </ProtectedRoute>
-          }
-        />
 
         {/* Catch-all */}
         <Route path="*" element={<Navigate to="/" replace />} />

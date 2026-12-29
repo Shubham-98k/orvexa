@@ -357,15 +357,11 @@ export default function ProfileView() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#f0f0f2] dark:border-slate-800 pb-2 overflow-x-auto">
+      <div className="dashboard-tabs">
         <button
           type="button"
           onClick={() => setActiveTab('posts')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-            activeTab === 'posts'
-              ? 'bg-[#e66c68] text-white'
-              : 'text-[#737b8d] hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-          }`}
+          className={`dashboard-tab ${activeTab === 'posts' ? 'is-active' : ''}`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
           <span>Posts ({posts.length})</span>
@@ -374,11 +370,7 @@ export default function ProfileView() {
         <button
           type="button"
           onClick={() => setActiveTab('discussions')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-            activeTab === 'discussions'
-              ? 'bg-[#e66c68] text-white'
-              : 'text-[#737b8d] hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-          }`}
+          className={`dashboard-tab ${activeTab === 'discussions' ? 'is-active' : ''}`}
         >
           <MessagesSquare className="w-3.5 h-3.5" />
           <span>Discussions ({discussions.length})</span>
@@ -387,11 +379,7 @@ export default function ProfileView() {
         <button
           type="button"
           onClick={() => setActiveTab('knowledge')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-            activeTab === 'knowledge'
-              ? 'bg-[#e66c68] text-white'
-              : 'text-[#737b8d] hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-          }`}
+          className={`dashboard-tab ${activeTab === 'knowledge' ? 'is-active' : ''}`}
         >
           <BookOpen className="w-3.5 h-3.5" />
           <span>Knowledge ({knowledge.length})</span>

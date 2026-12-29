@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   Compass,
-  BookOpen,
   Users,
   Bookmark,
   MessageSquare,
@@ -102,13 +101,6 @@ export default function LeftSidebar({
             <Users className="w-5 h-5" strokeWidth={2} />
             <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
               People
-            </span>
-          </NavLink>
-
-          <NavLink to="/knowledge" className={navLinkClass} onClick={onCloseMobile} title="Knowledge">
-            <BookOpen className="w-5 h-5" strokeWidth={2} />
-            <span className={isMobile ? 'inline-block whitespace-nowrap' : 'lantern-nav-label'}>
-              Knowledge
             </span>
           </NavLink>
         </nav>
