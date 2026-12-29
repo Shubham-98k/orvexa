@@ -19,8 +19,8 @@ import {
 } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import ReportModal from '../common/ReportModal';
-import { apiGet, apiPost } from '../../api/client';
-import { useAuth } from '../../hooks/useAuth';
+import InlinePostComments from './InlinePostComments';
+import { apiGet } from '../../api/client';
 import FeedLayoutContext from '../../context/FeedLayoutContext';
 
 function formatRelativeShort(dateInput) {
@@ -69,8 +69,6 @@ function PostModal({
   onLike,
   onSave,
   onComment,
-  user,
-  navigate,
 }) {
   const [expandedBody, setExpandedBody] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
@@ -78,8 +76,6 @@ function PostModal({
   const [replies, setReplies] = useState(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const commentsContainerRef = useRef(null);
-  const [commentText, setCommentText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
   const likes = post.likeCount || 0;
   const liked = Boolean(post.hasLiked || post.isLiked);
@@ -125,31 +121,6 @@ function PostModal({
     }
   };
 
-  const handleSubmitComment = async (e) => {
-    e.preventDefault();
-    const trimmed = commentText.trim();
-    if (!trimmed) return;
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-      const res = await apiPost(`/posts/${post.id}/replies`, {
-        body: trimmed,
-      });
-      if (res?.reply) {
-        setReplies((prev) => [...(prev || []), res.reply]);
-        setCommentText('');
-      }
-    } catch (err) {
-      console.error('Failed to add comment:', err);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const hasLongBody = typeof post.body === 'string' && post.body.trim().length > 110;
   const profileHref = post.authorUsername ? `/profile/${post.authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[post.targetType || 'post'] || TYPE_BADGE_STYLES.post;
@@ -173,15 +144,22 @@ function PostModal({
       <div className="relative flex flex-col md:flex-row h-[min(90vh,760px)] w-full max-w-6xl overflow-hidden rounded-xl" style={{ backgroundColor: 'var(--surface)' }}>
         {/* Left Side - Post Media */}
         {post.imageUrl && !imgError && (
-          <div className="relative w-full md:flex-[0_0_58%] h-[38vh] md:h-full shrink-0" style={{ backgroundColor: 'var(--surface-2)' }}>
+          <div className="relative w-full md:flex-[0_0_58%] h-[38vh] md:h-full shrink-0 overflow-hidden" style={{ backgroundColor: 'var(--surface-2)' }}>
             {!imgLoaded && <div className="absolute inset-0 lantern-skeleton" />}
+            <MediaImage
+              src={post.imageUrl}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              className={`absolute inset-0 w-full h-full object-cover blur-2xl scale-110 transition-opacity duration-300 ${imgLoaded ? 'opacity-70' : 'opacity-0'}`}
+            />
             <MediaImage
               src={post.imageUrl}
               alt={post.title || post.authorName}
               loading="lazy"
               onLoad={() => setLoadedImageUrl(post.imageUrl)}
               onError={() => setErrorImageUrl(post.imageUrl)}
-              className={`w-full h-full object-contain transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
+              className={`relative z-[1] w-full h-full object-contain transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
             />
             {post.badgeLabel && (
               <span className="absolute right-3 bottom-3 z-10 px-2 py-1 rounded text-[11px] font-semibold" style={{ backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff' }}>
@@ -349,107 +327,13 @@ function PostModal({
             </div>
 
             {/* Comments Section */}
-            <div ref={commentsContainerRef} className="mt-4 pt-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
-              {loadingReplies ? (
-                <div className="space-y-3 pt-2" aria-label="Loading comments">
-                  {[0, 1].map((idx) => (
-                    <div key={idx} className="flex gap-3">
-                      <div className="w-8 h-8 rounded-full lantern-skeleton shrink-0" />
-                      <div className="flex-1 space-y-1.5 rounded-xl p-3" style={{ backgroundColor: 'var(--surface-2)' }}>
-                        <div className="h-3 w-28 rounded lantern-skeleton" />
-                        <div className="h-3 w-full rounded lantern-skeleton" />
-                        <div className="h-3 w-2/3 rounded lantern-skeleton" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : replies?.length === 0 ? (
-                <p className="text-sm py-4 text-center" style={{ color: 'var(--muted)' }}>
-                  No comments yet. Be the first to share your thoughts!
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {replies?.map((reply) => (
-                    <div key={reply.id} className="flex gap-3">
-                      <Avatar
-                        src={reply.authorAvatar}
-                        initials={reply.authorInitials || reply.authorName?.slice(0, 2).toUpperCase() || 'OP'}
-                        color={reply.authorColor || 'blue'}
-                        size="w-8 h-8 text-[11px]"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="rounded-xl p-3" style={{ backgroundColor: 'var(--surface-2)' }}>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[13px] font-bold truncate" style={{ color: 'var(--ink)' }}>
-                                  {reply.authorName || 'Orvexa Member'}
-                                </span>
-                                {Boolean(post.authorId) &&
-                                  String(reply.authorId?.id || reply.authorId) === String(post.authorId?.id || post.authorId) && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--muted)', color: '#ffffff' }}>
-                                      Author
-                                    </span>
-                                  )}
-                              </div>
-                              {reply.authorHeadline && (
-                                <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
-                                  {reply.authorHeadline}
-                                </div>
-                              )}
-                            </div>
-                            <span className="text-[11px] shrink-0" style={{ color: 'var(--muted)' }}>
-                              {formatRelativeShort(reply.createdAt)}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-[13.5px] leading-relaxed whitespace-pre-line" style={{ color: 'var(--ink-2)' }}>
-                            {reply.body}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Comment Composer */}
-              <form onSubmit={handleSubmitComment} className="mt-3 flex items-start gap-3">
-                <Avatar
-                  src={user?.avatar}
-                  initials={user?.initials || 'OP'}
-                  color={user?.avatarColor || 'purple'}
-                  size="w-8 h-8 text-[11px]"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 rounded-lg border px-4 py-2" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}>
-                    <input
-                      type="text"
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Add a comment..."
-                      className="flex-1 min-w-0 bg-transparent text-sm focus:outline-none"
-                      style={{ color: 'var(--ink)' }}
-                      disabled={!user}
-                    />
-                    {commentText.trim() && (
-                      <button
-                        type="submit"
-                        disabled={submitting || !commentText.trim()}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
-                        style={{ backgroundColor: 'var(--accent)' }}
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{submitting ? 'Posting' : 'Post'}</span>
-                      </button>
-                    )}
-                  </div>
-                  {!user && (
-                    <p className="text-[12px] mt-1" style={{ color: 'var(--muted)' }}>
-                      <Link to="/login" className="underline hover:no-underline" style={{ color: 'var(--accent)' }}>Sign in</Link> to comment
-                    </p>
-                  )}
-                </div>
-              </form>
+            <div ref={commentsContainerRef}>
+              <InlinePostComments
+                post={post}
+                replies={replies || []}
+                loading={loadingReplies}
+                onReplyAdded={(reply) => setReplies((prev) => [...(prev || []), reply])}
+              />
             </div>
           </div>
         </div>
@@ -481,6 +365,7 @@ export default function LanternFeedItem({
   isSaved = false,
   isOwner = false,
   isConverted = false,
+  convertedToDiscussionId = null,
   onOpenDetail,
   onLike,
   onComment,
@@ -496,7 +381,6 @@ export default function LanternFeedItem({
 }) {
   const { feedLayout } = useContext(FeedLayoutContext);
   const navigate = useNavigate();
-  const { user } = useAuth();
   const [expandedBody, setExpandedBody] = useState(false);
   const [isBodyTruncated, setIsBodyTruncated] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
@@ -1029,6 +913,7 @@ export default function LanternFeedItem({
             commentCount,
             isSaved,
             isOwner,
+            convertedToDiscussionId,
             authorId,
           }}
           isOpen={showModal}
@@ -1042,8 +927,6 @@ export default function LanternFeedItem({
           onStartConvert={onStartConvert}
           onSynthesizeKnowledge={onSynthesizeKnowledge}
           isOwner={isOwner}
-          user={user}
-          navigate={navigate}
         />
       )}
     </>
