@@ -244,6 +244,7 @@ router.patch('/dashboard/drafts/:draftId', requireAuth, contentImages, dashboard
 router.delete('/dashboard/drafts/:draftId', requireAuth, dashboardCtrl.deleteDashboardDraft);
 router.post('/dashboard/drafts/:draftId/publish', requireAuth, dashboardCtrl.publishDashboardDraft);
 router.get('/dashboard/moderation', requireAuth, dashboardCtrl.getDashboardModeration);
+router.get('/dashboard/reports', requireAuth, dashboardCtrl.getSubmittedReports);
 router.post('/dashboard/appeals', requireAuth, dashboardCtrl.submitDashboardAppeal);
 router.get('/admin/appeals', requireAuth, dashboardCtrl.getPendingDashboardAppeals);
 router.patch('/admin/appeals/:appealId', requireAuth, dashboardCtrl.reviewDashboardAppeal);
