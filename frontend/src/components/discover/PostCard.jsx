@@ -1,20 +1,52 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import LanternFeedItem from './LanternFeedItem';
 import InlinePostComments from './InlinePostComments';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
+import { useFeedImpression } from '../../hooks/useFeedImpression';
+import { createPostActionRunner, mergePostResponse, preparePostEdit, postEditPresentation, submitPostEdit } from '../../services/postInteractions';
+import FeedLayoutContext from '../../context/FeedLayoutContext';
 
 export default function PostCard({
   post,
   onPostUpdated,
   onPostDeleted,
   initialCommentsOpen = false,
+  trackingSession,
+  layout,
 }) {
   const { user } = useAuth();
+  const { feedLayout } = useContext(FeedLayoutContext);
+  const editPresentation = postEditPresentation(layout || feedLayout);
+  const latestPost = useRef(post);
+  const lastProp = useRef(post);
+  if (lastProp.current !== post) {
+    lastProp.current = post;
+    latestPost.current = post;
+  }
+  const notifyPostUpdated = (patch) => {
+    latestPost.current = mergePostResponse(latestPost.current, patch);
+    onPostUpdated?.(latestPost.current);
+  };
+  const { cardRef, trackOpen, track } = useFeedImpression({
+    postId: post.id, session: trackingSession, authenticated: Boolean(user),
+  });
   const navigate = useNavigate();
 
   const [override, setOverride] = useState(null);
+  const runner = useRef(null);
+  if (!runner.current) runner.current = createPostActionRunner();
+  const [interactionState, setInteractionState] = useState({
+    like: { pending: false, error: null },
+    save: { pending: false, error: null },
+  });
+  const updateInteraction = (action, patch) => {
+    setInteractionState((previous) => ({
+      ...previous, [action]: { ...previous[action], ...patch },
+    }));
+  };
   const activeOverride = override?.id === post.id ? override : null;
 
   const [commentsOpen, setCommentsOpen] = useState(initialCommentsOpen);
@@ -49,21 +81,12 @@ export default function PostCard({
       const res = await apiGet(`/posts/${post.id}`);
       const fetchedReplies = res?.replies || [];
       setReplies(fetchedReplies);
-      if (res?.post) {
-        setOverride({
-          id: post.id,
-          likes: res.post.likeCount ?? likes,
-          liked: Boolean(res.post.hasLiked ?? res.post.isLiked),
-          saved: Boolean(res.post.saved ?? res.post.isSaved),
-          commentCount: fetchedReplies.length,
-        });
-      }
     } catch {
       setReplies((prev) => prev || []);
     } finally {
       setLoadingReplies(false);
     }
-  }, [post.id, likes]);
+  }, [post.id]);
 
   const handleToggleComments = () => {
     const nextOpen = !commentsOpen;
@@ -88,48 +111,40 @@ export default function PostCard({
     }
   };
 
-  const handleLike = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/like`, {});
-      const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onPostUpdated?.({ ...post, likeCount: res.likeCount, hasLiked: nextLiked, isLiked: nextLiked });
-    } catch {
-      setOverride({
-        id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
-      });
-    }
-  };
-
-  const handleSave = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/save`, {});
-      const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onPostUpdated?.({ ...post, saved: nextSaved, isSaved: nextSaved });
-    } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
-    }
-  };
+  const runInteraction = (action) => runner.current(action, {
+    confirmed: action === 'like' ? liked : saved,
+    request: () => apiPost(`/posts/${post.id}/${action}`, {}),
+    onPending: (pending) => updateInteraction(action, { pending }),
+    onError: (error) => updateInteraction(action, { error }),
+    onSuccess: (res, value, added) => {
+      const patch = action === 'like'
+        ? { liked: value, ...(res.likeCount != null && { likes: res.likeCount }) }
+        : { saved: value };
+      setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, ...patch }));
+      const postPatch = action === 'like'
+        ? { hasLiked: value, isLiked: value, ...(res.likeCount != null && { likeCount: res.likeCount }) }
+        : { saved: value, isSaved: value };
+      notifyPostUpdated({ id: post.id, ...postPatch });
+      if (added) track(action);
+    },
+  });
+  const handleLike = () => runInteraction('like');
+  const handleSave = () => runInteraction('save');
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editBody.trim()) return;
+    const { payload, error } = preparePostEdit(editTitle, editBody);
+    if (error) {
+      setActionError(error);
+      return;
+    }
+    if (actionBusy) return;
     setActionError('');
     try {
       setActionBusy(true);
-      const res = await apiPatch(`/posts/${post.id}`, {
-        title: editTitle.trim(),
-        body: editBody.trim(),
-      });
-      if (res?.post) {
-        onPostUpdated?.({ ...post, ...res.post });
-        setPanelMode(null);
-      }
+      const updated = await submitPostEdit(payload, (body) => apiPatch(`/posts/${post.id}`, body));
+      notifyPostUpdated(updated);
+      setPanelMode(null);
     } catch (err) {
       setActionError(err.message || 'Failed to update post.');
     } finally {
@@ -213,7 +228,6 @@ export default function PostCard({
           value={editBody}
           onChange={(e) => setEditBody(e.target.value)}
           rows={4}
-          required
           className="w-full rounded-xl border px-3 py-2 text-[14px] focus:outline-none"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' }}
         />
@@ -307,7 +321,11 @@ export default function PostCard({
     ) : null;
 
   return (
+    <>
     <LanternFeedItem
+      cardRef={cardRef}
+      layout={layout}
+      onPostOpen={trackOpen}
       itemId={post.id}
       targetType="post"
       circleId={post.circleId}
@@ -333,6 +351,7 @@ export default function PostCard({
       onComment={handleToggleComments}
       onLike={handleLike}
       onSave={handleSave}
+      interactionState={interactionState}
       onStartEdit={() => {
         setEditTitle(post.title || '');
         setEditBody(post.body || '');
@@ -349,7 +368,7 @@ export default function PostCard({
         setPanelMode((m) => (m === 'convert' ? null : 'convert'));
       }}
       onSynthesizeKnowledge={handleSynthesizeKnowledge}
-      inlinePanel={inlinePanel}
+      inlinePanel={panelMode === 'edit' && editPresentation === 'modal' ? null : inlinePanel}
       inlineComments={
         commentsOpen ? (
           <div ref={commentsContainerRef} className="lantern-comments-drawer">
@@ -361,9 +380,9 @@ export default function PostCard({
               onReplyAdded={(newReply, newCount) => {
                 setReplies((prev) => [...(prev || []), newReply]);
                 const updatedCount = newCount ?? (replies?.length || 0) + 1;
-                setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
-                onPostUpdated?.({
-                  ...post,
+                setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, commentCount: updatedCount }));
+                notifyPostUpdated({
+                  id: post.id,
                   commentCount: updatedCount,
                   commentsCount: updatedCount,
                 });
@@ -374,5 +393,19 @@ export default function PostCard({
       }
       authorId={post.authorId}
     />
+    {panelMode === 'edit' && editPresentation === 'modal' && createPortal(
+      <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !actionBusy) setPanelMode(null);
+        }}>
+        <div role="dialog" aria-modal="true" aria-label="Edit post"
+          className="w-full max-w-lg rounded-2xl p-4 shadow-xl"
+          style={{ backgroundColor: 'var(--surface)' }}>
+          {inlinePanel}
+        </div>
+      </div>, document.body
+    )}
+    </>
   );
 }

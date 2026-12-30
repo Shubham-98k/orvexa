@@ -156,6 +156,10 @@ export const moderateDeletePost = async (req, res, next) => {
 
 export const updatePost = async (req, res, next) => {
   try {
+    if (req.body?.body !== undefined &&
+        (typeof req.body.body !== 'string' || !req.body.body.trim())) {
+      return res.status(400).json({ error: 'Post body cannot be blank.' });
+    }
     const result = await updatePostRecord(req.params.postId, req.user.id, req.body || {});
     if (respondError(res, result)) return;
     res.json({ success: true, post: result.post });

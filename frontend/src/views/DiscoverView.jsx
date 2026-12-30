@@ -7,6 +7,7 @@ import KnowledgeCard from '../components/discover/KnowledgeCard';
 import FeedSkeleton from '../components/discover/FeedSkeleton';
 import { apiGet } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
+import { createFeedTrackingSession } from '../services/feedTracking';
 
 const CONTENT_TYPES = ['All', 'Posts', 'Discussions', 'Knowledge'];
 const FEED_MODES = ['For you', 'Following', 'Latest', 'Trending'];
@@ -17,6 +18,7 @@ const SORT_OPTIONS = [
 ];
 
 export default function DiscoverView() {
+  const [trackingSession] = useState(createFeedTrackingSession);
   const outletCtx = useOutletContext?.() || {};
   const {
     searchQuery = '',
@@ -449,6 +451,7 @@ export default function DiscoverView() {
                 <PostCard
                   key={`post-${item.id}`}
                   post={item}
+                  trackingSession={trackingSession}
                   initialCommentsOpen={focusedPostId === item.id}
                   onPostUpdated={handlePostUpdated}
                   onPostDeleted={handlePostDeleted}

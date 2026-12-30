@@ -62,6 +62,19 @@ const TYPE_BADGE_STYLES = {
   knowledge: { label: 'Knowledge' },
 };
 
+function InteractionErrors({ state, onLike, onSave }) {
+  return ['like', 'save'].map((action) => state?.[action]?.error ? (
+    <div key={action} role="alert" className="flex items-center gap-2 text-xs text-red-600"
+      onClick={(event) => event.stopPropagation()}>
+      <span>{state[action].error}</span>
+      <button type="button" disabled={state[action].pending}
+        onClick={action === 'like' ? onLike : onSave} className="underline font-semibold">
+        Retry
+      </button>
+    </div>
+  ) : null);
+}
+
 // Instagram-style Modal Component for Posts in Grid Layout
 function PostModal({
   post,
@@ -69,6 +82,7 @@ function PostModal({
   onClose,
   onLike,
   onSave,
+  interactionState,
   onComment,
   onShare,
   onStartEdit,
@@ -91,9 +105,9 @@ function PostModal({
   const [submitting, setSubmitting] = useState(false);
 
   const activeOverride = override?.id === post.id ? override : null;
-  const likes = activeOverride?.likes ?? (post.likeCount || 0);
-  const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
-  const saved = activeOverride?.saved ?? Boolean(post.isSaved || post.saved);
+  const likes = post.likeCount || 0;
+  const liked = Boolean(post.hasLiked || post.isLiked);
+  const saved = Boolean(post.isSaved || post.saved);
   const commentCount = activeOverride?.commentCount ?? (replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0);
 
   useEffect(() => {
@@ -116,15 +130,7 @@ function PostModal({
       const res = await apiGet(`/posts/${post.id}`);
       const fetchedReplies = res?.replies || [];
       setReplies(fetchedReplies);
-      if (res?.post) {
-        setOverride({
-          id: post.id,
-          likes: res.post.likeCount ?? likes,
-          liked: Boolean(res.post.hasLiked ?? res.post.isLiked),
-          saved: Boolean(res.post.saved ?? res.post.isSaved),
-          commentCount: fetchedReplies.length,
-        });
-      }
+      setOverride({ id: post.id, commentCount: fetchedReplies.length });
     } catch {
       setReplies((prev) => prev || []);
     } finally {
@@ -132,33 +138,8 @@ function PostModal({
     }
   };
 
-  const handleLike = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/like`, {});
-      const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onLike?.();
-    } catch {
-      setOverride({
-        id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
-      });
-    }
-  };
-
-  const handleSave = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/save`, {});
-      const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onSave?.();
-    } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
-    }
-  };
+  const handleLike = () => onLike?.();
+  const handleSave = () => onSave?.();
 
   const handleShareClick = (e) => {
     e.stopPropagation();
@@ -281,6 +262,13 @@ function PostModal({
               >
                 {typeBadge.label}
               </span>
+              {isOwner && onStartEdit && (
+                <button type="button" onClick={onStartEdit} aria-label="Edit post"
+                  className="w-9 h-9 rounded-full flex items-center justify-center"
+                  style={{ color: 'var(--ink-2)' }}>
+                  <Edit3 className="w-5 h-5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -351,6 +339,7 @@ function PostModal({
               <button
                 type="button"
                 onClick={handleLike}
+                disabled={interactionState?.like.pending}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${liked ? 'is-on' : ''}`}
                 style={{ color: liked ? 'var(--accent)' : 'var(--ink-2)' }}
                 aria-label={`${likes} likes`}
@@ -381,6 +370,7 @@ function PostModal({
               <button
                 type="button"
                 onClick={handleSave}
+                disabled={interactionState?.save.pending}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${saved ? 'is-on' : ''}`}
                 style={{ color: saved ? 'var(--accent)' : 'var(--ink-2)' }}
                 aria-label={saved ? 'Saved to library' : 'Save to library'}
@@ -393,6 +383,7 @@ function PostModal({
                 <span className="text-sm font-medium">{saved ? 'Saved' : 'Save'}</span>
               </button>
             </div>
+            <InteractionErrors state={interactionState} onLike={onLike} onSave={onSave} />
 
             {/* Comments Section */}
             <div ref={commentsContainerRef} className="mt-4 pt-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
@@ -531,6 +522,7 @@ export default function LanternFeedItem({
   onLike,
   onComment,
   onSave,
+  interactionState,
   onShare,
   onStartEdit,
   onStartDelete,
@@ -539,6 +531,9 @@ export default function LanternFeedItem({
   inlinePanel = null,
   inlineComments = null,
   authorId = null,
+  cardRef,
+  onPostOpen,
+  layout,
 }) {
   const { feedLayout } = useContext(FeedLayoutContext);
   const navigate = useNavigate();
@@ -592,12 +587,22 @@ export default function LanternFeedItem({
   const hasLongBody = typeof body === 'string' && body.trim().length > 110;
   const profileHref = authorUsername ? `/profile/${authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[targetType] || TYPE_BADGE_STYLES.post;
-  const isGridLayout = feedLayout === 'grid';
+  const isGridLayout = (layout || feedLayout) === 'grid';
   const isGridCard = isGridLayout;
   const isGridPost = targetType === 'post' && isGridCard;
   const hasCardImage = Boolean(imageUrl) && !imgError;
   const isTextOnlyGridCard = isGridCard && !hasCardImage;
   const isEditorialCentered = isTextOnlyGridCard && (!body || !isBodyTruncated);
+
+  const openPostModal = () => {
+    onPostOpen?.();
+    setShowModal(true);
+  };
+
+  const openDetail = () => {
+    if (targetType === 'post') onPostOpen?.();
+    onOpenDetail?.();
+  };
 
   useEffect(() => {
     if (!isGridCard || !body || !bodyRef.current) return undefined;
@@ -634,18 +639,18 @@ export default function LanternFeedItem({
     }
 
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      openPostModal();
     } else {
-      onOpenDetail?.();
+      openDetail();
     }
   };
   const handleImageClick = (e) => {
     if (targetType === 'post') {
       e.stopPropagation();
       if (isGridLayout) {
-        setShowModal(true);
+        openPostModal();
       } else {
-        onOpenDetail?.();
+        openDetail();
       }
     }
   };
@@ -653,12 +658,13 @@ export default function LanternFeedItem({
   const handleShowMoreClick = (e) => {
     e.stopPropagation();
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      openPostModal();
     } else if (targetType === 'discussion') {
       navigate(`/discussions/${itemId}`);
     } else if (targetType === 'knowledge') {
       navigate(`/knowledge/${itemId}`);
     } else {
+      if (!expandedBody) onPostOpen?.();
       setExpandedBody((prev) => !prev);
     }
   };
@@ -666,9 +672,10 @@ export default function LanternFeedItem({
   const handleCommentClick = (e) => {
     e.stopPropagation();
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      openPostModal();
       // Focus will be handled by modal
     } else {
+      if (targetType === 'post' && !commentsOpen) onPostOpen?.();
       (onComment || onOpenDetail)?.();
     }
   };
@@ -676,6 +683,7 @@ export default function LanternFeedItem({
   return (
     <>
       <article
+        ref={cardRef}
         className={`lantern-post ${isGridCard ? 'is-grid-card group' : ''} ${
           isTextOnlyGridCard ? 'is-text-only-card' : ''
         } ${isEditorialCentered ? 'is-editorial-centered' : ''}`}
@@ -883,8 +891,9 @@ export default function LanternFeedItem({
                   e.stopPropagation();
                   if (targetType === 'post') {
                     if (isGridLayout) {
-                      setShowModal(true);
+                      openPostModal();
                     } else {
+                      if (!expandedBody) onPostOpen?.();
                       setExpandedBody(true);
                     }
                   } else {
@@ -964,6 +973,7 @@ export default function LanternFeedItem({
               e.stopPropagation();
               onLike?.();
             }}
+              disabled={interactionState?.like.pending}
             className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
             aria-label={`${likeCount} likes`}
           >
@@ -1003,6 +1013,7 @@ export default function LanternFeedItem({
               e.stopPropagation();
               onSave?.();
             }}
+              disabled={interactionState?.save.pending}
             className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
             aria-label="Save to library"
             title={isSaved ? 'Saved to library' : 'Save to library'}
@@ -1027,6 +1038,7 @@ export default function LanternFeedItem({
             <Flag className="w-5 h-5" strokeWidth={1.7} />
           </button>
         </div>
+        <InteractionErrors state={interactionState} onLike={onLike} onSave={onSave} />
 
         {/* LinkedIn-Style Inline Comments Section (only in single column) */}
         {!isGridLayout && inlineComments}
@@ -1070,6 +1082,7 @@ export default function LanternFeedItem({
           onClose={() => setShowModal(false)}
           onLike={onLike}
           onSave={onSave}
+          interactionState={interactionState}
           onComment={() => {}}
           onShare={handleShareClick}
           onStartEdit={onStartEdit}

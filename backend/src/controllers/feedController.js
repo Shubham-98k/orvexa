@@ -1,4 +1,5 @@
 import { getFeedContent, getFeedItemExtras, getFollowedUserIds } from '../repositories/feedRepo.js';
+import { recordPostFeedActivity } from '../repositories/feedActivityRepo.js';
 import {
   calculateTrendingScore,
   calculateForYouScore,
@@ -8,7 +9,24 @@ import {
 
 const contentTypes = ['discussion', 'post', 'knowledge'];
 
-const loadContent = async (viewerId, authorIds, limit) => {
+export const recordFeedActivity = async (req, res, next) => {
+  const { postId, sessionId, eventType, feedMode } = req.body || {};
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (typeof postId !== 'string' || !uuid.test(postId) ||
+      typeof sessionId !== 'string' || !uuid.test(sessionId) ||
+      !['impression', 'open'].includes(eventType) ||
+      !['for-you', 'following', 'latest', 'trending'].includes(feedMode)) {
+    return res.status(400).json({ error: 'Invalid feed activity.' });
+  }
+  try {
+    await recordPostFeedActivity({ viewerId: req.user?.id ?? null, postId, sessionId, eventType, feedMode });
+    return res.sendStatus(204);
+  } catch (err) {
+    return next(err);
+  }
+};
+
+const loadContent = async (viewerId, authorIds, limit, getFeedContent) => {
   const sets = await Promise.all(
     contentTypes.map((type) =>
       getFeedContent(type, viewerId, { authorIds, limit })
@@ -25,7 +43,11 @@ const newestFirst = (left, right) => {
   return difference || right.id.localeCompare(left.id);
 };
 
-export const getUnifiedFeed = async (req, res, next) => {
+export const createUnifiedFeedController = ({
+  getFeedContent: loadFeedContent = getFeedContent,
+  getFeedItemExtras: loadExtras = getFeedItemExtras,
+  getFollowedUserIds: loadFollowedIds = getFollowedUserIds,
+} = {}) => async (req, res, next) => {
   try {
     const filter = String(req.query.filter || 'for-you').toLowerCase().trim();
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -49,7 +71,7 @@ export const getUnifiedFeed = async (req, res, next) => {
 
     let authorIds = null;
     if (filter === 'following') {
-      authorIds = await getFollowedUserIds(viewerId);
+      authorIds = await loadFollowedIds(viewerId);
       if (authorIds.length === 0) {
         return res.json({
           items: [],
@@ -66,13 +88,13 @@ export const getUnifiedFeed = async (req, res, next) => {
       : filter === 'following'
         ? limit * 2
         : Math.max(100, (skip + limit) * 2);
-    let items = await loadContent(viewerId, authorIds, candidateLimit);
+    let items = await loadContent(viewerId, authorIds, candidateLimit, loadFeedContent);
 
     if (filter === 'latest' || filter === 'following') {
       items.sort(newestFirst);
     } else {
       const followedIds = filter === 'for-you' && viewerId
-        ? new Set(await getFollowedUserIds(viewerId))
+        ? new Set(await loadFollowedIds(viewerId))
         : new Set();
       const ranked = items
         .map((item) => ({
@@ -88,7 +110,7 @@ export const getUnifiedFeed = async (req, res, next) => {
       items = interleaveFeedItems(ranked);
     }
 
-    const pageItems = await getFeedItemExtras(items.slice(skip, skip + limit), viewerId);
+    const pageItems = await loadExtras(items.slice(skip, skip + limit), viewerId);
     res.json({
       items: pageItems,
       page,
@@ -99,3 +121,5 @@ export const getUnifiedFeed = async (req, res, next) => {
     next(err);
   }
 };
+
+export const getUnifiedFeed = createUnifiedFeedController();

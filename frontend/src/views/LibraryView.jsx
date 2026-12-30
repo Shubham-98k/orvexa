@@ -172,6 +172,7 @@ export default function LibraryView() {
                   <div className="max-w-[596px] mx-auto pt-2 pb-4 border-b border-[#e9e9ed] dark:border-slate-800">
                     <PostCard
                       post={expandedPost}
+                      layout="single"
                       initialCommentsOpen={true}
                       onPostUpdated={(updated) => setExpandedPost(updated)}
                       onPostDeleted={() => {
