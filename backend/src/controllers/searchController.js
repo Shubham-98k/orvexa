@@ -13,7 +13,6 @@ const SUPPORTED_TYPES = [
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
-const MAX_OFFSET = 100000;
 
 export const globalSearch = async (req, res, next) => {
   try {
@@ -24,7 +23,7 @@ export const globalSearch = async (req, res, next) => {
 
     const viewerId = req.user?.id ?? null;
 
-    // Preserve existing untyped grouped search
+    // Preserve existing untyped grouped search.
     if (req.query.type === undefined) {
       if (!queryText) {
         return res.json({
@@ -44,14 +43,14 @@ export const globalSearch = async (req, res, next) => {
       return res.json(results);
     }
 
-    // Validate search query
+    // Validate search query.
     if (!queryText) {
       return res.status(400).json({
         error: 'Search query (q) is required.',
       });
     }
 
-    // Validate type
+    // Validate type.
     const type = req.query.type;
 
     if (
@@ -64,7 +63,7 @@ export const globalSearch = async (req, res, next) => {
       });
     }
 
-    // Validate page
+    // Validate page.
     const rawPage = req.query.page ?? String(DEFAULT_PAGE);
     const page = Number(rawPage);
 
@@ -79,7 +78,7 @@ export const globalSearch = async (req, res, next) => {
       });
     }
 
-    // Validate limit
+    // Validate limit.
     const rawLimit = req.query.limit ?? String(DEFAULT_LIMIT);
     const limit = Number(rawLimit);
 
@@ -95,32 +94,29 @@ export const globalSearch = async (req, res, next) => {
       });
     }
 
-    // Prevent excessively large database offsets
+    // Prevent unsafe database offsets.
     const offset = (page - 1) * limit;
 
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset > MAX_OFFSET
-    ) {
+    if (!Number.isSafeInteger(offset)) {
       return res.status(400).json({
         error: 'Page offset is too large.',
       });
     }
 
-    // Normalize leading @ for user searches
-    const normalizedTerm =
+    // Normalize leading @ for user searches.
+    const effectiveTerm =
       type === 'users'
         ? queryText.replace(/^@+/, '').trim()
         : queryText;
 
-    if (!normalizedTerm) {
+    if (!effectiveTerm) {
       return res.status(400).json({
         error: 'Search query (q) is required.',
       });
     }
 
     const results = await typedSearch({
-      term: normalizedTerm,
+      term: effectiveTerm,
       type,
       viewerId,
       page,
