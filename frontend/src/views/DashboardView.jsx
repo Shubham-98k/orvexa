@@ -26,6 +26,8 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPatch, apiPost, apiDelete } from '../api/client';
 import Avatar from '../components/common/Avatar';
+import CreateModal from '../components/common/CreateModal';
+import { PostModal } from '../components/discover/LanternFeedItem';
 import { useAuth } from '../hooks/useAuth';
 
 const TABS = [
@@ -67,7 +69,7 @@ export default function DashboardView() {
   const [draftEditor, setDraftEditor] = useState(null);
   const [draftSaving, setDraftSaving] = useState(false);
   const [contentEditor, setContentEditor] = useState(null);
-  const [contentSaving, setContentSaving] = useState(false);
+  const [viewingPost, setViewingPost] = useState(null);
   const [moderation, setModeration] = useState({ decisions: [], appeals: [] });
   const [circles, setCircles] = useState([]);
   const [account, setAccount] = useState(null);
@@ -153,10 +155,77 @@ export default function DashboardView() {
     }
   };
 
-  const openContent = (item) => {
-    if (item.type === 'post') navigate(`/discover?postId=${encodeURIComponent(item.id)}`);
+  const openContent = async (item) => {
+    if (item.type === 'post') {
+      setViewingPost({
+        id: item.id,
+        targetType: 'post',
+        title: item.title === 'Untitled post' ? '' : item.title,
+        body: item.body || item.preview || '',
+        imageUrl: item.imageUrl || '',
+        createdAt: item.createdAt,
+        likeCount: item.reactions || 0,
+        commentCount: item.comments || 0,
+        authorName: user?.displayName || user?.username || 'Orvexa Member',
+        authorInitials: user?.initials || user?.displayName?.slice(0, 2).toUpperCase() || 'OP',
+        authorColor: user?.avatarColor || 'purple',
+        authorAvatar: user?.avatar || '',
+        authorUsername: user?.username || '',
+      });
+      try {
+        const res = await apiGet(`/posts/${item.id}`);
+        const post = res?.post || res;
+        if (post?.id) {
+          setViewingPost((prev) =>
+            prev?.id === post.id
+              ? {
+                  ...prev,
+                  ...post,
+                  targetType: 'post',
+                  authorName: post.authorName || post.author?.displayName || prev.authorName,
+                  authorAvatar: post.authorAvatar || post.author?.avatar || prev.authorAvatar,
+                  authorUsername: post.authorUsername || post.author?.username || prev.authorUsername,
+                }
+              : prev
+          );
+        }
+      } catch {
+        // Keep initial item data if fetch fails
+      }
+      return;
+    }
     if (item.type === 'discussion') navigate(`/discussions/${item.id}`);
     if (item.type === 'knowledge') navigate(`/knowledge/${item.id}`);
+  };
+
+  const handleViewingPostLike = async () => {
+    if (!viewingPost) return;
+    try {
+      const res = await apiPost(`/posts/${viewingPost.id}/like`, {});
+      setViewingPost((prev) =>
+        prev
+          ? {
+              ...prev,
+              likeCount: res?.likeCount ?? prev.likeCount,
+              hasLiked: res?.liked !== undefined ? Boolean(res.liked) : !prev.hasLiked,
+            }
+          : prev
+      );
+    } catch {
+      // Ignore error
+    }
+  };
+
+  const handleViewingPostSave = async () => {
+    if (!viewingPost) return;
+    try {
+      const res = await apiPost(`/posts/${viewingPost.id}/save`, {});
+      setViewingPost((prev) =>
+        prev ? { ...prev, isSaved: Boolean(res?.saved) } : prev
+      );
+    } catch {
+      // Ignore error
+    }
   };
 
   const editContent = async (item) => {
@@ -175,46 +244,6 @@ export default function DashboardView() {
       title: item.title === 'Untitled post' ? '' : item.title,
       body: item.body || '',
     });
-  };
-
-  const saveContentEdit = async () => {
-    if (!contentEditor) return;
-    if (!contentEditor.body.trim()) {
-      showToast?.('Content cannot be empty');
-      return;
-    }
-    if (contentEditor.type === 'discussion' && !contentEditor.title.trim()) {
-      showToast?.('Discussions require a title');
-      return;
-    }
-    setContentSaving(true);
-    try {
-      const endpoint = contentEditor.type === 'post'
-        ? `/posts/${contentEditor.id}`
-        : `/discussions/${contentEditor.id}`;
-      const response = await apiPatch(endpoint, {
-        title: contentEditor.title.trim(),
-        body: contentEditor.body.trim(),
-      });
-      const saved = response?.post || response?.discussion;
-      setContent((items) => items.map((item) => (
-        item.id === contentEditor.id
-          ? {
-            ...item,
-            title: saved?.title || item.title,
-            body: saved?.body || contentEditor.body,
-            preview: saved?.body || contentEditor.body,
-            updatedAt: saved?.updatedAt || new Date().toISOString(),
-          }
-          : item
-      )));
-      setContentEditor(null);
-      showToast?.('Content updated');
-    } catch (err) {
-      showToast?.(err.message || 'Unable to update content');
-    } finally {
-      setContentSaving(false);
-    }
   };
 
   const startDraft = (contentType) => setDraftEditor({
@@ -636,7 +665,7 @@ export default function DashboardView() {
 
           {activeTab === 'content' && (
             <section className="space-y-3">
-              <div className="flex gap-2 overflow-x-auto no-scrollbar">
+              <div className="dashboard-tabs">
                 {[
                   ['all', 'All'],
                   ['posts', 'Posts'],
@@ -647,12 +676,7 @@ export default function DashboardView() {
                     key={value}
                     type="button"
                     onClick={() => loadContent(value, 1)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                      contentType === value
-                        ? 'bg-[#3f5ce8] text-white'
-                        : 'border'
-                    }`}
-                    style={contentType !== value ? { borderColor: 'var(--border)', color: 'var(--muted)' } : undefined}
+                    className={`dashboard-tab ${contentType === value ? 'is-active' : ''}`}
                   >
                     {label}
                   </button>
@@ -661,7 +685,12 @@ export default function DashboardView() {
               {contentLoading ? (
                 <div className="rounded-2xl border p-8 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>Loading content…</div>
               ) : content.length ? (
-                content.map((item) => (
+                content.map((item) => {
+                  const cleanPreview =
+                    typeof item.preview === 'string'
+                      ? item.preview.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\s+/g, ' ').trim()
+                      : '';
+                  return (
                   <article key={`${item.type}-${item.id}`} className={`dashboard-owned-content-card ${item.type}`}>
                     <div className="dashboard-owned-content-layout">
                       <button type="button" onClick={() => openContent(item)} className="dashboard-owned-content-main">
@@ -670,7 +699,9 @@ export default function DashboardView() {
                           <span className="dashboard-owned-status">{item.status}</span>
                         </div>
                         <h2 style={{ color: 'var(--ink)' }}>{item.title}</h2>
-                        <p className="dashboard-owned-preview" style={{ color: 'var(--muted)' }}>{item.preview}</p>
+                        {cleanPreview && (
+                          <p className="dashboard-owned-preview" style={{ color: 'var(--muted)' }}>{cleanPreview}</p>
+                        )}
                         <p className="dashboard-owned-meta" style={{ color: 'var(--muted)' }}>
                           Created {formatDate(item.createdAt)}
                           <span className="mx-2">·</span>
@@ -692,7 +723,8 @@ export default function DashboardView() {
                       </div>
                     </div>
                   </article>
-                ))
+                  );
+                })
               ) : (
                 <div className="rounded-2xl border p-10 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
                   No content in this category.
@@ -725,7 +757,7 @@ export default function DashboardView() {
           {activeTab === 'drafts' && (
             <section className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                <div className="dashboard-tabs">
                   {[
                     ['all', 'All'],
                     ['post', 'Posts'],
@@ -736,10 +768,7 @@ export default function DashboardView() {
                       key={value}
                       type="button"
                       onClick={() => setDraftFilter(value)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                        draftFilter === value ? 'bg-[#3f5ce8] text-white' : 'border'
-                      }`}
-                      style={draftFilter !== value ? { borderColor: 'var(--border)', color: 'var(--muted)' } : undefined}
+                      className={`dashboard-tab ${draftFilter === value ? 'is-active' : ''}`}
                     >
                       {label}
                     </button>
@@ -752,7 +781,7 @@ export default function DashboardView() {
                   <button type="button" onClick={() => startDraft('discussion')} className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
                     New Discussion draft
                   </button>
-                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="px-3 py-2 rounded-xl bg-[#e66c68] text-white text-xs font-bold cursor-pointer">
+                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-tab is-active">
                     New Knowledge
                   </button>
                 </div>
@@ -1032,48 +1061,41 @@ export default function DashboardView() {
         </>
       )}
 
-      {contentEditor && (
-        <div className="fixed inset-0 z-[80] bg-black/40 flex items-center justify-center p-4" onMouseDown={(event) => event.target === event.currentTarget && setContentEditor(null)}>
-          <form onSubmit={(event) => { event.preventDefault(); saveContentEdit(); }} className="w-full max-w-xl rounded-2xl border bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Edit {contentEditor.type}</h2>
-            {contentEditor.type === 'discussion' && (
-              <input
-                value={contentEditor.title}
-                maxLength={255}
-                onChange={(event) => setContentEditor((current) => ({ ...current, title: event.target.value }))}
-                placeholder="Discussion title"
-                required
-                className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs"
-                style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-              />
-            )}
-            {contentEditor.type === 'post' && (
-              <input
-                value={contentEditor.title}
-                maxLength={255}
-                onChange={(event) => setContentEditor((current) => ({ ...current, title: event.target.value }))}
-                placeholder="Post title (optional)"
-                className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs"
-                style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-              />
-            )}
-            <textarea
-              value={contentEditor.body}
-              onChange={(event) => setContentEditor((current) => ({ ...current, body: event.target.value }))}
-              rows={9}
-              required
-              className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs"
-              style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setContentEditor(null)} className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>Cancel</button>
-              <button type="submit" disabled={contentSaving} className="px-3.5 py-2 rounded-xl bg-[#3f5ce8] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
-                {contentSaving ? 'Saving…' : 'Save changes'}
-              </button>
-            </div>
-          </form>
-        </div>
+      {viewingPost && (
+        <PostModal
+          post={viewingPost}
+          isOpen={Boolean(viewingPost)}
+          onClose={() => setViewingPost(null)}
+          onLike={handleViewingPostLike}
+          onSave={handleViewingPostSave}
+          onComment={() => {}}
+        />
       )}
+
+      <CreateModal
+        isOpen={Boolean(contentEditor)}
+        editItem={contentEditor}
+        onClose={() => setContentEditor(null)}
+        onItemUpdated={(saved) => {
+          setContent((items) =>
+            items.map((item) =>
+              item.id === contentEditor?.id
+                ? {
+                    ...item,
+                    title: saved?.title || item.title,
+                    body: saved?.body || item.body,
+                    preview: saved?.body || item.preview,
+                    imageUrl: saved?.imageUrl ?? item.imageUrl,
+                    tags: saved?.tags ?? item.tags,
+                    category: saved?.category ?? item.category,
+                    updatedAt: saved?.updatedAt || new Date().toISOString(),
+                  }
+                : item
+            )
+          );
+          showToast?.('Content updated');
+        }}
+      />
 
       {draftEditor && (
         <div className="fixed inset-0 z-[80] bg-black/40 flex items-center justify-center p-4" onMouseDown={(event) => event.target === event.currentTarget && setDraftEditor(null)}>
@@ -1114,7 +1136,7 @@ export default function DashboardView() {
               style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
             />
             <input
-              type="url"
+              type={draftEditor.imageUrl?.startsWith('/media/') ? 'text' : 'url'}
               value={draftEditor.imageUrl}
               onChange={(event) => setDraftEditor((current) => ({ ...current, imageUrl: event.target.value }))}
               placeholder="Optional image URL"
@@ -1165,7 +1187,7 @@ export default function DashboardView() {
             />
             <div className="flex justify-end gap-2 mt-3">
               <button type="button" onClick={() => setAppealTarget(null)} className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>Cancel</button>
-              <button type="button" disabled={submittingAppeal || appealReason.trim().length < 20} onClick={submitAppeal} className="px-3.5 py-2 rounded-xl bg-[#e66c68] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+              <button type="button" disabled={submittingAppeal || appealReason.trim().length < 20} onClick={submitAppeal} className="dashboard-tab is-active disabled:opacity-50">
                 {submittingAppeal ? 'Submitting...' : 'Submit appeal'}
               </button>
             </div>

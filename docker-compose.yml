@@ -16,6 +16,38 @@ services:
       retries: 10
       start_period: 5s
 
+  minio:
+    build: ./docker/minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: orvexa-dev
+      MINIO_ROOT_PASSWORD: orvexa-local-only
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  minio-init:
+    image: amazon/aws-cli:2.27.49
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: orvexa-dev
+      AWS_SECRET_ACCESS_KEY: orvexa-local-only
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        aws --endpoint-url http://minio:9000 s3api head-bucket --bucket orvexa-media-local 2>/dev/null ||
+        aws --endpoint-url http://minio:9000 s3api create-bucket --bucket orvexa-media-local
+
   migrate:
     image: amacneil/dbmate:latest
     depends_on:
@@ -30,3 +62,4 @@ services:
 
 volumes:
   pgdata:
+  miniodata:

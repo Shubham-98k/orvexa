@@ -338,6 +338,17 @@ export default function PostCard({
       </form>
     ) : null;
 
+  const handleReplyAdded = (newReply, newCount) => {
+    setReplies(prev => prev === null ? null : [...prev, newReply]);
+    const updatedCount = newCount ?? commentCount + 1;
+    setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
+    onPostUpdated?.({
+      ...post,
+      commentCount: updatedCount,
+      commentsCount: updatedCount,
+    });
+  };
+
   return (
     <>
       {likeError && <p className="mb-2 text-xs text-red-600" role="alert">{likeError}</p>}
@@ -368,7 +379,7 @@ export default function PostCard({
       isOwner={isOwner}
       isConverted={Boolean(post.convertedToDiscussionId)}
       onOpenDetail={handleToggleComments}
-      onComment={handleToggleComments}
+      onReplyAdded={handleReplyAdded}
       onLike={handleLike}
       onSave={handleSave}
       onStartEdit={() => {
@@ -396,16 +407,7 @@ export default function PostCard({
               replies={replies || []}
               loading={loadingReplies}
               autoFocusTrigger={focusTrigger}
-              onReplyAdded={(newReply, newCount) => {
-                setReplies((prev) => [...(prev || []), newReply]);
-                const updatedCount = newCount ?? (replies?.length || 0) + 1;
-                setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
-                onPostUpdated?.({
-                  ...post,
-                  commentCount: updatedCount,
-                  commentsCount: updatedCount,
-                });
-              }}
+              onReplyAdded={handleReplyAdded}
             />
           </div>
         ) : null

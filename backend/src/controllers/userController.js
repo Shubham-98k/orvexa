@@ -39,6 +39,7 @@ export async function getUserByUsername(req, res) {
         displayName: user.displayName,
         headline: user.headline,
         bio: user.bio,
+        interests: user.interests,
         initials: user.initials,
         avatarColor: user.avatarColor,
         avatar: user.avatar,
@@ -108,10 +109,20 @@ export async function searchUsers(req, res) {
   }
 }
 
-/**
- * PATCH /api/users/me
- * Update authenticated user profile fields.
- */
+const MAX_INTERESTS = 20;
+const MAX_INTEREST_LENGTH = 50;
+const INTEREST_ALLOWED_CHARS = /^[a-zA-Z0-9\s+#./&-]+$/;
+
+function isValidInterestLabel(interest) {
+  if (!INTEREST_ALLOWED_CHARS.test(interest)) return false;
+  if (/^(c\+\+|c#)$/i.test(interest)) return true;
+  const letterCount = (interest.match(/[a-zA-Z]/g) || []).length;
+  const digitCount = (interest.match(/\d/g) || []).length;
+  // Require real words/topics (at least 2 letters) and block numeric-heavy strings like "489389383" or "fwf5555".
+  if (letterCount < 2) return false;
+  if (digitCount > letterCount || /\d{3,}/.test(interest)) return false;
+  return true;
+}
 
 /**
  * PATCH /api/users/me
@@ -120,7 +131,7 @@ export async function searchUsers(req, res) {
 export async function updateProfile(req, res) {
   try {
     // Get profile fields from the request body.
-    const { displayName, headline, bio, avatar, interests } = req.body;
+    const { displayName, headline, bio, avatar, interests } = req.body || {};
 
     // Store only the fields that the user actually wants to update.
     const updates = {};
@@ -169,6 +180,18 @@ export async function updateProfile(req, res) {
         .map((interest) => interest.trim())
         .filter((interest) => interest.length > 0);
 
+      if (cleanedInterests.some((interest) => interest.length > MAX_INTEREST_LENGTH)) {
+        return res.status(400).json({
+          error: `Each interest must be ${MAX_INTEREST_LENGTH} characters or fewer`,
+        });
+      }
+
+      if (cleanedInterests.some((interest) => !isValidInterestLabel(interest))) {
+        return res.status(400).json({
+          error: 'Interests must be real topic names (letters allowed, not numbers or random symbols)',
+        });
+      }
+
       // Remove duplicates without considering letter case.
       // Example: React and react are treated as duplicates.
       const uniqueInterests = [];
@@ -183,6 +206,12 @@ export async function updateProfile(req, res) {
         }
       }
 
+      if (uniqueInterests.length > MAX_INTERESTS) {
+        return res.status(400).json({
+          error: `You can save up to ${MAX_INTERESTS} interests`,
+        });
+      }
+
       updates.interests = uniqueInterests;
     }
 
@@ -195,9 +224,7 @@ export async function updateProfile(req, res) {
 
     res.json(user);
   } catch (err) {
-    console.error('Profile update failed:', err);
-
-    res.status(400).json({
+    res.status(500).json({
       error: 'Update failed',
       details: err.message,
     });

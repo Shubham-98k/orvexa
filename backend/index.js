@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { reconcileMedia } from './src/services/mediaStorage.js';
 import http from 'http';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
@@ -92,6 +93,13 @@ io.on('connection', (socket) => {
 const startServer = async () => {
   await query('SELECT 1');
   if (process.env.SEED_DEMO_DATA === 'true') await seedDatabase();
+
+  const refreshInventory = () => reconcileMedia().catch(err => {
+    console.error('[media] inventory unavailable', err.media ? err.message : err.name);
+  });
+  // Database coordination keeps the scan daily across restarts and replicas.
+  void refreshInventory();
+  setInterval(refreshInventory, 15 * 60 * 1000).unref();
 
   server.listen(PORT, () => {
     console.log(`[Orvexa Server] Running on http://localhost:${PORT}`);

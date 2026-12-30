@@ -1,3 +1,4 @@
+import { useDarkMode } from '../../hooks/useDarkMode';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
@@ -6,6 +7,7 @@ import {
   BookOpen,
   Layers,
   User,
+  Users,
   Bell,
   Search,
   Globe,
@@ -46,12 +48,12 @@ export default function AppLayout() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState('All');
+  const [searchScope, setSearchScope] = useState(
+    SEARCH_SCOPES.includes(location.state?.feedScope) ? location.state.feedScope : 'All'
+  );
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('orvexa_dark_mode') === 'true';
-  });
+  const { darkMode, toggleDarkMode } = useDarkMode();
   const [feedLayout, setFeedLayout] = useState(() => {
     return localStorage.getItem('orvexa_feed_layout') === 'grid' ? 'grid' : 'single';
   });
@@ -90,17 +92,6 @@ export default function AppLayout() {
     navigate('/');
   };
 
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('orvexa_dark_mode', 'true');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('orvexa_dark_mode', 'false');
-    }
-  }, [darkMode]);
-
-  const toggleDarkMode = () => setDarkMode((prev) => !prev);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -209,11 +200,15 @@ export default function AppLayout() {
 
   const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
   const isLibraryRoute = location.pathname === '/library';
+  const isMessagesRoute = location.pathname === '/messages';
+  const isAdminRoute = location.pathname === '/admin';
 
   // Track sidebar hover state for blur effect
   const [leftSidebarHovered, setLeftSidebarHovered] = useState(false);
   const [rightSidebarHovered, setRightSidebarHovered] = useState(false);
-  const sidebarHovered = leftSidebarHovered || rightSidebarHovered;
+  const sidebarHovered =
+    (leftSidebarHovered && !leftSidebarPinned) ||
+    (rightSidebarHovered && !rightSidebarPinned);
 
   return (
     <FeedLayoutProvider
@@ -245,8 +240,8 @@ export default function AppLayout() {
         className="lantern-topbar"
         ref={topbarRef}
         style={{
-          '--feed-center-offset': `${((leftSidebarPinned ? 264 : 72) - (rightSidebarPinned ? 316 : 72)) / 2}px`,
-          '--feed-center-offset-left-only': `${(leftSidebarPinned ? 264 : 72) / 2}px`,
+          '--feed-center-offset': `${((leftSidebarPinned ? 224 : 72) - (rightSidebarPinned ? 272 : 72)) / 2}px`,
+          '--feed-center-offset-left-only': `${(leftSidebarPinned ? 224 : 72) / 2}px`,
         }}
       >
         <div className="lantern-topbar-brand flex items-center gap-2.5 flex-none">
@@ -475,7 +470,7 @@ export default function AppLayout() {
       </header>
 
       {/* Main Shell */}
-      <div className="lantern-shell">
+      <div className={`lantern-shell ${leftSidebarPinned && rightSidebarPinned ? 'both-sidebars-pinned' : ''}`}>
         <LeftSidebar
           onOpenCreate={() => handleOpenCreate('Post')}
           onCloseMobile={closeMenus}
@@ -484,10 +479,16 @@ export default function AppLayout() {
           onMouseLeave={() => setLeftSidebarHovered(false)}
         />
 
-        <main className={`lantern-main ${isFeedRoute ? 'lantern-main-discover' : ''}`}>
+        <main
+          className={`lantern-main ${isFeedRoute ? 'lantern-main-discover' : ''} ${
+            isMessagesRoute ? '!pb-4 h-[calc(100vh-67px)] overflow-hidden' : ''
+          }`}
+        >
           <div className={
-            isLibraryRoute
+            isLibraryRoute || isMessagesRoute
               ? 'w-full max-w-none min-w-0'
+              : isAdminRoute
+                ? 'w-full max-w-[1180px] min-w-0'
               : isFeedRoute && feedLayout !== 'grid'
                 ? 'lantern-feed'
                 : 'w-full max-w-5xl min-w-0'
@@ -538,12 +539,12 @@ export default function AppLayout() {
           <span className="text-[10px] font-semibold">Discover</span>
         </Link>
         <Link
-          to="/knowledge"
+          to="/people"
           className="flex flex-col items-center gap-0.5 py-1 px-2"
           style={{ color: 'var(--ink-2)' }}
         >
-          <BookOpen className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Knowledge</span>
+          <Users className="w-4 h-4" />
+          <span className="text-[10px] font-semibold">People</span>
         </Link>
         <button
           type="button"

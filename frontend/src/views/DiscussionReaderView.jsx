@@ -1,5 +1,7 @@
+import MediaBody from '../components/common/MediaBody';
+import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
+import { useLocation, useParams, useNavigate, useOutletContext } from 'react-router-dom';
 import {
   ArrowLeft,
   ThumbsUp,
@@ -20,6 +22,7 @@ import { apiGet, apiPost, apiPatch, apiDelete } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
 export default function DiscussionReaderView() {
+  const { hash } = useLocation();
   const { discussionId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -28,6 +31,12 @@ export default function DiscussionReaderView() {
   const [discussion, setDiscussion] = useState(null);
   const [contributions, setContributions] = useState([]);
   const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!loading && hash === '#contributions') {
+      document.getElementById('contributions')?.scrollIntoView({ block: 'start' });
+    }
+  }, [hash, loading, discussionId]);
+
   const [newContributionBody, setNewContributionBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);
@@ -46,7 +55,7 @@ export default function DiscussionReaderView() {
     String(user.id) === String(discussion.authorId?.id || discussion.authorId)
   );
 
-  const fetchDiscussionData = () => {
+  useEffect(() => {
     if (!discussionId) return;
     setLoading(true);
     apiGet(`/discussions/${discussionId}`)
@@ -61,11 +70,7 @@ export default function DiscussionReaderView() {
         navigate('/discover');
       })
       .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    fetchDiscussionData();
-  }, [discussionId]);
+  }, [discussionId, navigate]);
 
   const handleUpvote = async () => {
     if (!user) {
@@ -494,7 +499,7 @@ export default function DiscussionReaderView() {
         {/* Discussion Image if present */}
         {discussion.imageUrl && (
           <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 max-h-96 bg-slate-100 dark:bg-slate-800">
-            <img
+            <MediaImage
               src={discussion.imageUrl}
               alt={discussion.title}
               className="w-full h-full object-cover"
@@ -508,7 +513,7 @@ export default function DiscussionReaderView() {
         {/* Body prompt */}
         {discussion.body && (
           <div className="text-sm text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line pt-2">
-            {discussion.body}
+            <MediaBody text={discussion.body} cover={discussion.imageUrl} />
           </div>
         )}
 
@@ -530,7 +535,7 @@ export default function DiscussionReaderView() {
       </article>
 
       {/* Contributions Section */}
-      <section className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xs">
+      <section id="contributions" className="scroll-mt-24 bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#f0f0f2] dark:border-slate-800 pb-3">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#17213f] dark:text-white">
             Contributions ({contributions.length})

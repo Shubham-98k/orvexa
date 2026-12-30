@@ -1,4 +1,5 @@
 export const errorHandler = (err, req, res, next) => {
+  if (err.media) return res.status(err.status).json({ error: err.message });
   console.error('[Error]', err);
   const status = err.status || 500;
   const message = err.message || 'Internal server error';
