@@ -48,7 +48,9 @@ export default function AppLayout() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState('All');
+  const [searchScope, setSearchScope] = useState(
+    SEARCH_SCOPES.includes(location.state?.feedScope) ? location.state.feedScope : 'All'
+  );
   const [unreadCount, setUnreadCount] = useState(0);
 
   const { darkMode, toggleDarkMode } = useDarkMode();
