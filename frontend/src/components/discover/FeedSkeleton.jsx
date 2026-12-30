@@ -57,4 +57,13 @@ export function FeedSkeleton({ count = 3, className = '' }) {
   );
 }
 
+export function ResponsiveFeedSkeleton({ grid }) {
+  return (
+    <FeedSkeleton
+      count={grid ? 3 : 1}
+      className={grid ? 'lantern-grid feed-loading-grid' : 'lantern-feed mx-auto'}
+    />
+  );
+}
+
 export default FeedSkeleton;

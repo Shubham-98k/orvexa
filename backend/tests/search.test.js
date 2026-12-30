@@ -1,4 +1,3 @@
-
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import dotenv from 'dotenv';
@@ -73,18 +72,18 @@ const run = async () => {
 
         const ownerInsert = await query(
             `INSERT INTO users (
-         username,
-         email,
-         password_hash,
-         display_name,
-         initials,
-         avatar_color,
-         headline,
-         bio,
-         privacy_profile_visibility
-       )
-       VALUES ($1, $2, 'hash', 'Search Test Owner', 'SO', 'blue', $3, $4, 'private')
-       RETURNING id::text AS id`,
+        username,
+        email,
+        password_hash,
+        display_name,
+        initials,
+        avatar_color,
+        headline,
+        bio,
+        privacy_profile_visibility
+      )
+      VALUES ($1, $2, 'hash', 'Search Test Owner', 'SO', 'blue', $3, $4, 'private')
+      RETURNING id::text AS id`,
             [
                 ownerUsername,
                 `${ownerUsername}@example.com`,
@@ -97,15 +96,15 @@ const run = async () => {
 
         const viewerInsert = await query(
             `INSERT INTO users (
-         username,
-         email,
-         password_hash,
-         display_name,
-         initials,
-         avatar_color
-       )
-       VALUES ($1, $2, 'hash', 'Search Test Viewer', 'SV', 'green')
-       RETURNING id::text AS id`,
+        username,
+        email,
+        password_hash,
+        display_name,
+        initials,
+        avatar_color
+      )
+      VALUES ($1, $2, 'hash', 'Search Test Viewer', 'SV', 'green')
+      RETURNING id::text AS id`,
             [
                 viewerUsername,
                 `${viewerUsername}@example.com`,
@@ -127,14 +126,14 @@ const run = async () => {
         for (let i = 1; i <= 3; i++) {
             const result = await query(
                 `INSERT INTO posts (
-           author_id,
-           title,
-           body,
-           visibility,
-           status
-         )
-         VALUES ($1, $2, $3, 'public', 'published')
-         RETURNING id::text AS id`,
+          author_id,
+          title,
+          body,
+          visibility,
+          status
+        )
+        VALUES ($1, $2, $3, 'public', 'published')
+        RETURNING id::text AS id`,
                 [
                     ownerId,
                     `${searchTerm} post ${i}`,
@@ -148,14 +147,14 @@ const run = async () => {
         // One followers-only post
         const privatePost = await query(
             `INSERT INTO posts (
-         author_id,
-         title,
-         body,
-         visibility,
-         status
-       )
-       VALUES ($1, $2, $3, 'followers', 'published')
-       RETURNING id::text AS id`,
+        author_id,
+        title,
+        body,
+        visibility,
+        status
+      )
+      VALUES ($1, $2, $3, 'followers', 'published')
+      RETURNING id::text AS id`,
             [
                 ownerId,
                 `${searchTerm} followers post`,
@@ -171,14 +170,14 @@ const run = async () => {
 
         const publicDiscussion = await query(
             `INSERT INTO discussions (
-         author_id,
-         title,
-         body,
-         visibility,
-         status
-       )
-       VALUES ($1, $2, $3, 'public', 'open')
-       RETURNING id::text AS id`,
+        author_id,
+        title,
+        body,
+        visibility,
+        status
+      )
+      VALUES ($1, $2, $3, 'public', 'open')
+      RETURNING id::text AS id`,
             [
                 ownerId,
                 `${searchTerm} public discussion`,
@@ -190,14 +189,14 @@ const run = async () => {
 
         const privateDiscussion = await query(
             `INSERT INTO discussions (
-         author_id,
-         title,
-         body,
-         visibility,
-         status
-       )
-       VALUES ($1, $2, $3, 'followers', 'open')
-       RETURNING id::text AS id`,
+        author_id,
+        title,
+        body,
+        visibility,
+        status
+      )
+      VALUES ($1, $2, $3, 'followers', 'open')
+      RETURNING id::text AS id`,
             [
                 ownerId,
                 `${searchTerm} followers discussion`,
@@ -213,15 +212,15 @@ const run = async () => {
 
         const publicKnowledge = await query(
             `INSERT INTO knowledge_articles (
-         author_id,
-         title,
-         summary,
-         content,
-         visibility,
-         status
-       )
-       VALUES ($1, $2, $3, $4, 'public', 'published')
-       RETURNING id::text AS id`,
+        author_id,
+        title,
+        summary,
+        content,
+        visibility,
+        status
+      )
+      VALUES ($1, $2, $3, $4, 'public', 'published')
+      RETURNING id::text AS id`,
             [
                 ownerId,
                 `${searchTerm} public knowledge`,
@@ -234,15 +233,15 @@ const run = async () => {
 
         const privateKnowledge = await query(
             `INSERT INTO knowledge_articles (
-         author_id,
-         title,
-         summary,
-         content,
-         visibility,
-         status
-       )
-       VALUES ($1, $2, $3, $4, 'followers', 'published')
-       RETURNING id::text AS id`,
+        author_id,
+        title,
+        summary,
+        content,
+        visibility,
+        status
+      )
+      VALUES ($1, $2, $3, $4, 'followers', 'published')
+      RETURNING id::text AS id`,
             [
                 ownerId,
                 `${searchTerm} followers knowledge`,
@@ -281,6 +280,26 @@ const run = async () => {
         assert.ok(
             userSearch.body.items.some((item) => item.id === ownerId)
         );
+
+        // Test users search with leading @
+        const atUserSearch = await callSearch({
+            q: `@${ownerUsername}`,
+            type: 'users',
+        });
+
+        assert.equal(atUserSearch.statusCode, 200);
+        assert.equal(atUserSearch.body.total, 1);
+        assert.ok(
+            atUserSearch.body.items.some((item) => item.id === ownerId)
+        );
+
+        // Multiple @ without username should return 400
+        const invalidAtUserSearch = await callSearch({
+            q: '@@@',
+            type: 'users',
+        });
+
+        assert.equal(invalidAtUserSearch.statusCode, 400);
 
         const postSearch = await callSearch({
             q: searchTerm,
@@ -394,6 +413,11 @@ const run = async () => {
         });
 
         assert.equal(guestDiscussions.body.total, 1);
+        assert.ok(
+            !guestDiscussions.body.items.some(
+                (item) => item.id === privateDiscussion.rows[0].id
+            )
+        );
 
         const followerDiscussions = await callSearch({
             q: searchTerm,
@@ -409,6 +433,11 @@ const run = async () => {
         });
 
         assert.equal(guestKnowledge.body.total, 1);
+        assert.ok(
+            !guestKnowledge.body.items.some(
+                (item) => item.id === privateKnowledge.rows[0].id
+            )
+        );
 
         const followerKnowledge = await callSearch({
             q: searchTerm,
@@ -489,6 +518,20 @@ const run = async () => {
         });
 
         assert.equal(zeroPage.statusCode, 400);
+
+        // Huge page offset should return 400 instead of database error.
+        const hugePage = await callSearch({
+            q: searchTerm,
+            type: 'posts',
+            page: 999999999999999,
+            limit: 50,
+        });
+
+        assert.equal(hugePage.statusCode, 400);
+        assert.equal(
+            hugePage.body.error,
+            'Page offset is too large.'
+        );
 
         const zeroLimit = await callSearch({
             q: searchTerm,

@@ -1,3 +1,4 @@
+import MediaImage from '../common/MediaImage';
 import { Trash2, ChevronUp, ChevronDown, Quote, Heading1, Heading2, Heading3, AlignLeft, Bookmark, AlertCircle, Code, Sparkles, Image, Upload } from 'lucide-react';
 
 const BLOCK_TYPES = [
@@ -212,7 +213,7 @@ export default function EditorBlock({
       {block.type === 'image' && (
         <figure className="space-y-2">
           {block.content ? (
-            <img
+            <MediaImage
               src={block.content}
               alt={block.data?.caption || ''}
               className="max-h-[32rem] w-full rounded-xl object-contain"

@@ -1,5 +1,7 @@
-
-import {globalSearch as searchRepository,typedSearch,} from '../repositories/searchRepo.js';
+import {
+  globalSearch as searchRepository,
+  typedSearch,
+} from '../repositories/searchRepo.js';
 
 const SUPPORTED_TYPES = [
   'users',
@@ -11,6 +13,7 @@ const SUPPORTED_TYPES = [
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
+const MAX_OFFSET = 100000;
 
 export const globalSearch = async (req, res, next) => {
   try {
@@ -92,8 +95,32 @@ export const globalSearch = async (req, res, next) => {
       });
     }
 
+    // Prevent excessively large database offsets
+    const offset = (page - 1) * limit;
+
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset > MAX_OFFSET
+    ) {
+      return res.status(400).json({
+        error: 'Page offset is too large.',
+      });
+    }
+
+    // Normalize leading @ for user searches
+    const normalizedTerm =
+      type === 'users'
+        ? queryText.replace(/^@+/, '').trim()
+        : queryText;
+
+    if (!normalizedTerm) {
+      return res.status(400).json({
+        error: 'Search query (q) is required.',
+      });
+    }
+
     const results = await typedSearch({
-      term: queryText,
+      term: normalizedTerm,
       type,
       viewerId,
       page,

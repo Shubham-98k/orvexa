@@ -1,3 +1,4 @@
+import { getFeedItemExtras } from '../repositories/feedRepo.js';
 import { query, withTransaction } from '../db/client.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -90,17 +91,24 @@ const contentConfig = {
   },
 };
 
-const getCircleContent = async (type, circleId, role, { limit, offset = 0 } = {}) => {
+const viewerFields = (type, parameter) => ({
+  post: `p.like_count AS "likeCount", EXISTS (SELECT 1 FROM post_likes WHERE post_id = p.id AND user_id = ${parameter}) AS "hasLiked"`,
+  discussion: `d.votes, EXISTS (SELECT 1 FROM discussion_votes WHERE discussion_id = d.id AND user_id = ${parameter}) AS "hasUpvoted"`,
+  knowledge: `k.helpful_votes AS "helpfulCount", k.read_time AS "readTime", k.reading_time_minutes AS "readTimeMinutes", EXISTS (SELECT 1 FROM knowledge_helpful_votes WHERE article_id = k.id AND user_id = ${parameter}) AS "hasVotedHelpful"`,
+})[type];
+
+const getCircleContent = async (type, circleId, role, { limit, offset = 0, viewerId } = {}) => {
   const config = contentConfig[type];
   if (!config) throw new Error(`Unsupported Circle content type: ${type}`);
   const visibility = role ? '' : `AND ${config.alias}.visibility = 'public'`;
   const params = [circleId, limit, offset];
+  if (viewerId !== undefined) params.push(viewerId);
   const result = await query(
-    `SELECT ${config.fields}
+    `SELECT ${config.fields}${viewerId === undefined ? '' : ', ' + viewerFields(type, '$4')}
      FROM ${config.table} ${config.alias}
      JOIN users u ON u.id = ${config.alias}.author_id
      WHERE ${config.alias}.circle_id = $1 AND ${config.state} ${visibility}
-     ORDER BY ${config.time} DESC LIMIT $2 OFFSET $3`,
+     ORDER BY ${config.time} DESC, ${config.alias}.id DESC LIMIT $2 OFFSET $3`,
     params
   );
   const total = await query(
@@ -182,10 +190,12 @@ export const getCircleHome = async (req, res, next) => {
     const circle = await findCircle(req.params.circleId);
     const role = await authorizeView(circle, req.user?.id, res);
     if (role === false) return;
+    const { page, limit, skip } = pageParams({ page: req.query.page, limit: req.query.limit || 5 });
+    const options = { limit, offset: skip, viewerId: req.user?.id ?? null };
     const [posts, discussions, knowledge, announcements, featuredResult] = await Promise.all([
-      getCircleContent('post', circle.id, role, { limit: 5 }),
-      getCircleContent('discussion', circle.id, role, { limit: 5 }),
-      getCircleContent('knowledge', circle.id, role, { limit: 5 }),
+      getCircleContent('post', circle.id, role, options),
+      getCircleContent('discussion', circle.id, role, options),
+      getCircleContent('knowledge', circle.id, role, options),
       getAnnouncements(circle.id, 10),
       query(
         `SELECT id::text AS "id", circle_id::text AS "circleId",
@@ -202,21 +212,31 @@ export const getCircleHome = async (req, res, next) => {
       const config = contentConfig[item.contentType];
       if (!config) continue;
       const content = await query(
-        `SELECT ${config.fields}
+        `SELECT ${config.fields}, ${viewerFields(item.contentType, '$3')}
          FROM ${config.table} ${config.alias}
          JOIN users u ON u.id = ${config.alias}.author_id
          WHERE ${config.alias}.id = $1 AND ${config.alias}.circle_id = $2
            AND ${config.state} ${role ? '' : `AND ${config.alias}.visibility = 'public'`}`,
-        [item.contentId, circle.id]
+        [item.contentId, circle.id, options.viewerId]
       );
       if (content.rows[0]) featured.push({ ...item, content: content.rows[0] });
     }
+    const tag = (item, type) => ({ ...item, circleId: circle.id, type });
+    const enriched = await getFeedItemExtras([
+      ...featured.map(item => tag(item.content, item.contentType)),
+      ...posts.items.map(item => tag(item, 'post')),
+      ...discussions.items.map(item => tag(item, 'discussion')),
+      ...knowledge.items.map(item => tag(item, 'knowledge')),
+    ], options.viewerId);
+    const items = enriched.slice(featured.length);
     res.json({
-      posts: posts.items,
-      discussions: discussions.items,
-      knowledge: knowledge.items,
+      page, limit,
+      totals: { posts: posts.total, discussions: discussions.total, knowledge: knowledge.total },
+      posts: items.filter(item => item.type === 'post'),
+      discussions: items.filter(item => item.type === 'discussion'),
+      knowledge: items.filter(item => item.type === 'knowledge'),
       announcements,
-      featured,
+      featured: featured.map((item, index) => ({ ...item, content: enriched[index] })),
     });
   } catch (err) {
     next(err);

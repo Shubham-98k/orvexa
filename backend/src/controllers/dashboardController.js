@@ -144,7 +144,7 @@ export const getDashboardContent = async (req, res, next) => {
                  p.updated_at AS "updatedAt",
                  p.like_count AS "reactions", p.comment_count AS "comments",
                  0 AS "contributions", 0 AS "saves"
-          FROM posts p WHERE p.author_id = $1)
+          FROM posts p WHERE p.author_id = $1 AND p.status <> 'deleted')
          UNION ALL
          (SELECT d.id::text, 'discussion', d.title, LEFT(d.body, 160), d.body,
                  d.image_url, d.tags, d.category, d.circle_id::text,

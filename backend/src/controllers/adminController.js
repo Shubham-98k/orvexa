@@ -1,3 +1,4 @@
+import { mediaUsage } from '../services/mediaStorage.js';
 import { query, withTransaction } from '../db/client.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -688,3 +689,10 @@ export const submitReport = async (req, res, next) => {
     next(err);
   }
 };
+
+export async function mediaControls(req, res) {
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Admin access required' });
+  const update = req.method === 'PATCH';
+  if (update && !req.body?.mode) return res.status(400).json({ error: 'Choose a media mode.' });
+  res.set('Cache-Control', 'no-store').json(await mediaUsage(update ? req.body.mode : undefined));
+}

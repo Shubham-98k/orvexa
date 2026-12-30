@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { LockKeyhole, Plus, Search, Users } from 'lucide-react';
@@ -88,17 +89,20 @@ export default function CirclesView() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#f0f0f2] dark:border-slate-800">
+      <header
+        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 rounded-2xl border p-5 sm:p-6"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
         <div>
           <div className="text-[11px] font-extrabold uppercase tracking-[1.1px] text-[#e66c68] mb-1">ORVEXA COMMUNITIES</div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-1.2px] text-[#17213f] dark:text-white">Find your people</h1>
-          <p className="text-xs sm:text-[13.5px] text-[#737b8d] dark:text-slate-400 mt-1">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-1.2px]" style={{ color: 'var(--ink)' }}>Find your people</h1>
+          <p className="text-xs sm:text-[13.5px] mt-1" style={{ color: 'var(--muted)' }}>
             Interest-based communities, shared content, and group conversations.
           </p>
         </div>
         <button
           onClick={() => onOpenCreate('Circle')}
-          className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 self-start sm:self-auto"
+          className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5 stroke-[3]" />
           Create Circle
@@ -177,7 +181,7 @@ export default function CirclesView() {
             <Link to={`/circles/${circle.slug || circle.id}`} className="block">
               <div className="h-24 flex items-center justify-between px-5 bg-gradient-to-r from-[#e9a49a] to-[#536be0] text-white">
                 {circle.coverImage
-                  ? <img src={circle.coverImage} alt="" className="w-full h-full object-cover" />
+                  ? <MediaImage src={circle.coverImage} alt="" className="w-full h-full object-cover" />
                   : <span className="text-3xl font-extrabold">{circle.icon || '✧'}</span>}
                 {circle.visibility !== 'public' && <LockKeyhole className="w-4 h-4" aria-label="Private Circle" />}
               </div>

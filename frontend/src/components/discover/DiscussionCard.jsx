@@ -1,8 +1,10 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import LanternFeedItem from './LanternFeedItem';
 import { apiPost } from '../../api/client';
 
 export default function DiscussionCard({ discussion, onOpenDetail }) {
+  const navigate = useNavigate();
   const [override, setOverride] = useState(null);
   const activeOverride = override?.id === discussion.id ? override : null;
 
@@ -60,7 +62,7 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
       commentCount={contributionCount}
       isSaved={saved}
       onOpenDetail={() => onOpenDetail?.(discussion)}
-      onComment={() => onOpenDetail?.(discussion)}
+      onComment={() => navigate(`/discussions/${discussion.id}#contributions`)}
       onLike={handleUpvote}
       onSave={handleSave}
     />
