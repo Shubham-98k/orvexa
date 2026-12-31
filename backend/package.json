@@ -8,7 +8,7 @@
     "start": "node index.js",
     "test:media:minio": "cross-env TEST_MINIO=true node --test tests/mediaDb.test.js tests/mediaQuotaDb.test.js",
     "test:media:db": "node --test tests/mediaDb.test.js tests/mediaQuotaDb.test.js",
-    "test": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/adminReportsAndPermissions.test.js && node --test tests/commentInteractions.test.js tests/localSeed.test.js tests/localAccounts.test.js",
+    "test": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/search.test.js && node tests/adminReportsAndPermissions.test.js && node --test tests/commentInteractions.test.js tests/localSeed.test.js tests/localAccounts.test.js",
     "seed:demo": "node src/seeds/seedSql.js",
     "seed:demo:dry-run": "node src/seeds/seedSql.js --dry-run",
     "media:usage": "node scripts/mediaUsage.js",

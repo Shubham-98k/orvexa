@@ -328,11 +328,27 @@ export const searchUsers = async ({ searchText, viewerId, limit, offset }) => {
         OR position(lower($1) IN lower(u.username)) > 0
         OR position(lower($1) IN lower(u.display_name)) > 0
         OR (${canViewProfileDetailsSql('u', 2)} AND position(lower($1) IN lower(u.headline)) > 0)
-     ORDER BY u.followers_count DESC, u.created_at DESC
+     ORDER BY u.followers_count DESC, u.created_at DESC, u.id ASC
      LIMIT $3 OFFSET $4`,
     [searchText, viewerId, limit, offset]
   );
   return result.rows;
+};
+
+export const countSearchUsers = async ({ searchText, viewerId }) => {
+  const result = await query(
+    `SELECT COUNT(*)::int AS total
+     FROM users u
+     WHERE $1::text IS NULL
+        OR position(lower($1) IN lower(u.username)) > 0
+        OR position(lower($1) IN lower(u.display_name)) > 0
+        OR (
+          ${canViewProfileDetailsSql('u', 2)}
+          AND position(lower($1) IN lower(u.headline)) > 0
+        )`,
+    [searchText, viewerId]
+  );
+  return result.rows[0].total;
 };
 
 const pinSources = new Map([
