@@ -13,7 +13,16 @@ function idFor(key) {
     'a' + hex.slice(17, 20), hex.slice(20, 32)].join('-');
 }
 
-export const demoUserIds = people.map(person => idFor('user/' + person.key));
+const originals = [
+  ['shubham', 'Shubham Pal', 'admin'], ['jamie', 'Jamie Scott', 'moderator'],
+  ['alicia', 'Alicia Lee'], ['devon', 'Devon Martinez'], ['sarah', 'Sarah Rodriguez'],
+  ['chloe', 'Chloe Patel'], ['rahul', 'Rahul Mehta'],
+];
+export const originalNames = originals.map(([name]) => name);
+export const demoUserIds = [
+  ...people.map(person => idFor('user/' + person.key)),
+  ...originalNames.map(name => idFor('original/' + name)),
+];
 
 const memberships = {
   'slow-frames': 'mira aditi ishaan zoya dhruv hana vivek mae nikhil kabir karan simran nina arun leela',
@@ -80,6 +89,27 @@ export async function writeCommunity(client, password) {
   const fresh = new Set();
   const joined = new Map();
   let secret;
+  async function passwordHash() {
+    secret ??= password();
+    if (Buffer.byteLength(secret) < 8 || Buffer.byteLength(secret) > 72) {
+      throw new Error('Use a local demo password of 8 to 72 bytes.');
+    }
+    return bcrypt.hash(secret, 10);
+  }
+
+  for (const [username, display_name, platform_role = 'user'] of originals) {
+    const email = username + '@orvexa.io';
+    const id = idFor('original/' + username);
+    const existing = await client.query(
+      'SELECT 1 FROM users WHERE id = $1 OR lower(username) = $2 OR lower(email) = $3', [id, username, email]);
+    if (existing.rowCount) continue;
+    await insert('users', {
+      id, username, email, display_name, platform_role, password_hash: await passwordHash(),
+      initials: display_name.split(' ').map(word => word[0]).join(''),
+    });
+    accounts.push({ username, role: platform_role, created: true });
+  }
+
   for (const [i, person] of people.entries()) {
     const { key, name, role, headline, bio, portrait } = person;
     const id = idFor('user/' + key);
@@ -96,12 +126,8 @@ export async function writeCommunity(client, password) {
         [username, username + '@orvexa.test'])).rowCount; n++) username = base + '_' + n;
       user = { id, username, display_name: name, initials: name.split(' ').map(s => s[0]).join(''),
         avatar_color: ['purple', 'blue', 'pink', 'green', 'gold', 'dark'][i % 6], platform_role: role };
-      secret ??= password();
-      if (Buffer.byteLength(secret) < 8 || Buffer.byteLength(secret) > 72) {
-        throw new Error('Use a local demo password of 8 to 72 bytes.');
-      }
       await insert('users', {
-        ...user, email: username + '@orvexa.test', password_hash: await bcrypt.hash(secret, 10),
+        ...user, email: username + '@orvexa.test', password_hash: await passwordHash(),
         headline, bio, avatar: photo(portrait, true), email_verified_at: ago(signup),
         interests: circles.filter(c => memberships[c.slug].split(' ').includes(key)).map(c => c.tags[0]),
         ...times(signup),

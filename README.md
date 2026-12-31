@@ -290,7 +290,7 @@ Inside `backend/`, the same commands are `npm run seed:demo:dry-run` and `npm ru
 
 #### Sign in and explore
 
-Open [Log in](http://localhost:5173/login) on the local Vite dev server. Expand **Test accounts**, search by name, role or circle, and click a row to sign in. Log out to choose another account. The picker lists active accounts from this seed only. If you changed a password, sign in manually. Restart Express after pulling this feature.
+Open [Log in](http://localhost:5173/login) on the local Vite dev server. Expand **Test accounts**, search by name, role or circle, and click a row to sign in. Log out to choose another account. Search for **Original** to find the seven earlier demo profiles. The local seed adds missing original profiles when their usernames and emails are free. Existing accounts keep their passwords and roles. If you changed a password, sign in manually. Restart Express after pulling this feature.
 
 For manual sign-in, the command prints the exact usernames and roles. If a username or email was taken, use the suffixed username it printed. The new accounts share a random password stored only on your machine in the ignored file `backend/.env.seed.local`. Read it locally with `cat backend/.env.seed.local` from the repository root. Keep this file private and keep it with your checkout. If you supplied `DEMO_ACCOUNT_PASSWORD` in your environment before the first run, use that value instead. Changing the setting later never changes an existing password.
 
