@@ -17,6 +17,7 @@ import {
   MessageSquare,
   FileText,
   LogOut,
+  Settings,
 } from 'lucide-react';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
@@ -435,6 +436,9 @@ export default function AppLayout() {
               {profileMenuOpen && (
                 <div
                   role="menu"
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse' || event.pointerType === 'pen') setProfileMenuOpen(false);
+                  }}
                   className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}
                 >
@@ -447,6 +451,15 @@ export default function AppLayout() {
                   >
                     <User className="h-4 w-4" />
                     <span>My Profile</span>
+                  </Link>
+                  <Link
+                    to="/settings"
+                    role="menuitem"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <Settings className="h-4 w-4" aria-hidden="true" />
+                    <span>Settings</span>
                   </Link>
                   <button
                     type="button"

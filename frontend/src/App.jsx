@@ -18,6 +18,7 @@ import VerifyEmailPage from './views/auth/VerifyEmailPage'
 // App views (previewable during 120s guest session or authenticated)
 import DiscoverView from './views/DiscoverView'
 import KnowledgeStudioView from './views/KnowledgeStudioView'
+import SettingsView from './views/SettingsView'
 import KnowledgeReaderView from './views/KnowledgeReaderView'
 import DiscussionReaderView from './views/DiscussionReaderView'
 import CirclesView from './views/CirclesView'
@@ -91,6 +92,7 @@ export default function App() {
           <Route path="/people" element={<PeopleView />} />
           <Route path="/people-companies" element={<Navigate to="/people" replace />} />
           <Route path="/profile/:username" element={<ProfileView />} />
+          <Route path="/settings" element={<ProtectedRoute><SettingsView /></ProtectedRoute>} />
           <Route path="/profile" element={<ProfileView />} />
 
           {/* Strictly Protected Routes (Require active user session) */}

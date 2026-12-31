@@ -77,6 +77,8 @@ router.post('/auth/verify-email', authCtrl.verifyEmail);
 // ==========================================
 router.get('/users/me', requireAuth, userCtrl.getMe);
 router.patch('/users/me', requireAuth, inlineMedia('avatar', 'avatar'), userCtrl.updateProfile);
+router.get('/users/me/settings/knowledge', requireAuth, knowCtrl.getKnowledgeReuseSetting);
+router.patch('/users/me/settings/knowledge', requireAuth, knowCtrl.updateKnowledgeReuseSetting);
 router.patch('/users/me/privacy', requireAuth, userCtrl.updateAccountPrivacy);
 router.get('/users/:username', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getUserByUsername);
 router.post('/users/:userId/follow', requireAuth, userCtrl.toggleFollowUser);
@@ -118,6 +120,8 @@ router.post('/discussions/:discussionId/knowledge-drafts', requireAuth, knowCtrl
 router.get('/knowledge', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, knowCtrl.getKnowledgeArticles);
 router.get('/knowledge/drafts', requireAuth, knowCtrl.getUserDrafts);
 router.post('/knowledge/drafts', requireAuth, contentImages, knowCtrl.createIndependentDraft);
+router.post('/knowledge/:articleId/knowledge-drafts', requireAuth, knowCtrl.createDraftFromKnowledge);
+router.delete('/knowledge/:articleId/origin-link', requireAuth, knowCtrl.removeOriginLink);
 router.post('/knowledge/:articleId/edit-draft', requireAuth, knowCtrl.createArticleEditingDraft);
 router.get('/knowledge/drafts/:draftId', requireAuth, knowCtrl.getDraftById);
 router.patch('/knowledge/drafts/:draftId', requireAuth, contentImages, knowCtrl.updateDraft);
