@@ -120,7 +120,11 @@ export default function PostCard({
       const patch = action === 'like'
         ? { liked: value, ...(res.likeCount != null && { likes: res.likeCount }) }
         : { saved: value };
-      setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, ...patch }));
+      setOverride((previous) => ({
+        ...(previous?.id === post.id ? previous : {}),
+        id: post.id,
+        ...patch
+      }));
       const postPatch = action === 'like'
         ? { hasLiked: value, isLiked: value, ...(res.likeCount != null && { likeCount: res.likeCount }) }
         : { saved: value, isSaved: value };
@@ -322,90 +326,97 @@ export default function PostCard({
 
   return (
     <>
-    <LanternFeedItem
-      cardRef={cardRef}
-      layout={layout}
-      onPostOpen={trackOpen}
-      itemId={post.id}
-      targetType="post"
-      circleId={post.circleId}
-      convertedToDiscussionId={post.convertedToDiscussionId}
-      authorName={post.authorName || post.author?.displayName || 'Orvexa Member'}
-      authorInitials={post.authorInitials || post.authorName?.slice(0, 2).toUpperCase() || 'OP'}
-      authorColor={post.authorColor || 'purple'}
-      authorAvatar={post.authorAvatar || post.author?.avatar || ''}
-      authorUsername={post.authorUsername || post.author?.username || ''}
-      createdAt={post.createdAt}
-      imageUrl={post.imageUrl}
-      badgeLabel={post.circleName || ''}
-      title={post.title}
-      body={post.body}
-      likeCount={likes}
-      isLiked={liked}
-      commentCount={commentCount}
-      commentsOpen={commentsOpen}
-      isSaved={saved}
-      isOwner={isOwner}
-      isConverted={Boolean(post.convertedToDiscussionId)}
-      onOpenDetail={handleToggleComments}
-      onComment={handleToggleComments}
-      onLike={handleLike}
-      onSave={handleSave}
-      interactionState={interactionState}
-      onStartEdit={() => {
-        setEditTitle(post.title || '');
-        setEditBody(post.body || '');
-        setActionError('');
-        setPanelMode((m) => (m === 'edit' ? null : 'edit'));
-      }}
-      onStartDelete={() => {
-        setActionError('');
-        setPanelMode((m) => (m === 'delete' ? null : 'delete'));
-      }}
-      onStartConvert={() => {
-        setConvertTitle(post.title || '');
-        setActionError('');
-        setPanelMode((m) => (m === 'convert' ? null : 'convert'));
-      }}
-      onSynthesizeKnowledge={handleSynthesizeKnowledge}
-      inlinePanel={panelMode === 'edit' && editPresentation === 'modal' ? null : inlinePanel}
-      inlineComments={
-        commentsOpen ? (
-          <div ref={commentsContainerRef} className="lantern-comments-drawer">
-            <InlinePostComments
-              post={post}
-              replies={replies || []}
-              loading={loadingReplies}
-              autoFocusTrigger={focusTrigger}
-              onReplyAdded={(newReply, newCount) => {
-                setReplies((prev) => [...(prev || []), newReply]);
-                const updatedCount = newCount ?? (replies?.length || 0) + 1;
-                setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, commentCount: updatedCount }));
-                notifyPostUpdated({
-                  id: post.id,
-                  commentCount: updatedCount,
-                  commentsCount: updatedCount,
-                });
-              }}
-            />
+      <LanternFeedItem
+        cardRef={cardRef}
+        layout={layout}
+        onPostOpen={trackOpen}
+        itemId={post.id}
+        targetType="post"
+        circleId={post.circleId}
+        convertedToDiscussionId={post.convertedToDiscussionId}
+        authorName={post.authorName || post.author?.displayName || 'Orvexa Member'}
+        authorInitials={post.authorInitials || post.authorName?.slice(0, 2).toUpperCase() || 'OP'}
+        authorColor={post.authorColor || 'purple'}
+        authorAvatar={post.authorAvatar || post.author?.avatar || ''}
+        authorUsername={post.authorUsername || post.author?.username || ''}
+        createdAt={post.createdAt}
+        imageUrl={post.imageUrl}
+        badgeLabel={post.circleName || ''}
+        title={post.title}
+        body={post.body}
+        likeCount={likes}
+        isLiked={liked}
+        commentCount={commentCount}
+        commentsOpen={commentsOpen}
+        isSaved={saved}
+        isOwner={isOwner}
+        isConverted={Boolean(post.convertedToDiscussionId)}
+        onOpenDetail={handleToggleComments}
+        onComment={handleToggleComments}
+        onLike={handleLike}
+        onSave={handleSave}
+        interactionState={interactionState}
+        onStartEdit={() => {
+          setEditTitle(post.title || '');
+          setEditBody(post.body || '');
+          setActionError('');
+          setPanelMode((m) => (m === 'edit' ? null : 'edit'));
+        }}
+        onStartDelete={() => {
+          setActionError('');
+          setPanelMode((m) => (m === 'delete' ? null : 'delete'));
+        }}
+        onStartConvert={() => {
+          setConvertTitle(post.title || '');
+          setActionError('');
+          setPanelMode((m) => (m === 'convert' ? null : 'convert'));
+        }}
+        onSynthesizeKnowledge={handleSynthesizeKnowledge}
+        inlinePanel={panelMode === 'edit' && editPresentation === 'modal' ? null : inlinePanel}
+        inlineComments={
+          commentsOpen ? (
+            <div ref={commentsContainerRef} className="lantern-comments-drawer">
+              <InlinePostComments
+                post={post}
+                replies={replies || []}
+                loading={loadingReplies}
+                autoFocusTrigger={focusTrigger}
+                onReplyAdded={(newReply, newCount) => {
+                  setReplies((prev) => [...(prev || []), newReply]);
+                  const updatedCount = newCount ?? (replies?.length || 0) + 1;
+                  setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, commentCount: updatedCount }));
+                  notifyPostUpdated({
+                    id: post.id,
+                    commentCount: updatedCount,
+                    commentsCount: updatedCount,
+                  });
+                }}
+              />
+            </div>
+          ) : null
+        }
+        authorId={post.authorId}
+      />
+      {panelMode === 'edit' && editPresentation === 'modal' && createPortal(
+        <div
+          className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && !actionBusy) setPanelMode(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit post"
+            className="w-full max-w-lg rounded-2xl p-4 shadow-xl"
+            style={{ backgroundColor: 'var(--surface)' }}
+          >
+            {inlinePanel}
           </div>
-        ) : null
-      }
-      authorId={post.authorId}
-    />
-    {panelMode === 'edit' && editPresentation === 'modal' && createPortal(
-      <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4"
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && !actionBusy) setPanelMode(null);
-        }}>
-        <div role="dialog" aria-modal="true" aria-label="Edit post"
-          className="w-full max-w-lg rounded-2xl p-4 shadow-xl"
-          style={{ backgroundColor: 'var(--surface)' }}>
-          {inlinePanel}
-        </div>
-      </div>, document.body
-    )}
+        </div>,
+        document.body
+      )}
     </>
   );
 }

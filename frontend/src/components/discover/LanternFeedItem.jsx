@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useContext } from 'react';
+import { useState, useRef, useEffect, useContext, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Send,
@@ -14,12 +14,9 @@ import {
   GitBranch,
   Sparkles,
   X,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import ReportModal from '../common/ReportModal';
-import InlinePostComments from './InlinePostComments';
 import { apiGet, apiPost } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import FeedLayoutContext from '../../context/FeedLayoutContext';
@@ -84,59 +81,55 @@ function PostModal({
   onSave,
   interactionState,
   onComment,
-  onShare,
-  onStartEdit,
-  onStartDelete,
-  onStartConvert,
-  onSynthesizeKnowledge,
-  isOwner,
   user,
   navigate,
+  isOwner,
+  onStartEdit,
 }) {
   const [expandedBody, setExpandedBody] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
   const [errorImageUrl, setErrorImageUrl] = useState('');
   const [replies, setReplies] = useState(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
-  const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
-  const [override, setOverride] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const activeOverride = override?.id === post.id ? override : null;
   const likes = post.likeCount || 0;
   const liked = Boolean(post.hasLiked || post.isLiked);
   const saved = Boolean(post.isSaved || post.saved);
-  const commentCount = activeOverride?.commentCount ?? (replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0);
 
-  useEffect(() => {
-    if (isOpen) {
-      // Prevent body scroll when modal is open
-      document.body.style.overflow = 'hidden';
-      // Load comments when modal opens
-      if (replies === null) {
-        loadReplies();
-      }
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
+  const commentCount =
+    replies !== null
+      ? replies.length
+      : post.commentCount ?? post.commentsCount ?? 0;
 
-  const loadReplies = async () => {
+  const loadReplies = useCallback(async () => {
     setLoadingReplies(true);
+
     try {
       const res = await apiGet(`/posts/${post.id}`);
       const fetchedReplies = res?.replies || [];
       setReplies(fetchedReplies);
-      setOverride({ id: post.id, commentCount: fetchedReplies.length });
     } catch {
       setReplies((prev) => prev || []);
     } finally {
       setLoadingReplies(false);
     }
-  };
+  }, [post.id]);
+
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = 'hidden';
+
+      if (replies === null) {
+        loadReplies();
+      }
+    }
+
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [isOpen, loadReplies, replies]);
 
   const handleLike = () => onLike?.();
   const handleSave = () => onSave?.();
@@ -165,8 +158,6 @@ function PostModal({
       });
       if (res?.reply) {
         setReplies((prev) => [...(prev || []), res.reply]);
-        const updatedCount = (replies?.length || 0) + 1;
-        setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
         setCommentText('');
       }
     } catch (err) {
@@ -179,7 +170,6 @@ function PostModal({
   const hasLongBody = typeof post.body === 'string' && post.body.trim().length > 110;
   const profileHref = post.authorUsername ? `/profile/${post.authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[post.targetType || 'post'] || TYPE_BADGE_STYLES.post;
-  const relativeShort = formatRelativeShort(post.createdAt);
   const relativeAgo = formatRelativeAgo(post.createdAt);
   const imgLoaded = Boolean(post.imageUrl) && loadedImageUrl === post.imageUrl;
   const imgError = Boolean(post.imageUrl) && errorImageUrl === post.imageUrl;
@@ -339,7 +329,7 @@ function PostModal({
               <button
                 type="button"
                 onClick={handleLike}
-                disabled={interactionState?.like.pending}
+                disabled={interactionState?.like?.pending}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${liked ? 'is-on' : ''}`}
                 style={{ color: liked ? 'var(--accent)' : 'var(--ink-2)' }}
                 aria-label={`${likes} likes`}
@@ -370,7 +360,7 @@ function PostModal({
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={interactionState?.save.pending}
+                disabled={interactionState?.save?.pending}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${saved ? 'is-on' : ''}`}
                 style={{ color: saved ? 'var(--accent)' : 'var(--ink-2)' }}
                 aria-label={saved ? 'Saved to library' : 'Save to library'}
@@ -973,7 +963,7 @@ export default function LanternFeedItem({
               e.stopPropagation();
               onLike?.();
             }}
-              disabled={interactionState?.like.pending}
+              disabled={interactionState?.like?.pending}
             className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
             aria-label={`${likeCount} likes`}
           >
@@ -1013,7 +1003,7 @@ export default function LanternFeedItem({
               e.stopPropagation();
               onSave?.();
             }}
-              disabled={interactionState?.save.pending}
+              disabled={interactionState?.save?.pending}
             className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
             aria-label="Save to library"
             title={isSaved ? 'Saved to library' : 'Save to library'}

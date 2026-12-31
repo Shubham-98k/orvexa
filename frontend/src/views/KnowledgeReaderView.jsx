@@ -20,7 +20,6 @@ export default function KnowledgeReaderView() {
 
   const [article, setArticle] = useState(null);
   const [relatedArticles, setRelatedArticles] = useState([]);
-  const [moreFromAuthor, setMoreFromAuthor] = useState([]);
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -52,7 +51,6 @@ export default function KnowledgeReaderView() {
           setHasVotedHelpful(res.article.hasVotedHelpful);
           setIsFollowing(res.article.isFollowingAuthor);
           setRelatedArticles(res.relatedArticles || []);
-          setMoreFromAuthor(res.moreFromAuthor || []);
         }
         if (srcRes?.sources) {
           setSources(srcRes.sources);
@@ -485,7 +483,11 @@ export default function KnowledgeReaderView() {
                 <PostCard
                   post={activePost}
                   initialCommentsOpen={true}
-                  onPostUpdated={setActivePost}
+                  onPostUpdated={(updated) =>
+                    setActivePost((prev) =>
+                      prev?.id === updated.id ? { ...prev, ...updated } : prev
+                    )
+                  }
                   onPostDeleted={() => setActivePost(null)}
                 />
               </div>

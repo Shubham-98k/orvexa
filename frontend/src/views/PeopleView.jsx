@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Search, Users, UserPlus, UserCheck } from 'lucide-react';
+import { Search, UserPlus, UserCheck } from 'lucide-react';
 import Avatar from '../components/common/Avatar';
 import { apiGet, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';

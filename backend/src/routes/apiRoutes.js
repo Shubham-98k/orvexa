@@ -95,6 +95,7 @@ router.patch('/discussions/:discussionId', requireAuth, discCtrl.updateDiscussio
 router.delete('/discussions/:discussionId', requireAuth, discCtrl.deleteDiscussion);
 router.post('/discussions', requireAuth, discCtrl.createDiscussion);
 router.post('/discussions/:discussionId/upvote', requireAuth, discCtrl.upvoteDiscussion);
+router.post('/discussions/:discussionId/save', requireAuth, discCtrl.saveDiscussion);
 router.post('/discussions/:discussionId/contributions', requireAuth, discCtrl.addContribution);
 router.patch('/discussions/:discussionId/contributions/:contributionId', requireAuth, discCtrl.updateContribution);
 router.delete('/discussions/:discussionId/contributions/:contributionId', requireAuth, discCtrl.deleteContribution);
@@ -197,6 +198,15 @@ router.post('/notifications/read-all', requireAuth, notifCtrl.markAllAsRead);
 // 11. LIBRARY
 // ==========================================
 router.get('/library', requireAuth, libCtrl.getLibrary);
+router.post('/library/items/:itemType/:itemId/save', requireAuth, libCtrl.toggleLibraryItem);
+router.patch('/library/items/:savedItemId', requireAuth, libCtrl.updateLibraryItem);
+router.get('/library/collections', requireAuth, libCtrl.getCollections);
+router.post('/library/collections', requireAuth, libCtrl.createLibraryCollection);
+router.patch('/library/collections/:collectionId', requireAuth, libCtrl.renameLibraryCollection);
+router.delete('/library/collections/:collectionId', requireAuth, libCtrl.deleteLibraryCollection);
+router.get('/library/collections/:collectionId/items', requireAuth, libCtrl.getLibraryCollectionItems);
+router.put('/library/collections/:collectionId/items/:savedItemId', requireAuth, libCtrl.setLibraryCollectionItem);
+router.delete('/library/collections/:collectionId/items/:savedItemId', requireAuth, libCtrl.setLibraryCollectionItem);
 
 // ==========================================
 // 12. SEARCH
@@ -214,6 +224,7 @@ router.get('/admin/users', requireAuth, adminCtrl.getAdminUsers);
 router.get('/admin/users/:userId/content', requireAuth, adminCtrl.getAdminUserContent);
 router.patch('/admin/users/:userId/role', requireAuth, adminCtrl.updateUserRole);
 router.patch('/admin/users/:userId/status', requireAuth, adminCtrl.updateUserStatus);
+router.get('/admin/reports', requireAuth, adminCtrl.getAdminReports);
 router.patch('/admin/reports/:reportId', requireAuth, adminCtrl.updateReport);
 router.post('/reports', requireAuth, adminCtrl.submitReport);
 router.get('/dashboard/overview', requireAuth, dashboardCtrl.getDashboardOverview);

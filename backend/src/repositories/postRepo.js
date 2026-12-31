@@ -397,6 +397,9 @@ export const togglePostSave = async (postId, userId) => {
 
 export const updatePost = async (postId, userId, fields) => {
   if (!assertUuid(postId)) return { error: 'Post not found', status: 404 };
+  if (fields.body !== undefined && (typeof fields.body !== 'string' || !fields.body.trim())) {
+    return { error: 'Post content cannot be blank', status: 400 };
+  }
   const current = await loadPost(postId, userId);
   if (!current) return { error: 'Post not found', status: 404 };
   if (current.authorId !== userId) return { error: 'Only the author can edit this post', status: 403 };
