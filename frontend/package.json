@@ -9,7 +9,8 @@
     "build:staging": "vite build --mode staging",
     "build:production": "vite build --mode cloudflare-production --outDir dist-production",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:xss": "node --test tests/xss.test.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.15.0",
@@ -32,7 +33,13 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.13.0",
+    "playwright-core": "^1.66.1",
     "vite": "^8.3.6",
     "wrangler": "^4.176.2"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.4"
+    }
   }
 }

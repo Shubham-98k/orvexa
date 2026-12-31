@@ -1,3 +1,4 @@
+import GoogleButton from '../../components/auth/GoogleButton';
 import AuthThemeToggle from '../../components/auth/AuthThemeToggle';
 import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -72,6 +73,7 @@ export default function LoginPage() {
           </div>
         )}
 
+        <GoogleButton />
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-[#17213f] dark:text-(--ink) mb-1.5" htmlFor="identifier">

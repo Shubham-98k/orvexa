@@ -1,3 +1,4 @@
+import GoogleButton from '../components/auth/GoogleButton';
 import { useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import { Pencil } from 'lucide-react';
@@ -269,6 +270,7 @@ function AccountSettings() {
       <div className="rounded-xl border bg-[var(--surface)] p-5" style={{ borderColor: 'var(--border)' }}>
         <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Password and security</h2>
         <p className="text-xs mt-1 mb-3" style={{ color: 'var(--muted)' }}>Change your password using your current password.</p>
+        <GoogleButton link />
         <form onSubmit={submitPasswordChange} className="space-y-2">
           <input
             type="password"

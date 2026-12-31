@@ -1,7 +1,4 @@
-/**
- * In-memory sliding-window rate limiter per route / route group.
- * Identifies clients using IP address combined with guest session token or user ID.
- */
+// Fixed windows per user or unauthenticated IP, isolated by limiter instance.
 export const createRateLimiter = ({
   windowMs = 60000,
   max = 60,
@@ -14,23 +11,20 @@ export const createRateLimiter = ({
   setInterval(() => {
     const now = Date.now();
     for (const [key, record] of hits.entries()) {
-      if (now > record.resetTime) {
+      if (now >= record.resetTime) {
         hits.delete(key);
       }
     }
   }, 60000).unref(); // unref so it won't block server shutdown or tests
 
   return (req, res, next) => {
-    // Determine client identifier: authenticated user ID > guest preview token > IP address
-    const guestToken = req.headers['x-guest-preview-token'] || '';
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
-    const clientId = req.user?.id?.toString() || (guestToken ? `guest:${guestToken.slice(-16)}` : `ip:${ip}`);
+    const clientId = req.user?.id || req.ip || req.socket?.remoteAddress;
     const key = `${endpointName}:${clientId}`;
 
     const now = Date.now();
     let record = hits.get(key);
 
-    if (!record || now > record.resetTime) {
+    if (!record || now >= record.resetTime) {
       record = {
         count: 1,
         resetTime: now + windowMs,
@@ -60,25 +54,14 @@ export const createRateLimiter = ({
   };
 };
 
-// Standard rate limiters
-export const publicApiRateLimiter = (req, res, next) => {
-  const windowMs = parseInt(process.env.PUBLIC_API_RATE_LIMIT_WINDOW_MS, 10) || 60000;
-  const max = parseInt(process.env.PUBLIC_API_RATE_LIMIT_MAX_REQUESTS, 10) || 60;
-  return createRateLimiter({
-    windowMs,
-    max,
-    endpointName: 'public-api',
-    message: 'Too many requests on public content. Please slow down.',
-  })(req, res, next);
-};
 
-export const publicSearchRateLimiter = (req, res, next) => {
-  const windowMs = parseInt(process.env.PUBLIC_API_RATE_LIMIT_WINDOW_MS, 10) || 60000;
-  const max = parseInt(process.env.PUBLIC_SEARCH_RATE_LIMIT_MAX_REQUESTS, 10) || 20;
-  return createRateLimiter({
-    windowMs,
-    max,
-    endpointName: 'public-search',
-    message: 'Search rate limit exceeded. Please wait a moment.',
-  })(req, res, next);
-};
+const windowMs = Number(process.env.PUBLIC_API_RATE_LIMIT_WINDOW_MS) || 60000;
+export const publicApiRateLimiter = createRateLimiter({
+  windowMs, max: Number(process.env.PUBLIC_API_RATE_LIMIT_MAX_REQUESTS) || 60, endpointName: 'public-api'
+});
+export const publicSearchRateLimiter = createRateLimiter({
+  windowMs, max: Number(process.env.PUBLIC_SEARCH_RATE_LIMIT_MAX_REQUESTS) || 20, endpointName: 'public-search'
+});
+export const authLimiter = createRateLimiter({
+  windowMs: 60000, max: Number(process.env.AUTH_RATE_LIMIT_MAX_REQUESTS) || 10, endpointName: 'auth'
+});

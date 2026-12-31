@@ -11,7 +11,7 @@ import {
   UserConflictError,
   verifyEmailToken,
 } from '../repositories/userRepo.js';
-import { generateToken } from '../middleware/auth.js';
+import { issueSession, revokeSession } from '../middleware/auth.js';
 
 const authUserResponse = (user) => ({
   id: user.id,
@@ -77,10 +77,9 @@ export const register = async (req, res, next) => {
       emailVerificationToken: verificationToken,
     });
 
-    const token = generateToken(user.id);
+    await issueSession(res, user.id);
 
     res.status(201).json({
-      token,
       user: authUserResponse(user),
       message: 'Account registered successfully.',
     });
@@ -123,10 +122,9 @@ export const login = async (req, res, next, expectedId = null) => {
 
     await updateLastActive(user.id);
 
-    const token = generateToken(user.id);
+    await issueSession(res, user.id);
 
     res.json({
-      token,
       user: authUserResponse(user),
     });
   } catch (err) {
@@ -189,9 +187,7 @@ export const getMe = async (req, res, next) => {
   }
 };
 
-export const logout = async (req, res) => {
-  res.json({ success: true, message: 'Logged out successfully.' });
-};
+export const logout = revokeSession;
 
 export const forgotPassword = async (req, res, next) => {
   try {
@@ -230,6 +226,7 @@ export const resetPassword = async (req, res, next) => {
     const updated = await consumePasswordReset(hashedToken, passwordHash);
     if (!updated) return res.status(400).json({ error: 'Invalid or expired password reset token.' });
 
+    req.app.get('io')?.in('user:' + updated).disconnectSockets(true);
     res.json({ message: 'Password has been reset successfully. Please log in with your new password.' });
   } catch (err) {
     next(err);

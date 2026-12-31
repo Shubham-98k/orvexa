@@ -1,3 +1,4 @@
+import GoogleButton from '../../components/auth/GoogleButton';
 import AuthThemeToggle from '../../components/auth/AuthThemeToggle';
 import { useDispatch } from 'react-redux';
 import { updateCurrentUser } from '../../store/slices/authSlice';
@@ -105,6 +106,7 @@ export default function SignupPage() {
           </div>
         )}
 
+        <GoogleButton signup />
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
             {photo ? <img src={photo.preview} alt="Profile preview" className="size-14 rounded-full object-cover" /> :

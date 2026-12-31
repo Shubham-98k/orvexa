@@ -43,7 +43,7 @@ function PageScroll() {
 export default function App() {
   const dispatch = useDispatch()
 
-  // On mount, attempt to restore session from stored JWT
+  // On mount, attempt to restore session from the HttpOnly session cookie
   useEffect(() => {
     dispatch(checkAuth())
   }, [dispatch])

@@ -1,10 +1,11 @@
+import * as google from '../controllers/google.js';
 import { likeComment, commentOnKnowledge } from '../controllers/commentController.js';
 import { serveMedia, uploadMedia, inlineMedia } from '../controllers/mediaController.js';
 import { maxInput } from '../services/mediaStorage.js';
 import express from 'express';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { requireGuestPreviewOrAuth } from '../middleware/guestPreview.js';
-import { createRateLimiter, publicApiRateLimiter, publicSearchRateLimiter } from '../middleware/rateLimiter.js';
+import { authLimiter, createRateLimiter, publicApiRateLimiter, publicSearchRateLimiter } from '../middleware/rateLimiter.js';
 
 import * as authCtrl from '../controllers/authController.js';
 import * as postCtrl from '../controllers/postController.js';
@@ -29,8 +30,7 @@ const imageLimit = createRateLimiter({ max: 20, endpointName: 'media' });
 const contentImages = inlineMedia('content', 'imageUrl', 'body', 'coverImage', 'content');
 const circleImages = inlineMedia('circle', 'avatar', 'coverImage');
 router.post('/media/:kind', requireAuth, imageLimit, imageBody, uploadMedia);
-router.get('/media/:kind/:scope/:file', (req, res, next) =>
-  req.headers.authorization ? requireAuth(req, res, next) : next(), serveMedia);
+router.get('/media/:kind/:scope/:file', optionalAuth, serveMedia);
 const configuredAIRateLimit = Number.parseInt(process.env.AI_RATE_LIMIT_PER_MINUTE, 10);
 const aiGenerationRateLimiter = createRateLimiter({
   windowMs: 60000,
@@ -59,18 +59,22 @@ router.get('/public/circles/:slugOrId', optionalAuth, requireGuestPreviewOrAuth,
 // ==========================================
 // 3. AUTHENTICATION LIFECYCLE
 // ==========================================
-router.post('/auth/register', authCtrl.register);
-router.post('/auth/login', authCtrl.login);
+router.post('/auth/register', authLimiter, authCtrl.register);
+router.post('/auth/login', authLimiter, authCtrl.login);
 if (process.env.NODE_ENV === 'development' && process.env.APP_ENV === 'development' && !process.env.RENDER) {
   const { localAccounts, localLogin, loopbackOnly } = await import('../controllers/localAccounts.js');
   router.get('/local/accounts', loopbackOnly, publicApiRateLimiter, localAccounts);
-  router.post('/local/login', loopbackOnly, publicApiRateLimiter, localLogin);
+  router.post('/local/login', loopbackOnly, authLimiter, localLogin);
 }
+router.get('/auth/google/status', google.googleStatus);
+router.post('/auth/google/start', authLimiter, google.startGoogle);
+router.post('/auth/google/link', authLimiter, requireAuth, google.startGoogle);
+router.get('/auth/google/callback', google.finishGoogle);
 router.post('/auth/logout', requireAuth, authCtrl.logout);
 router.get('/auth/me', requireAuth, authCtrl.getMe);
 router.patch('/auth/password', requireAuth, authCtrl.changePassword);
-router.post('/auth/forgot-password', authCtrl.forgotPassword);
-router.post('/auth/reset-password', authCtrl.resetPassword);
+router.post('/auth/forgot-password', authLimiter, authCtrl.forgotPassword);
+router.post('/auth/reset-password', authLimiter, authCtrl.resetPassword);
 router.post('/auth/verify-email', authCtrl.verifyEmail);
 
 // ==========================================
