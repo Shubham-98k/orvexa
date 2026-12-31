@@ -65,11 +65,49 @@ const getDiscussionRow = async (discussionId, viewerId, { lock = false, client =
 const loadContributions = async (discussionId, client = null) => {
   const execute = client ? client.query.bind(client) : query;
   const result = await execute(
-    `SELECT ${contributionColumns}, u.avatar AS "authorAvatar",
-            u.username AS "authorUsername"
+    `SELECT
+      dc.id::text AS "id",
+      dc.discussion_id::text AS "discussionId",
+      dc.parent_contribution_id::text AS "parentContributionId",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN NULL
+        ELSE dc.author_id::text
+      END AS "authorId",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN NULL
+        ELSE COALESCE(dc.author_name, u.display_name)
+      END AS "authorName",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN NULL
+        ELSE COALESCE(dc.author_initials, u.initials)
+      END AS "authorInitials",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN NULL
+        ELSE COALESCE(dc.author_color, u.avatar_color)
+      END AS "authorColor",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN 'Earlier contribution removed'
+        ELSE dc.body
+      END AS body,
+      dc.votes,
+      dc.status,
+      dc.depth,
+      dc.origin_post_reply_id::text AS "originPostReplyId",
+      dc.is_migrated_from_post AS "isMigratedFromPost",
+      dc.created_at AS "createdAt",
+      dc.updated_at AS "updatedAt",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN NULL
+        ELSE u.avatar
+      END AS "authorAvatar",
+      CASE
+        WHEN dc.status IN ('removed', 'hidden') THEN NULL
+        ELSE u.username
+      END AS "authorUsername"
      FROM discussion_contributions dc
-     JOIN users u ON u.id = dc.author_id
-     WHERE dc.discussion_id = $1 AND dc.status = 'active'
+     LEFT JOIN users u ON u.id = dc.author_id
+     WHERE dc.discussion_id = $1
+       AND dc.status IN ('active', 'removed', 'hidden')
      ORDER BY dc.created_at ASC, dc.id ASC`,
     [discussionId]
   );
@@ -159,11 +197,16 @@ export const getDiscussionDetail = async (discussionId, viewerId) => {
       )
       : Promise.resolve({ rows: [] }),
   ]);
-  const contributionCount = contributions.length;
-  const contributorCount = new Set(contributions.map(({ authorId }) => authorId)).size;
+  const activeContributions = contributions.filter(({ status }) => status === 'active');
+  const contributionCount = activeContributions.length;
+  const contributorCount = new Set(
+    activeContributions.map(({ authorId }) => authorId).filter(Boolean)
+  ).size;
   return {
     discussion: {
       ...discussion,
+      commentsCount: contributionCount,
+      contributorsCount: contributorCount,
       contributionCount,
       contributorCount,
       viewerVote: discussion.viewerVoted ? 1 : 0,
@@ -467,9 +510,16 @@ export const deleteDiscussionContribution = async ({
       ? { error: 'Contribution not found', status: 404 }
       : { error: 'You can only delete your own contributions', status: 403 };
   }
+  const counts = await reconcileDiscussionCountsWithClient(client, discussionId);
+  const contributions = await loadContributions(discussionId, client);
+  const removedContribution = contributions.find(({ id }) => id === contributionId);
+  if (!removedContribution) {
+    throw new Error('Deleted discussion contribution was not returned after removal.');
+  }
   return {
     success: true,
-    ...(await reconcileDiscussionCountsWithClient(client, discussionId)),
+    ...counts,
+    contribution: removedContribution,
   };
 });
 

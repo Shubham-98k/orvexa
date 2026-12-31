@@ -20,6 +20,11 @@ import Avatar from '../components/common/Avatar';
 import ReportModal from '../components/common/ReportModal';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
+import {
+  canReplyToContribution,
+  getActiveContributionCounts,
+  getChildContributions,
+} from '../utils/discussionContributions';
 
 export default function DiscussionReaderView() {
   const { hash } = useLocation();
@@ -155,11 +160,23 @@ export default function DiscussionReaderView() {
 
       if (res?.contribution) {
         setContributions((current) => [...current, res.contribution]);
-        setDiscussion((prev) => ({
-          ...prev,
-          commentsCount: (prev?.commentsCount || 0) + 1,
-          contributorsCount: res.contributorsCount || prev?.contributorsCount || 1,
-        }));
+        setDiscussion((prev) => {
+          const contributionCount = res.contributionCount
+            ?? res.commentsCount
+            ?? (prev?.contributionCount ?? prev?.commentsCount ?? 0) + 1;
+          const contributorCount = res.contributorCount
+            ?? res.contributorsCount
+            ?? prev?.contributorCount
+            ?? prev?.contributorsCount
+            ?? 0;
+          return {
+            ...prev,
+            contributionCount,
+            commentsCount: contributionCount,
+            contributorCount,
+            contributorsCount: contributorCount,
+          };
+        });
         showToast?.('Contribution added!');
       }
       setNewContributionBody('');
@@ -184,10 +201,7 @@ export default function DiscussionReaderView() {
     const isReplyingThis = replyingTo?.id === contribution.id;
     const [subBody, setSubBody] = useState('');
 
-    const children = contributions.filter((c) => {
-      const pid = c.parentContributionId?.id || c.parentContributionId;
-      return pid?.toString() === contribution.id.toString();
-    });
+    const children = getChildContributions(contributions, contribution.id);
 
     const isDiscussionAuthor =
       String(contribution.authorId?.id || contribution.authorId) ===
@@ -240,22 +254,24 @@ export default function DiscussionReaderView() {
               {contribution.body}
             </p>
 
-            <div className="flex items-center gap-3 pt-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setReplyingTo(isReplyingThis ? null : contribution);
-                  setSubBody('');
-                }}
-                className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
-              >
-                <CornerDownRight className="w-3 h-3" />
-                <span>Reply</span>
-              </button>
-            </div>
+            {canReplyToContribution(contribution) && (
+              <div className="flex items-center gap-3 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(isReplyingThis ? null : contribution);
+                    setSubBody('');
+                  }}
+                  className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
+                >
+                  <CornerDownRight className="w-3 h-3" />
+                  <span>Reply</span>
+                </button>
+              </div>
+            )}
 
             {/* Inline reply box */}
-            {isReplyingThis && (
+            {isReplyingThis && canReplyToContribution(contribution) && (
               <div className="pt-2 pb-1">
                 <form
                   onSubmit={(e) => {
@@ -310,6 +326,10 @@ export default function DiscussionReaderView() {
       </div>
     );
   };
+
+  const contributionCount = discussion?.contributionCount
+    ?? discussion?.commentsCount
+    ?? getActiveContributionCounts(contributions).contributionCount;
 
   if (loading) {
     return (
@@ -464,7 +484,7 @@ export default function DiscussionReaderView() {
               </span>
               <span className="text-xs text-slate-400">·</span>
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {contributions.length} contributions
+                {contributionCount} contributions
               </span>
             </div>
 
@@ -538,7 +558,7 @@ export default function DiscussionReaderView() {
       <section id="contributions" className="scroll-mt-24 bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#f0f0f2] dark:border-slate-800 pb-3">
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#17213f] dark:text-white">
-            Contributions ({contributions.length})
+            Contributions ({contributionCount})
           </h2>
         </div>
 

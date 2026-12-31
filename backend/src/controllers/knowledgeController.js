@@ -1,5 +1,10 @@
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, authorizeCircleContentSql } from '../repositories/contentAccess.js';
+import {
+  migratedReplyContributionJoinSql,
+  migratedReplyIsAvailableSql,
+} from '../repositories/migratedReplyPrivacy.js';
+import { getAvailableSourceSnapshotMetrics } from '../repositories/sourceSnapshotMetrics.js';
 import { runZeroCostAnalysis } from '../services/analysisPipelineService.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -72,6 +77,85 @@ const addExcerpt = (article) => ({
   helpfulVotes: article.helpfulCount || 0,
 });
 
+const sourceReferenceUnavailableNotice = 'Source contribution is unavailable or removed.';
+const sourcePreviewUnavailable = 'Earlier contribution removed';
+
+const redactUnavailableSourceItem = (item) => {
+  const redacted = { ...item };
+  for (const key of Object.keys(redacted)) {
+    const normalizedKey = key.toLowerCase();
+    if (/author|avatar|username|initials/i.test(key) || normalizedKey === 'color') {
+      redacted[key] = null;
+    }
+    if (/body|content|text|quote|preview|excerpt|snippet|label|summary|title/i.test(key)) {
+      redacted[key] = key === 'label' ? sourcePreviewUnavailable : '';
+    }
+  }
+  return {
+    ...redacted,
+    contentPreview: sourcePreviewUnavailable,
+    previewText: sourcePreviewUnavailable,
+    quoteText: sourcePreviewUnavailable,
+    isAvailable: false,
+    unavailableNotice: sourceReferenceUnavailableNotice,
+  };
+};
+
+const sanitizeSourceItems = async (items, viewerId, executeQuery = query) => {
+  if (!Array.isArray(items) || !items.length) return [];
+  const postReplyIds = [...new Set(items
+    .filter((item) => item?.sourceType === 'postReply' && UUID.test(String(item.sourceId || '')))
+    .map((item) => String(item.sourceId)))];
+  const contributionIds = [...new Set(items
+    .filter((item) => item?.sourceType === 'discussionContribution' && UUID.test(String(item.sourceId || '')))
+    .map((item) => String(item.sourceId)))];
+  const [replies, contributions] = await Promise.all([
+    postReplyIds.length
+      ? executeQuery(
+        `SELECT pr.id::text AS id
+         FROM post_replies pr
+         JOIN posts p ON p.id = pr.post_id
+         ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
+         WHERE pr.id = ANY($1::uuid[]) AND p.status = 'published'
+           AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}
+           AND ${accessibleContentSql('p', 2)}`,
+        [postReplyIds, viewerId || null]
+      )
+      : Promise.resolve({ rows: [] }),
+    contributionIds.length
+      ? executeQuery(
+        `SELECT dc.id::text AS id
+         FROM discussion_contributions dc
+         JOIN discussions d ON d.id = dc.discussion_id
+         WHERE dc.id = ANY($1::uuid[]) AND dc.status = 'active'
+           AND ${accessibleContentSql('d', 2)}`,
+        [contributionIds, viewerId || null]
+      )
+      : Promise.resolve({ rows: [] }),
+  ]);
+  const availableIds = new Set([
+    ...replies.rows.map(({ id }) => `postReply:${String(id).toLowerCase()}`),
+    ...contributions.rows.map(({ id }) => `discussionContribution:${String(id).toLowerCase()}`),
+  ]);
+  return items.map((item) => {
+    if (!['postReply', 'discussionContribution'].includes(item?.sourceType)) return item;
+    const key = `${item.sourceType}:${String(item.sourceId || '').toLowerCase()}`;
+    return availableIds.has(key) ? item : redactUnavailableSourceItem(item);
+  });
+};
+
+const sanitizeSourceReferenceGroups = async (groups, viewerId) => {
+  const flattened = groups.flatMap((group) => Array.isArray(group) ? group : []);
+  const sanitized = await sanitizeSourceItems(flattened, viewerId);
+  let index = 0;
+  return groups.map((group) => {
+    if (!Array.isArray(group)) return group;
+    const safeGroup = sanitized.slice(index, index + group.length);
+    index += group.length;
+    return safeGroup;
+  });
+};
+
 const getAccessibleArticle = async (articleId, viewerId, { publishedOnly = false } = {}) => {
   if (!UUID.test(String(articleId || ''))) return null;
   const result = await query(
@@ -81,7 +165,10 @@ const getAccessibleArticle = async (articleId, viewerId, { publishedOnly = false
        AND ${accessibleContentSql('k', 2)}`,
     [articleId, viewerId || null]
   );
-  return result.rows[0] ? addExcerpt(result.rows[0]) : null;
+  if (!result.rows[0]) return null;
+  const article = result.rows[0];
+  article.sourceReferences = await sanitizeSourceItems(article.sourceReferences, viewerId);
+  return addExcerpt(article);
 };
 
 const parseContentBlocks = (content) => {
@@ -109,11 +196,30 @@ const parseContentBlocks = (content) => {
   return blocks;
 };
 
-const presentSnapshot = (snapshot) => snapshot && ({
-  ...snapshot,
-  sourceText: undefined,
-  sourceManifest: (snapshot.sourceManifest || []).map(({ sourceText, ...item }) => item),
-});
+const presentSnapshot = async (snapshot, viewerId) => {
+  if (!snapshot) return snapshot;
+  const sourceManifest = await sanitizeSourceItems(snapshot.sourceManifest || [], viewerId);
+  const unavailableSources = sourceManifest.some((item) => item.isAvailable === false);
+  const metrics = unavailableSources
+    ? await getAvailableSourceSnapshotMetrics({
+      sourceType: snapshot.sourceType,
+      sourceId: snapshot.sourceId,
+      snapshotBoundaryTime: snapshot.snapshotBoundaryTime,
+      createdAt: snapshot.createdAt,
+      viewerId,
+      includeReplies: snapshot.selectionCriteria?.includeReplies !== false,
+    })
+    : null;
+  return {
+    ...snapshot,
+    ...(metrics || {}),
+    selectedCount: unavailableSources
+      ? sourceManifest.filter((item) => item.isAvailable !== false).length
+      : snapshot.selectedCount,
+    sourceText: undefined,
+    sourceManifest: sourceManifest.map(({ sourceText, ...item }) => item),
+  };
+};
 
 const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria = {} }, viewerId) => {
   const includeReplies = selectionCriteria.includeReplies !== false;
@@ -203,7 +309,11 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
     if (includeReplies) {
       const [count, replies] = await Promise.all([
         query(
-          `SELECT COUNT(*)::int AS total FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
+          `SELECT COUNT(*)::int AS total
+           FROM post_replies pr
+           ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
+           WHERE pr.post_id = $1 AND pr.created_at <= $2
+             AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}`,
           [sourceId, boundary]
         ),
         query(
@@ -214,7 +324,9 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
                   COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                   pr.body, pr.created_at AS "createdAt"
            FROM post_replies pr JOIN users u ON u.id = pr.author_id
+           ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
            WHERE pr.post_id = $1 AND pr.created_at <= $2
+             AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}
            ORDER BY pr.created_at, pr.id LIMIT 299`,
           [sourceId, boundary]
         ),
@@ -233,9 +345,12 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
     }
     const contributorResult = includeReplies
       ? await query(
-        `SELECT COUNT(DISTINCT author_id)::int AS total,
-                BOOL_OR(author_id = $2) AS "sourceAuthorReplied"
-         FROM post_replies WHERE post_id = $1 AND created_at <= $3`,
+        `SELECT COUNT(DISTINCT pr.author_id)::int AS total,
+                BOOL_OR(pr.author_id = $2) AS "sourceAuthorReplied"
+         FROM post_replies pr
+         ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
+         WHERE pr.post_id = $1 AND pr.created_at <= $3
+           AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}`,
         [sourceId, sourceRecord.authorId, boundary]
       )
       : { rows: [{ total: 0, sourceAuthorReplied: false }] };
@@ -342,7 +457,7 @@ export const createDraftFromDiscussion = async (req, res, next) => {
     if (!result) return res.status(404).json({ error: 'Discussion not found' });
     res.status(201).json({
       ...result,
-      snapshot: presentSnapshot(result.snapshot),
+      snapshot: await presentSnapshot(result.snapshot, req.user.id),
     });
   } catch (err) {
     next(err);
@@ -358,7 +473,7 @@ export const createDraftFromPost = async (req, res, next) => {
     if (!result) return res.status(404).json({ error: 'Post not found' });
     res.status(201).json({
       ...result,
-      snapshot: presentSnapshot(result.snapshot),
+      snapshot: await presentSnapshot(result.snapshot, req.user.id),
     });
   } catch (err) {
     next(err);
@@ -401,8 +516,10 @@ export const getArticleSources = async (req, res, next) => {
                   pr.body, pr.created_at AS "createdAt"
            FROM post_replies pr
            JOIN posts p ON p.id = pr.post_id
+           ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
            JOIN users u ON u.id = pr.author_id
            WHERE pr.id = ANY($1::uuid[]) AND p.status = 'published'
+             AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}
              AND ${accessibleContentSql('p', 2)}`,
           [replyIds, req.user?.id ?? null]
         )
@@ -416,9 +533,9 @@ export const getArticleSources = async (req, res, next) => {
       const live = liveById.get(String(reference.sourceId));
       if (!live) {
         return {
-          ...reference,
+          ...redactUnavailableSourceItem(reference),
           isAvailable: false,
-          unavailableNotice: 'Source contribution is unavailable or removed.',
+          unavailableNotice: sourceReferenceUnavailableNotice,
         };
       }
       return {
@@ -556,7 +673,9 @@ export const updateDraftSources = async (req, res, next) => {
                 COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                 pr.body, 0 AS "voteCount", pr.created_at AS "createdAt"
          FROM post_replies pr JOIN users u ON u.id = pr.author_id
+         ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
          WHERE pr.post_id = $1 AND pr.created_at > $2 AND pr.created_at <= $3
+           AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}
          ORDER BY pr.created_at, pr.id LIMIT 300`,
         [snapshot.sourceId, lastBoundary, now]
       );
@@ -570,8 +689,10 @@ export const updateDraftSources = async (req, res, next) => {
         [snapshot.sourceId, lastBoundary, now]
       )
       : await query(
-        `SELECT COUNT(*)::int AS total FROM post_replies
-         WHERE post_id = $1 AND created_at > $2 AND created_at <= $3`,
+        `SELECT COUNT(*)::int AS total FROM post_replies pr
+         ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
+         WHERE pr.post_id = $1 AND pr.created_at > $2 AND pr.created_at <= $3
+           AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}`,
         [snapshot.sourceId, lastBoundary, now]
       );
     const newItemsCount = countResult.rows[0].total;
@@ -596,7 +717,8 @@ export const updateDraftSources = async (req, res, next) => {
       selectionReason: 'novel',
       createdAt: item.createdAt,
     }));
-    const oldManifest = snapshot.sourceManifest || [];
+    const oldManifest = (await sanitizeSourceItems(snapshot.sourceManifest || [], req.user.id))
+      .filter((item) => item.isAvailable !== false);
     const rootPost = !isDiscussion ? oldManifest.find((item) => item.sourceType === 'post') : null;
     const otherItems = [
       ...oldManifest.filter((item) => item.sourceType !== 'post'),
@@ -621,15 +743,20 @@ export const updateDraftSources = async (req, res, next) => {
     } else {
       const [replies, rootAuthor] = await Promise.all([
         query(
-          `SELECT COUNT(DISTINCT author_id)::int AS contributors
-           FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
+          `SELECT COUNT(DISTINCT pr.author_id)::int AS contributors
+           FROM post_replies pr
+           ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
+           WHERE pr.post_id = $1 AND pr.created_at <= $2
+             AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}`,
           [snapshot.sourceId, now]
         ),
         query('SELECT author_id::text AS id FROM posts WHERE id = $1', [snapshot.sourceId]),
       ]);
       const authorReplied = await query(
-        `SELECT EXISTS (SELECT 1 FROM post_replies
-         WHERE post_id = $1 AND author_id = $2 AND created_at <= $3) AS exists`,
+        `SELECT EXISTS (SELECT 1 FROM post_replies pr
+         ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
+         WHERE pr.post_id = $1 AND pr.author_id = $2 AND pr.created_at <= $3
+           AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}) AS exists`,
         [snapshot.sourceId, rootAuthor.rows[0]?.id, now]
       );
       snapshot.uniqueContributors = replies.rows[0].contributors + (authorReplied.rows[0].exists ? 0 : 1);
@@ -663,7 +790,7 @@ export const updateDraftSources = async (req, res, next) => {
       newContributionsCount: newItemsCount,
       message: `Incorporated ${newItemsCount} new community contributions into the analysis.`,
       updatedAnalysis: analysis,
-      snapshot: presentSnapshot(snapshot),
+      snapshot: await presentSnapshot(snapshot, req.user.id),
     });
   } catch (err) {
     next(err);
@@ -735,8 +862,15 @@ export const getKnowledgeArticles = async (req, res, next) => {
       ),
     ]);
     const total = count.rows[0].total;
+    const safeArticles = await sanitizeSourceReferenceGroups(
+      articles.rows.map((article) => article.sourceReferences),
+      viewerId
+    );
     res.json({
-      articles: articles.rows.map(addExcerpt),
+      articles: articles.rows.map((article, index) => addExcerpt({
+        ...article,
+        sourceReferences: safeArticles[index],
+      })),
       total,
       page,
       totalPages: Math.ceil(total / limit),
@@ -949,7 +1083,14 @@ const getDraft = async (draftId, userId, client = null, lock = false) => {
      ${lock ? 'FOR UPDATE' : ''}`,
     [draftId, userId]
   );
-  return result.rows[0] ?? null;
+  const draft = result.rows[0];
+  if (!draft) return null;
+  draft.sourceReferences = await sanitizeSourceItems(
+    draft.sourceReferences,
+    userId,
+    execute
+  );
+  return draft;
 };
 
 const draftById = async (draftId) => {
@@ -958,7 +1099,10 @@ const draftById = async (draftId) => {
     `SELECT ${draftSelect} FROM knowledge_drafts d WHERE d.id = $1`,
     [draftId]
   );
-  return result.rows[0] ?? null;
+  const draft = result.rows[0];
+  if (!draft) return null;
+  draft.sourceReferences = await sanitizeSourceItems(draft.sourceReferences, draft.authorId);
+  return draft;
 };
 
 export const createIndependentDraft = async (req, res, next) => {
@@ -998,7 +1142,16 @@ export const getUserDrafts = async (req, res, next) => {
        ORDER BY d.updated_at DESC`,
       [req.user.id]
     );
-    res.json({ drafts: result.rows });
+    const safeReferences = await sanitizeSourceReferenceGroups(
+      result.rows.map((draft) => draft.sourceReferences),
+      req.user.id
+    );
+    res.json({
+      drafts: result.rows.map((draft, index) => ({
+        ...draft,
+        sourceReferences: safeReferences[index],
+      })),
+    });
   } catch (err) {
     next(err);
   }
@@ -1037,11 +1190,83 @@ export const getDraftById = async (req, res, next) => {
         )
         : Promise.resolve({ rows: [] }),
     ]);
-    const snapshot = snapshotResult.rows[0] || null;
+    let snapshot = snapshotResult.rows[0] || null;
+    let containsUnavailableSources = false;
     if (snapshot) {
-      snapshot.sourceManifest = (snapshot.sourceManifest || []).map(({ sourceText, ...item }) => item);
+      const sourceManifest = await sanitizeSourceItems(snapshot.sourceManifest || [], req.user.id);
+      containsUnavailableSources = sourceManifest.some((item) => item.isAvailable === false);
+      const metrics = await getAvailableSourceSnapshotMetrics({
+        sourceType: snapshot.sourceType,
+        sourceId: snapshot.sourceId,
+        snapshotBoundaryTime: snapshot.snapshotBoundaryTime,
+        createdAt: snapshot.createdAt,
+        viewerId: req.user.id,
+        includeReplies: snapshot.selectionCriteria?.includeReplies !== false,
+      });
+      const selectedCount = sourceManifest.filter((item) => item.isAvailable !== false).length;
+      const snapshotMetricsChanged = (
+        snapshot.totalEligibleSources !== metrics.totalEligibleSources
+        || snapshot.uniqueContributors !== metrics.uniqueContributors
+        || snapshot.selectedCount !== selectedCount
+      );
+      snapshot = { ...snapshot, ...metrics, selectedCount, sourceManifest };
+      if (snapshotMetricsChanged) {
+        await query(
+          `UPDATE source_snapshots
+           SET total_eligible_sources = $2, unique_contributors = $3,
+               selected_count = $4
+           WHERE id = $1`,
+          [
+            snapshot.id,
+            snapshot.totalEligibleSources,
+            snapshot.uniqueContributors,
+            snapshot.selectedCount,
+          ]
+        );
+      }
     }
-    res.json({ draft, snapshot, analysis: analysisResult.rows[0] || null });
+    let analysis = analysisResult.rows[0] || null;
+    const analysisStatsChanged = analysis && snapshot && (
+      analysis.stats?.totalAnalyzed !== snapshot.totalEligibleSources
+      || analysis.stats?.uniqueContributors !== snapshot.uniqueContributors
+      || analysis.stats?.sampledCount !== snapshot.selectedCount
+    );
+    if (analysis && snapshot && (containsUnavailableSources || analysisStatsChanged)) {
+      const availableManifest = snapshot.sourceManifest.filter(
+        (item) => item.isAvailable !== false
+      );
+      const refreshedAnalysis = await runZeroCostAnalysis({
+        snapshot: { ...snapshot, sourceManifest: availableManifest },
+        rawItems: availableManifest.map((item) => ({
+          ...item,
+          fullBody: item.sourceText || item.contentPreview || '',
+        })),
+      });
+      await query(
+        `UPDATE source_analyses
+         SET stats = $2::jsonb, themes = $3::jsonb,
+             suggested_outline = $4::jsonb, status = $5, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          analysis.id,
+          JSON.stringify(refreshedAnalysis.stats),
+          JSON.stringify(refreshedAnalysis.themes),
+          JSON.stringify(refreshedAnalysis.suggestedOutline),
+          refreshedAnalysis.status,
+        ]
+      );
+      analysis = {
+        ...analysis,
+        stats: refreshedAnalysis.stats,
+        themes: refreshedAnalysis.themes,
+        suggestedOutline: refreshedAnalysis.suggestedOutline,
+        status: refreshedAnalysis.status,
+      };
+    }
+    if (snapshot) {
+      snapshot.sourceManifest = snapshot.sourceManifest.map(({ sourceText, ...item }) => item);
+    }
+    res.json({ draft, snapshot, analysis });
   } catch (err) {
     next(err);
   }
@@ -1420,6 +1645,11 @@ export const restoreArticleVersion = async (req, res, next) => {
       );
       const version = versionResult.rows[0];
       if (!version) return { error: 'Version record not found', status: 404 };
+      const sourceReferences = await sanitizeSourceItems(
+        version.sourceReferences,
+        req.user.id,
+        client.query.bind(client)
+      );
       const body = version.body || [];
       const content = body.filter((block) => block.type !== 'image').map((block) => block.content || '').filter(Boolean).join('\n\n');
       const updated = await client.query(
@@ -1431,7 +1661,7 @@ export const restoreArticleVersion = async (req, res, next) => {
          RETURNING ${articleSelect()}`,
         [
           articleId, version.title, version.subtitle || '', version.summary || '',
-          content, JSON.stringify(body), JSON.stringify(version.sourceReferences || []),
+          content, JSON.stringify(body), JSON.stringify(sourceReferences || []),
         ]
       );
       const updatedArticle = addExcerpt(updated.rows[0]);

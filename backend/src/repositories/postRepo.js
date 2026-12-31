@@ -1,5 +1,9 @@
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, authorizeCircleContentSql, canViewProfileDetailsSql } from './contentAccess.js';
+import {
+  migratedReplyContributionJoinSql,
+  migratedReplyIsInactiveSql,
+} from './migratedReplyPrivacy.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -20,14 +24,21 @@ const postColumns = (viewerParam) => `
 const replyColumns = (viewerParam) => `
   r.id::text AS "id",
   r.post_id::text AS "postId", r.parent_reply_id::text AS "parentReplyId",
-  r.author_id::text AS "authorId",
-  COALESCE(r.author_name, u.display_name) AS "authorName",
-  COALESCE(r.author_initials, u.initials) AS "authorInitials",
-  COALESCE(r.author_color, u.avatar_color) AS "authorColor",
-  r.body, r.migrated_to_contribution_id::text AS "migratedToContributionId",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL ELSE r.author_id::text END AS "authorId",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL
+       ELSE COALESCE(r.author_name, u.display_name) END AS "authorName",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL
+       ELSE COALESCE(r.author_initials, u.initials) END AS "authorInitials",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL
+       ELSE COALESCE(r.author_color, u.avatar_color) END AS "authorColor",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')}
+       THEN 'Earlier contribution removed' ELSE r.body END AS body,
+  r.migrated_to_contribution_id::text AS "migratedToContributionId",
   r.created_at AS "createdAt", r.updated_at AS "updatedAt",
-  u.avatar AS "authorAvatar", u.username AS "authorUsername",
-  CASE WHEN ${canViewProfileDetailsSql('u', viewerParam)} THEN u.headline ELSE NULL END AS "authorHeadline"`;
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL ELSE u.avatar END AS "authorAvatar",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL ELSE u.username END AS "authorUsername",
+  CASE WHEN ${migratedReplyIsInactiveSql('r', 'linked_dc')} THEN NULL
+       WHEN ${canViewProfileDetailsSql('u', viewerParam)} THEN u.headline ELSE NULL END AS "authorHeadline"`;
 
 const assertUuid = (id) => typeof id === 'string' && uuidPattern.test(id);
 
@@ -132,6 +143,7 @@ export const getPostDetail = async (postId, viewerId) => {
     query(
       `SELECT ${replyColumns(2)}
        FROM post_replies r JOIN users u ON u.id = r.author_id
+       ${migratedReplyContributionJoinSql('r', 'linked_dc')}
        WHERE r.post_id = $1
        ORDER BY r.created_at ASC, r.id ASC`,
       [postId, viewerId ?? null]
@@ -238,6 +250,7 @@ export const getPostReplies = async (postId, viewerId) => {
   const result = await query(
     `SELECT ${replyColumns(2)}
      FROM post_replies r JOIN users u ON u.id = r.author_id
+     ${migratedReplyContributionJoinSql('r', 'linked_dc')}
      WHERE r.post_id = $1
      ORDER BY r.created_at ASC, r.id ASC`,
     [postId, viewerId ?? null]
@@ -339,6 +352,7 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
     const replyResult = await client.query(
       `SELECT ${replyColumns(2)}
        FROM post_replies r JOIN users u ON u.id = r.author_id
+       ${migratedReplyContributionJoinSql('r', 'linked_dc')}
        WHERE r.id = $1`,
       [replyId, user.id]
     );

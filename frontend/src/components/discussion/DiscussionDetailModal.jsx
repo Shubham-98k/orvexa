@@ -4,6 +4,11 @@ import Avatar from '../common/Avatar';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import ReportModal from '../common/ReportModal';
+import {
+  canReplyToContribution,
+  getActiveContributionCounts,
+  getChildContributions,
+} from '../../utils/discussionContributions';
 
 const getId = (value) => value?.id || value;
 
@@ -158,7 +163,12 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
       const res = await apiDelete(
         `/discussions/${discussion.id}/contributions/${contributionId}`
       );
-      setContributions((prev) => prev.filter((contribution) => contribution.id !== contributionId));
+      if (!res.contribution) {
+        throw new Error('The removed contribution could not be refreshed.');
+      }
+      setContributions((prev) => prev.map((contribution) => (
+        contribution.id === contributionId ? res.contribution : contribution
+      )));
       const updatedDiscussion = {
         ...discussionData,
         contributionCount: res.contributionCount ?? Math.max(0, contributions.length - 1),
@@ -175,17 +185,14 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
 
   const totalContributions = discussionData.contributionCount !== undefined
     ? discussionData.contributionCount
-    : contributions.length;
+    : getActiveContributionCounts(contributions).contributionCount;
 
   const totalContributors = discussionData.contributorCount !== undefined
     ? discussionData.contributorCount
-    : new Set(contributions.map((c) => c.authorName)).size;
+    : getActiveContributionCounts(contributions).contributorCount;
 
   const ContributionThread = ({ contribution, depth = 0 }) => {
-    const childContributions = contributions.filter((candidate) => {
-      const parentId = candidate.parentContributionId?.id || candidate.parentContributionId;
-      return parentId?.toString() === contribution.id.toString();
-    });
+    const childContributions = getChildContributions(contributions, contribution.id);
 
     return (
       <div style={{ marginLeft: depth > 0 ? `${Math.min(depth, 3) * 18}px` : 0 }} className="space-y-2">
@@ -274,17 +281,19 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           ) : (
             <p className="text-xs text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line">{contribution.body}</p>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setReplyingToContribution(contribution);
-              setInputBody('');
-              requestAnimationFrame(() => contributionInputRef.current?.focus());
-            }}
-            className="text-[10.5px] font-bold text-[#3f5ce8] dark:text-indigo-400 hover:text-[#324ecc]"
-          >
-            Reply
-          </button>
+          {canReplyToContribution(contribution) && (
+            <button
+              type="button"
+              onClick={() => {
+                setReplyingToContribution(contribution);
+                setInputBody('');
+                requestAnimationFrame(() => contributionInputRef.current?.focus());
+              }}
+              className="text-[10.5px] font-bold text-[#3f5ce8] dark:text-indigo-400 hover:text-[#324ecc]"
+            >
+              Reply
+            </button>
+          )}
         </div>
         {childContributions.map((child) => (
           <ContributionThread key={child.id} contribution={child} depth={depth + 1} />

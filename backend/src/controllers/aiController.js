@@ -1,6 +1,11 @@
 import { query } from '../db/client.js';
 import { accessibleContentSql } from '../repositories/contentAccess.js';
 import {
+  migratedReplyContributionJoinSql,
+  migratedReplyIsAvailableSql,
+} from '../repositories/migratedReplyPrivacy.js';
+import { getAvailableSourceSnapshotMetrics } from '../repositories/sourceSnapshotMetrics.js';
+import {
   AIServiceError,
   aiAssist,
   aiDraftArticle,
@@ -107,6 +112,13 @@ async function loadSourceContext(draft, userId) {
       status: 403,
     });
   }
+  const currentMetrics = await getAvailableSourceSnapshotMetrics({
+    sourceType: snapshot.sourceType,
+    sourceId: snapshot.sourceId,
+    snapshotBoundaryTime: snapshot.snapshotBoundaryTime,
+    viewerId: userId,
+    includeReplies: snapshot.selectionCriteria?.includeReplies !== false,
+  });
   const manifest = snapshot.selectionCriteria?.includeReplies === false
     ? []
     : (snapshot.sourceManifest || [])
@@ -134,8 +146,11 @@ async function loadSourceContext(draft, userId) {
     const active = await query(
       `SELECT pr.id::text AS id
        FROM post_replies pr JOIN posts p ON p.id = pr.post_id
+       ${migratedReplyContributionJoinSql('pr', 'linked_dc')}
        WHERE pr.id = ANY($1::uuid[]) AND pr.post_id = $2
-         AND p.status = 'published' AND ${accessibleContentSql('p', 3)}`,
+         AND p.status = 'published'
+         AND ${migratedReplyIsAvailableSql('pr', 'linked_dc')}
+         AND ${accessibleContentSql('p', 3)}`,
       [sourceIds, snapshot.sourceId, userId]
     );
     for (const row of active.rows) activeIds.add(row.id);
@@ -166,8 +181,8 @@ async function loadSourceContext(draft, userId) {
   return {
     sourceType: snapshot.sourceType,
     sourceTitle: snapshot.sourceTitle || root.title || 'Community source',
-    totalEligibleSources: snapshot.totalEligibleSources,
-    uniqueContributors: snapshot.uniqueContributors,
+    totalEligibleSources: currentMetrics.totalEligibleSources,
+    uniqueContributors: currentMetrics.uniqueContributors,
     includedItems: usedItems,
     snapshotBoundaryTime: snapshot.snapshotBoundaryTime,
     content: sourceText,
