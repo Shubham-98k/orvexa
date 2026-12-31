@@ -7,9 +7,11 @@ import { useAuth } from '../../hooks/useAuth';
 
 export default function PostCard({
   post,
+  circleActions,
   onPostUpdated,
   onPostDeleted,
   initialCommentsOpen = false,
+  initialReplies = null,
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -18,7 +20,7 @@ export default function PostCard({
   const activeOverride = override?.id === post.id ? override : null;
 
   const [commentsOpen, setCommentsOpen] = useState(initialCommentsOpen);
-  const [replies, setReplies] = useState(null);
+  const [replies, setReplies] = useState(initialReplies);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
@@ -208,21 +210,6 @@ export default function PostCard({
     }
   };
 
-  const handleSynthesizeKnowledge = async () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    try {
-      const res = await apiPost(`/posts/${post.id}/knowledge-drafts`, {});
-      if (res?.draft?.id) {
-        navigate(`/knowledge/studio/${res.draft.id}`);
-      }
-    } catch (err) {
-      setActionError(err.message || 'Could not start Knowledge draft.');
-    }
-  };
-
   const inlinePanel =
     panelMode === 'edit' ? (
       <form
@@ -357,6 +344,7 @@ export default function PostCard({
         <p className="mb-2 text-xs text-red-600" role="alert">{actionError}</p>
       )}
       <LanternFeedItem
+      circleActions={circleActions}
       itemId={post.id}
       targetType="post"
       circleId={post.circleId}
@@ -397,7 +385,6 @@ export default function PostCard({
         setActionError('');
         setPanelMode((m) => (m === 'convert' ? null : 'convert'));
       }}
-      onSynthesizeKnowledge={handleSynthesizeKnowledge}
       inlinePanel={inlinePanel}
       inlineComments={
         commentsOpen ? (

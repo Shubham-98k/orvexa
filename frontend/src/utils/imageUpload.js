@@ -1,7 +1,13 @@
-import { apiRequest } from '../api/client';
+import { apiPatch, apiRequest } from '../api/client';
 
 export const objectMediaEnabled = (import.meta.env.DEV && import.meta.env.MODE === 'development') ||
   (import.meta.env.MODE === 'staging' && import.meta.env.VITE_R2_MEDIA === 'true');
+
+export async function uploadProfilePhoto(file) {
+  const { url } = await uploadOriginal(file, '/media/avatar');
+  if (!url?.startsWith('/media/avatar/')) throw new Error('Profile photo storage is unavailable.');
+  return apiPatch('/users/me', { avatar: url });
+}
 
 export function uploadOriginal(file, endpoint) {
   if (!SUPPORTED_IMAGE_TYPES.has(file.type)) throw new Error('Choose a JPG, PNG, or WebP image.');

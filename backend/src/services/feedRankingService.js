@@ -11,21 +11,17 @@ export function calculateTrendingScore(item, type) {
 
   let rawEngagement = 0;
   if (type === 'discussion') {
-    const votes = Math.max(item.votes || 0, Array.isArray(item.voters) ? item.voters.length : 0);
+    const votes = item.votes ?? item.voters?.length ?? 0;
     const contributions = item.commentsCount || 0;
     const contributors = item.contributorsCount || 0;
     rawEngagement = votes * 2.0 + contributions * 3.0 + contributors * 1.5;
   } else if (type === 'post') {
-    const likes = Math.max(item.likeCount || 0, Array.isArray(item.likes) ? item.likes.length : 0);
+    const likes = item.likeCount ?? item.likes?.length ?? 0;
     const comments = item.commentsCount || item.commentCount || 0;
     rawEngagement = likes * 1.5 + comments * 2.5;
   } else if (type === 'knowledge') {
-    const helpful = Math.max(
-      item.helpfulCount || 0,
-      item.helpfulVotes || 0,
-      Array.isArray(item.helpfulVoters) ? item.helpfulVoters.length : 0
-    );
-    const saves = Math.max(item.savesCount || 0, item.saveCount || 0);
+    const helpful = item.helpfulCount ?? item.helpfulVotes ?? item.helpfulVoters?.length ?? 0;
+    const saves = item.savesCount ?? item.saveCount ?? 0;
     rawEngagement = helpful * 2.0 + saves * 3.0;
   }
 
@@ -48,18 +44,14 @@ export function calculateForYouScore(item, type, followedUserIdsSet) {
 
   let engagementScore = 0;
   if (type === 'discussion') {
-    const votes = Math.max(item.votes || 0, Array.isArray(item.voters) ? item.voters.length : 0);
+    const votes = item.votes ?? item.voters?.length ?? 0;
     const contributions = item.commentsCount || 0;
     engagementScore = votes * 1.5 + contributions * 2.0;
   } else if (type === 'post') {
-    const likes = Math.max(item.likeCount || 0, Array.isArray(item.likes) ? item.likes.length : 0);
+    const likes = item.likeCount ?? item.likes?.length ?? 0;
     engagementScore = likes * 1.5;
   } else if (type === 'knowledge') {
-    const helpful = Math.max(
-      item.helpfulCount || 0,
-      item.helpfulVotes || 0,
-      Array.isArray(item.helpfulVoters) ? item.helpfulVoters.length : 0
-    );
+    const helpful = item.helpfulCount ?? item.helpfulVotes ?? item.helpfulVoters?.length ?? 0;
     engagementScore = helpful * 2.0;
   }
 
@@ -75,12 +67,12 @@ export function normalizeFeedItem(item, type, currentUser) {
   const createdAt = item.createdAt;
 
   if (type === 'discussion') {
-    const votes = Math.max(item.votes || 0, Array.isArray(item.voters) ? item.voters.length : 0);
+    const votes = item.votes ?? item.voters?.length ?? 0;
     const contributions = item.commentsCount || 0;
     const contributors = item.contributorsCount || 0;
-    const viewerVote = currentUser && Array.isArray(item.voters)
+    const viewerVote = item.viewerVote ?? (currentUser && Array.isArray(item.voters)
       ? (item.voters.some((v) => v.toString() === currentUser.id.toString()) ? 1 : 0)
-      : 0;
+      : 0);
 
     return {
       id,
@@ -122,7 +114,7 @@ export function normalizeFeedItem(item, type, currentUser) {
   }
 
   if (type === 'post') {
-    const likes = Math.max(item.likeCount || 0, Array.isArray(item.likes) ? item.likes.length : 0);
+    const likes = item.likeCount ?? item.likes?.length ?? 0;
     const hasLiked = currentUser && Array.isArray(item.likes)
       ? item.likes.some((l) => l.toString() === currentUser.id.toString())
       : false;
@@ -160,12 +152,8 @@ export function normalizeFeedItem(item, type, currentUser) {
   }
 
   if (type === 'knowledge') {
-    const helpful = Math.max(
-      item.helpfulCount || 0,
-      item.helpfulVotes || 0,
-      Array.isArray(item.helpfulVoters) ? item.helpfulVoters.length : 0
-    );
-    const saves = Math.max(item.savesCount || 0, item.saveCount || 0);
+    const helpful = item.helpfulCount ?? item.helpfulVotes ?? item.helpfulVoters?.length ?? 0;
+    const saves = item.savesCount ?? item.saveCount ?? 0;
     const hasVotedHelpful = currentUser && Array.isArray(item.helpfulVoters)
       ? item.helpfulVoters.some((v) => v.toString() === currentUser.id.toString())
       : Boolean(item.hasVotedHelpful);
@@ -175,6 +163,7 @@ export function normalizeFeedItem(item, type, currentUser) {
       id: item.id,
       type: 'knowledge',
       contentType: 'knowledge',
+      commentCount: item.commentCount ?? 0,
       title: item.title,
       excerpt: item.excerpt || (item.body ? (typeof item.body === 'string' ? item.body.slice(0, 180) + '...' : '') : ''),
       summary: item.summary || item.excerpt || '',
@@ -183,8 +172,8 @@ export function normalizeFeedItem(item, type, currentUser) {
       body: item.body,
       category: item.category || 'Article',
       tags: item.tags || [],
-      readTimeMinutes: item.readTimeMinutes || 4,
-      readTime: item.readTime || `${item.readTimeMinutes || 4} min read`,
+      readTimeMinutes: item.readTimeMinutes ?? null,
+      readTime: item.readTime || (item.readTimeMinutes ? `${item.readTimeMinutes} min read` : null),
       createdAt,
       authorId: item.authorId,
       authorName: item.authorName,

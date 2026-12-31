@@ -209,10 +209,17 @@ const run = async () => {
     const nonFollowerId = nonFollowerInsert.rows[0].id;
     createdUserIds.push(nonFollowerId);
 
-    await query(
-      `INSERT INTO user_followers (follower_id, following_id) VALUES ($1, $2)`,
-      [followerId, ownerId]
-    );
+    const assertFollowCounts = async (expected) => {
+      const { rows } = await query(
+        `SELECT owner.followers_count, viewer.following_count
+         FROM users owner CROSS JOIN users viewer WHERE owner.id = $1 AND viewer.id = $2`,
+        [ownerId, followerId]
+      );
+      assert.deepEqual(rows[0], { followers_count: expected, following_count: expected });
+    };
+    await assertFollowCounts(0);
+    assert.deepEqual(await toggleUserFollow(followerId, ownerId), { isFollowing: true, followersCount: 1 });
+    await assertFollowCounts(1);
 
     const postInsert = await query(
       `INSERT INTO posts (author_id, title, body, visibility, status)
@@ -267,7 +274,8 @@ const run = async () => {
 
     // 3. FOLLOWERS-ONLY profile visibility AFTER unfollowing
     const unfollowResult = await toggleUserFollow(followerId, ownerId);
-    assert.equal(unfollowResult.isFollowing, false);
+    assert.deepEqual(unfollowResult, { isFollowing: false, followersCount: 0 });
+    await assertFollowCounts(0);
     await assertProfileVisibility({
       ownerId,
       ownerUsername,

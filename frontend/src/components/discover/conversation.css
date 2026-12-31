@@ -1,0 +1,18 @@
+.conversation {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-x: clip;
+  padding: 0.5rem clamp(1rem, 3vw, 1.5rem) 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+.conversation button:enabled { cursor: pointer; }
+.conversation article { scroll-margin: 84px 0 104px; }
+:root:not(.dark) .conversation {
+  --surface-2: #f3f5f7;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 4%);
+}
+.lantern-comments-drawer { margin-top: 1rem; }
+.lantern-comments-drawer + .lantern-post { margin-top: 1.5rem; }

@@ -179,7 +179,7 @@ export default function KnowledgeView() {
             <span className="bg-white/25 text-white text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded">
               FEATURED PUBLICATION
             </span>
-            <span className="text-xs text-[#e0e5ff] font-semibold">{featuredArticle.readTime || '5 min read'}</span>
+            <span className="text-xs text-[#e0e5ff] font-semibold">{featuredArticle.readTime}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-snug">
             {featuredArticle.title}

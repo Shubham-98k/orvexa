@@ -1,3 +1,4 @@
+import { usePageState } from '../hooks/usePageHistory';
 import MediaImage from '../components/common/MediaImage';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
@@ -26,7 +27,7 @@ export default function CircleDetailView() {
   const { onOpenCreate, showToast, feedLayout } = useOutletContext();
   const grid = feedLayout === 'grid';
   const [panel, setPanel] = useState(null);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = usePageState('filter', 'all');
   const [feedRevision, setFeedRevision] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const { user } = useAuth();
@@ -34,7 +35,7 @@ export default function CircleDetailView() {
   const [searchParams, setSearchParams] = useSearchParams();
   const inviteToken = searchParams.get('invite');
   const [circleState, setCircleState] = useState({ circleId: null, circle: null, error: '' });
-  const [tab, setTab] = useState('Home');
+  const [tab, setTab] = usePageState('tab', 'Home');
   const [reportedPost, setReportedPost] = useState(null);
   const [tabState, setTabState] = useState({ circleId: null, tab: null, data: null, error: '' });
   const [announcementTitle, setAnnouncementTitle] = useState('');
@@ -362,23 +363,8 @@ export default function CircleDetailView() {
     }
   };
 
-  const handleReportContent = async (targetType, targetId) => {
-    const reason = window.prompt(`Why are you reporting this ${targetType}?`);
-    if (!reason?.trim()) return;
-    try {
-      await apiPost(`/circles/${circle.id}/reports`, {
-        targetType,
-        targetId,
-        reason: reason.trim(),
-      });
-      showToast('Content reported to Circle moderators.');
-    } catch (requestError) {
-      showToast(requestError.message || 'Unable to report this content.');
-    }
-  };
-
   const handleModerateDelete = async (contentType, contentId) => {
-    const reason = window.prompt(`Why are you removing this ${contentType}?`);
+    const reason = window.prompt(`This hides the ${contentType} everywhere it appears. Enter a moderation reason to continue.`);
     if (!reason?.trim()) return;
     try {
       await apiPost(`/circles/${circle.id}/moderation/content/${contentType}/${contentId}/delete`, { reason: reason.trim() });
@@ -613,10 +599,18 @@ export default function CircleDetailView() {
     all: data.totals.posts + data.totals.discussions + data.totals.knowledge,
   };
   const keys = filter === 'all' ? ['posts', 'discussions', 'knowledge'] : [filter];
-  const items = keys.flatMap(key => tab === 'Home' ? data?.[key] || [] : [])
+  const featured = new Map((data?.featured || []).map(entry => [`${entry.contentType}-${entry.contentId}`, entry]));
+  const pinned = [...featured.values()].filter(entry =>
+    filter === 'all' || filter === (entry.contentType === 'knowledge' ? 'knowledge' : entry.contentType + 's')
+  );
+  const recent = keys.flatMap(key => tab === 'Home' ? data?.[key] || [] : [])
     .sort((a, b) => Date.parse(b.publishedAt || b.createdAt) - Date.parse(a.publishedAt || a.createdAt))
     .slice(0, (data?.page ?? 1) * (data?.limit ?? 12));
 
+  const items = [
+    ...pinned.map(entry => entry.content),
+    ...recent.filter(item => !featured.has(`${item.type}-${item.id}`)),
+  ];
   const hasMore = counts?.[filter] > items.length;
 
   const loadMore = async () => {
@@ -774,24 +768,24 @@ export default function CircleDetailView() {
         <section className={`space-y-4 ${tab === 'Home' && !grid ? 'max-w-[596px] mx-auto' : ''}`}>
           {tab === 'Home' && (
             <>
-              {(data?.featured || []).length > 0 && (
-                <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 p-4">
-                  <h2 className="text-sm font-bold text-[#17213f] dark:text-white">Featured in this Circle</h2>
+              {isManager(circle.role) && featured.size > 1 && (
+                <details className="text-xs text-[var(--ink-2)]">
+                  <summary className="cursor-pointer font-semibold">Manage featured items ({data.featured.length})</summary>
                   <div className="mt-2 space-y-2">
                     {data.featured.map((item, index) => (
                       <div key={item.id} className="flex items-start gap-2">
                         <div className="min-w-0 flex-1">
-                          <CircleCard item={item.content} onPostUpdated={handlePostUpdated} />
+                          <p className="truncate">{item.content.title || item.content.summary || item.content.authorName || item.contentType}</p>
                         </div>
-                        {isManager(circle.role) && <div className="flex shrink-0 flex-col gap-1">
+                        <div className="flex shrink-0 gap-1">
                           <button disabled={index === 0} onClick={() => handleFeaturedOrder(data.featured, index, -1)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] disabled:opacity-40">↑</button>
                           <button disabled={index === data.featured.length - 1} onClick={() => handleFeaturedOrder(data.featured, index, 1)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] disabled:opacity-40">↓</button>
-                          <button onClick={() => handleUnfeature(item.id)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] text-red-600">Remove</button>
-                        </div>}
+                          <button onClick={() => handleUnfeature(item.id)} className="rounded bg-white dark:bg-slate-800 px-2 py-1 text-[10px] text-red-600">Unfeature</button>
+                        </div>
                       </div>
                     ))}
                   </div>
-                </div>
+                </details>
               )}
               {panel === 'announcement' && circle.joined && isModerator(circle.role) && (
                 <form onSubmit={handleAnnouncement} className="rounded-2xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
@@ -807,18 +801,30 @@ export default function CircleDetailView() {
               {announcements.filter(item => !item.pinned).map(renderAnnouncement)}
               {!error && (
                 <div className={grid ? 'lantern-grid' : 'lantern-feed space-y-6'}>
-                  {items.map(item => (
-                    <div key={`${item.type}-${item.id}`} className="flex min-w-0 flex-col gap-2">
-                      <CircleCard item={item} onPostUpdated={handlePostUpdated} />
-                      {circle.joined && (
-                        <div className="flex flex-wrap gap-3 px-2 text-[11px] font-bold">
-                          {isManager(circle.role) && <button onClick={() => handleFeature(item.type, item.id)} className="text-(--accent-ink) hover:underline">Feature in Circle</button>}
-                          <button onClick={() => handleReportContent(item.type, item.id)} className="text-(--muted) hover:underline">Report</button>
-                          {isModerator(circle.role) && <button onClick={() => handleModerateDelete(item.type, item.id)} className="text-red-700 dark:text-red-300 hover:underline">Remove</button>}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                  {items.map(item => {
+                    const key = `${item.type}-${item.id}`;
+                    const entry = featured.get(key);
+                    const circleActions = {
+                      ownContent: user?.id === item.authorId,
+                      featured: Boolean(entry),
+                      onFeature: circle.joined && isManager(circle.role)
+                        ? () => entry ? handleUnfeature(entry.id) : handleFeature(item.type, item.id)
+                        : null,
+                      onRemove: circle.joined && isModerator(circle.role)
+                        ? () => handleModerateDelete(item.type, item.id)
+                        : null,
+                    };
+                    return (
+                      <div key={key} className="relative min-w-0 focus-within:z-10 [&>.lantern-post]:h-full">
+                        <CircleCard item={item} onPostUpdated={handlePostUpdated} circleActions={circleActions} />
+                        {entry && (
+                          <span className="absolute -top-2.5 right-5 flex items-center gap-1 rounded-full bg-sky-600 text-white px-2 py-1 text-[10px] font-bold">
+                            <Pin size={12} />Featured
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               {!error && !items.length && <EmptyState text={`No ${filter === 'all' ? 'contributions' : filter} yet.`} />}
@@ -1011,16 +1017,17 @@ function CircleMenu({ label, trigger, compact, children }) {
   );
 }
 
-function CircleCard({ item, onPostUpdated }) {
+function CircleCard({ item, onPostUpdated, circleActions }) {
   const navigate = useNavigate();
   if (item.type === 'discussion') {
-    return <DiscussionCard discussion={item} onOpenDetail={() => navigate(`/discussions/${item.id}`)} />;
+    return <DiscussionCard circleActions={circleActions} discussion={item} onOpenDetail={() => navigate(`/discussions/${item.id}`)} />;
   }
   if (item.type === 'knowledge') {
-    return <KnowledgeCard article={item} onOpenReader={() => navigate(`/knowledge/${item.id}`)} />;
+    return <KnowledgeCard circleActions={circleActions} article={item} onOpenReader={() => navigate(`/knowledge/${item.id}`)} />;
   }
   return (
     <PostCard
+      circleActions={circleActions}
       post={item}
       onPostUpdated={onPostUpdated}
       onPostDeleted={id => onPostUpdated({ id, status: 'deleted' })}

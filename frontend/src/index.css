@@ -2277,3 +2277,98 @@ input[type="file"]::file-selector-button {
     display: none;
   }
 }
+
+.comment-target:target,
+.comment-target:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  box-shadow: 0 0 0 7px var(--accent-soft);
+  scroll-margin-block: 6rem;
+}
+
+/* Give long-form readers a white page against the warm feed background. */
+:root:not(.dark) .reader-page {
+  --surface-2: #f3f5f7;
+  --border-strong: #d5dbe1;
+}
+
+:root:not(.dark) .reader-page:not(.discussion-reader) {
+  margin-top: 12px;
+  padding: clamp(16px, 2.2vw, 32px);
+}
+
+:root:not(.dark) .reader-page:not(.discussion-reader),
+:root:not(.dark) .discussion-reader > :is(article, #contributions) {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 4%);
+}
+
+:root:not(.dark) .reader-page :is(textarea, input) {
+  color: var(--ink);
+}
+
+:root:not(.dark) .reader-page :is(textarea, input)::placeholder {
+  color: var(--muted);
+}
+
+/* The stem spans just the parent's text. Each child draws its own elbow
+   and extends the vertical line only if it has a following sibling. */
+.reply-node {
+  position: relative;
+  padding-top: 1rem;
+}
+
+.reply-stem {
+  position: absolute;
+  inset: 2.25rem auto 0 .5rem;
+  width: 1rem;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat;
+}
+
+button.reply-stem:hover {
+  --border-strong: var(--accent);
+}
+
+.reply-branch {
+  --indent: 2.5rem;
+  padding-left: var(--indent);
+}
+
+.reply-branch > .reply-node::before,
+.reply-branch > .reply-node:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: calc(1rem - var(--indent));
+  top: 0;
+  height: 2rem;
+  width: calc(var(--indent) - 1.25rem);
+  border-left: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  border-bottom-left-radius: 10px;
+  pointer-events: none;
+}
+
+.reply-branch > .reply-node:not(:last-child)::after {
+  top: 1.25rem;
+  bottom: 0;
+  width: 0;
+  height: auto;
+  border-bottom: none;
+  border-radius: 0;
+}
+
+@media (max-width: 640px) {
+  .reply-branch { --indent: 1.625rem; }
+}
+
+.reader-page {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Discussion stems start in the body row, below the avatar row. */
+button.reply-stem {
+  top: .25rem;
+}

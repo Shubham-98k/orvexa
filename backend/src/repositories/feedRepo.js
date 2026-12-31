@@ -32,7 +32,7 @@ const feedStatements = {
       d.title, d.body, d.image_url AS "imageUrl", d.category, d.tags, d.visibility,
       d.status, d.votes, d.comments_count AS "commentsCount",
       d.contributors_count AS "contributorsCount", d.created_at AS "createdAt",
-      EXISTS (SELECT 1 FROM discussion_votes dv WHERE dv.discussion_id = d.id AND dv.user_id = $1) AS "viewerVoted"
+      COALESCE((SELECT direction FROM discussion_votes dv WHERE dv.discussion_id = d.id AND dv.user_id = $1), 0) AS "viewerVote"
     `,
     sortColumn: 'd.created_at',
   },
@@ -50,7 +50,7 @@ const feedStatements = {
       k.cover_image AS "coverImage", k.format, k.category, k.topics, k.tags,
       k.visibility, k.status, k.read_time AS "readTime",
       k.reading_time_minutes AS "readTimeMinutes",
-      k.helpful_votes AS "helpfulCount", k.save_count AS "savesCount",
+      (SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.helpful_votes AS "helpfulCount", k.save_count AS "savesCount",
       k.published_at AS "createdAt",
       EXISTS (
         SELECT 1 FROM knowledge_helpful_votes khv
@@ -92,7 +92,7 @@ export const getFeedContent = async (type, viewerId, { authorIds = null, limit }
   return result.rows.map((row) => ({
     ...row,
     ...(type === 'post' ? { likes: row.viewerLiked ? [viewerId] : [] } : {}),
-    ...(type === 'discussion' ? { voters: row.viewerVoted ? [viewerId] : [] } : {}),
+    ...(type === 'discussion' ? { voters: row.viewerVote === 1 ? [viewerId] : [] } : {}),
     ...(type === 'knowledge' ? { helpfulVoters: row.viewerVotedHelpful ? [viewerId] : [] } : {}),
   }));
 };
@@ -108,7 +108,7 @@ export const getFeedItemExtras = async (items, viewerId) => {
     postIds.length
       ? query(
         `SELECT post_id::text AS id, COUNT(*)::int AS count
-         FROM post_replies WHERE post_id = ANY($1::uuid[])
+         FROM visible_post_replies WHERE post_id = ANY($1::uuid[])
          GROUP BY post_id`,
         [postIds]
       )
