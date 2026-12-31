@@ -1,37 +1,20 @@
+import VoteControls from '../discussion/VoteControls';
 import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import LanternFeedItem from './LanternFeedItem';
 import { apiPost } from '../../api/client';
 
-export default function DiscussionCard({ discussion, onOpenDetail }) {
+export default function DiscussionCard({ discussion, onOpenDetail, circleActions }) {
   const navigate = useNavigate();
   const [override, setOverride] = useState(null);
   const activeOverride = override?.id === discussion.id ? override : null;
 
-  const votes = activeOverride?.votes ?? (discussion.votes || discussion.voteCount || 0);
-  const voted = activeOverride?.voted ?? Boolean(discussion.hasUpvoted || discussion.voted);
   const saved = activeOverride?.saved ?? Boolean(discussion.isSaved || discussion.saved);
-
-  const handleUpvote = async () => {
-    try {
-      const res = await apiPost(`/discussions/${discussion.id}/upvote`, {});
-      const newVotes = res.voteCount !== undefined ? res.voteCount : res.votes;
-      const nextVoted = Boolean(res.hasUpvoted || res.viewerVote === 1);
-      setOverride({ id: discussion.id, votes: newVotes, voted: nextVoted, saved });
-    } catch {
-      setOverride({
-        id: discussion.id,
-        votes: voted ? Math.max(0, votes - 1) : votes + 1,
-        voted: !voted,
-        saved,
-      });
-    }
-  };
 
   const handleSave = async () => {
     try {
       const res = await apiPost(`/discussions/${discussion.id}/save`, {});
-      setOverride({ id: discussion.id, votes, voted, saved: Boolean(res?.saved) });
+      setOverride({ id: discussion.id, saved: Boolean(res?.saved) });
     } catch {
       // Keep the last confirmed server state; a failed request is not a toggle.
     }
@@ -44,6 +27,7 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
 
   return (
     <LanternFeedItem
+      circleActions={circleActions}
       itemId={discussion.id}
       targetType="discussion"
       circleId={discussion.circleId}
@@ -57,13 +41,11 @@ export default function DiscussionCard({ discussion, onOpenDetail }) {
       badgeLabel={discussion.category || 'Discussion'}
       title={discussion.title}
       body={discussion.body}
-      likeCount={votes}
-      isLiked={voted}
+      voteControls={<VoteControls key={discussion.id} discussionId={discussion.id} item={discussion} compact />}
       commentCount={contributionCount}
       isSaved={saved}
       onOpenDetail={() => onOpenDetail?.(discussion)}
       onComment={() => navigate(`/discussions/${discussion.id}#contributions`)}
-      onLike={handleUpvote}
       onSave={handleSave}
     />
   );
