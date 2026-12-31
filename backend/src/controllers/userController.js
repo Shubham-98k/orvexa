@@ -121,7 +121,14 @@ export async function updateProfile(req, res) {
     if (displayName !== undefined) updates.displayName = displayName.trim().slice(0, 80);
     if (headline !== undefined) updates.headline = headline.trim().slice(0, 120);
     if (bio !== undefined) updates.bio = bio.trim().slice(0, 500);
-    if (avatar !== undefined) updates.avatar = avatar;
+    if (avatar !== undefined) {
+      const prefix = `/media/avatar/${req.user.id}/`;
+      if (avatar !== '' && (typeof avatar !== 'string' || !avatar.startsWith(prefix) ||
+          !/^[a-f0-9-]{36}\.(jpeg|png|webp)$/.test(avatar.slice(prefix.length)))) {
+        return res.status(400).json({ error: 'Upload your profile photo to media storage first.' });
+      }
+      updates.avatar = avatar;
+    }
 
     const user = await updateUserProfile(req.user.id, updates);
     if (!user) return res.status(404).json({ error: 'User not found' });

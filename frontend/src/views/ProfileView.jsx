@@ -12,7 +12,7 @@ import { useAuth } from '../hooks/useAuth';
 import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
 import { useDispatch } from 'react-redux';
 import { updateCurrentUser } from '../store/slices/authSlice';
-import { prepareImageFile } from '../utils/imageUpload';
+import { uploadProfilePhoto } from '../utils/imageUpload';
 import { Camera, Pin, Edit3, Check, UserPlus, UserCheck, Shield, MessagesSquare } from 'lucide-react';
 
 export default function ProfileView() {
@@ -140,8 +140,7 @@ export default function ProfileView() {
     if (!file) return;
     setUploading(true);
     try {
-      const avatar = await prepareImageFile(file, { kind: 'avatar', maxDimension: 512 });
-      const updated = await apiPatch('/users/me', { avatar });
+      const updated = await uploadProfilePhoto(file);
       dispatch(updateCurrentUser({ avatar: updated.avatar }));
       if (activeUsernameRef.current !== effectiveUsername) return;
       setProfileData(prev => ({ ...prev, avatar: updated.avatar }));
