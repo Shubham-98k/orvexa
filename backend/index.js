@@ -12,7 +12,6 @@ import {
   getAuthorizedConversation,
   getConversationRecipients,
 } from './src/repositories/messageRepo.js';
-import { seedDatabase } from './src/seeds/seedSql.js';
 
 const PORT = process.env.PORT || 5001;
 const server = http.createServer(app);
@@ -92,7 +91,6 @@ io.on('connection', (socket) => {
 
 const startServer = async () => {
   await query('SELECT 1');
-  if (process.env.SEED_DEMO_DATA === 'true') await seedDatabase();
 
   const refreshInventory = () => reconcileMedia().catch(err => {
     console.error('[media] inventory unavailable', err.media ? err.message : err.name);
@@ -108,7 +106,7 @@ const startServer = async () => {
 };
 
 startServer().catch(async (error) => {
-  console.error('[Startup] Failed to initialize PostgreSQL or seed data:', error);
+  console.error('[Startup] Failed to initialize PostgreSQL:', error);
   try {
     await closePool();
   } catch (closeError) {

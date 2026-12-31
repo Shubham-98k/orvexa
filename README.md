@@ -236,6 +236,74 @@ Open [Orvexa](http://localhost:5173) and check [Express health](http://localhost
 
 Stop Docker services with `docker compose down`. The `pgdata` and `miniodata` volumes persist. **Adding `-v` deletes both local database records and uploaded files.**
 
+### Optional local community for development
+
+A seed is a script that inserts fictional users and activity into **your own Docker database**. Use it to try a busy feed, trace a conversation into a guide, or test another role. You can skip it and use normal signup for a fresh account. Starting Express or running migrations never starts the seed.
+
+#### Existing interns
+
+Keep your existing checkout, Docker volumes, accounts, and `backend/.env`. After pulling the changes, run these commands from the repository root.
+
+```sh
+docker compose up -d
+docker compose run --rm migrate up
+docker compose run --rm migrate status
+```
+
+Wait for `Pending: 0` and restart Express if it was running. **No reset is needed.** Do not run `docker compose down -v`. The discussion migration removes the separate heart reactions on discussion replies. Upvotes and downvotes stay intact. Back up any historical hearts you need before migrating. Run the optional seed again after migrating to add the new threaded conversations to existing demo content. The counter migration recalculates follower, following and discussion totals from the relationships and replies already in PostgreSQL. Smaller totals are expected on an older installation with inflated counts.
+
+Your previous logins and content stay in place. The old login-page password list and automatic startup seed are gone. You can remove `SEED_DEMO_DATA` and `DEMO_ACCOUNTS_ENABLED` from your local environment. Both old npm seed commands still work. Continue to **Preview and install** only if you want the additional community.
+
+#### New interns
+
+Follow **Local development** above to install dependencies, copy the two environment templates, and start Docker. Check `docker compose run --rm migrate status` from the repository root. When it shows zero pending migrations, create your own account. **The first signup on an empty database becomes a local admin.** Sign up before seeding if you want that role on your own account. If you seed first, you can still sign up as a regular member and use the demo admin below for staff testing. Each developer has their own copy of the data.
+
+#### Preview and install
+
+Check these settings in your ignored `backend/.env`. Keep the other settings from the template.
+
+```dotenv
+NODE_ENV=development
+APP_ENV=development
+DATABASE_URL=postgres://dev:dev@localhost:5432/orvexa_dev?sslmode=disable
+DIRECT_URL=postgres://dev:dev@localhost:5432/orvexa_dev?sslmode=disable
+```
+
+From the repository root, preview the inserts in a transaction that rolls back. The preview creates no password file.
+
+```sh
+npm run seed:demo:dry-run --prefix backend
+```
+
+To keep the data, run the following command once.
+
+```sh
+npm run seed:demo --prefix backend
+```
+
+Inside `backend/`, the same commands are `npm run seed:demo:dry-run` and `npm run seed:demo`. Refresh the app after the command finishes. No new dependency or separate database service is required.
+
+- The script checks both development flags, both local URLs and the PostgreSQL cluster identifier of the running Compose `db` service. Keep Docker running. If refused, compare the local environment with `backend/.env.example`, check for exported shell overrides, and run `docker compose ps`. Never point the script at Neon, staging or production.
+- An unchanged rerun prints an empty set of additions. The script skips existing fixture identities and content. It does not reset passwords, replay follows on existing accounts, restore dismissed notifications, or replace edits. If setup fails, PostgreSQL rolls back the transaction. Resolve the error and rerun the same command.
+- A fresh run adds 28 people, 10 circles, 60 published posts, 30 discussions, 20 guides and articles, and one removed post for appeal testing. Counts come from inserted relationships, votes, likes, replies and saves. Activity is dated relative to the first run. There is no background simulator.
+- Photos are fixed [Unsplash](https://unsplash.com/) links. The browser needs internet access to display them. The seed writes no files to MinIO. Use an actual upload when testing storage.
+
+#### Sign in and explore
+
+Open [Log in](http://localhost:5173/login) on the local Vite dev server. Expand **Test accounts**, search by name, role or circle, and click a row to sign in. Log out to choose another account. The picker lists active accounts from this seed only. If you changed a password, sign in manually. Restart Express after pulling this feature.
+
+For manual sign-in, the command prints the exact usernames and roles. If a username or email was taken, use the suffixed username it printed. The new accounts share a random password stored only on your machine in the ignored file `backend/.env.seed.local`. Read it locally with `cat backend/.env.seed.local` from the repository root. Keep this file private and keep it with your checkout. If you supplied `DEMO_ACCOUNT_PASSWORD` in your environment before the first run, use that value instead. Changing the setting later never changes an existing password.
+
+| Default username | Try this |
+| --- | --- |
+| `mira_sen` | Open Slow Frames, follow the contact sheet conversation into its guide, then check the Library, Studio drafts, messages and notifications. |
+| `kabir_mehta` | Open the admin dashboard and inspect the reports, activity chart and moderation history. |
+| `leela_rao` | Try the moderator view and find the invitation to Across the Clock. |
+| `arun_nair` | Open the private Across the Clock circle and review a pending join request. |
+| `dev_malhotra` | Inspect the removed workshop listing and its pending appeal. |
+
+Use a second browser profile to chat between accounts. Your personal messages, bookmarks and drafts stay yours. The script only creates activity between its own demo profiles.
+
 ### Backend and media tests
 
 From the repository root with Docker services running:

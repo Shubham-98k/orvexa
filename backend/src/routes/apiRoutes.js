@@ -47,7 +47,7 @@ router.get('/feed', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimite
 // 2. PUBLIC READ-ONLY PREVIEW APIS (120s limit + rate limited)
 // ==========================================
 router.get('/public/session/preview-token', publicCtrl.getPreviewSession);
-router.get('/public/demo-accounts', publicApiRateLimiter, publicCtrl.getDemoAccounts);
+
 router.get('/public/discover', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, publicCtrl.getPublicDiscover);
 router.get('/public/posts/:postId', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, publicCtrl.getPublicPostById);
 router.get('/public/discussions/:discussionId', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, publicCtrl.getPublicDiscussionById);
@@ -60,6 +60,11 @@ router.get('/public/circles/:slugOrId', optionalAuth, requireGuestPreviewOrAuth,
 // ==========================================
 router.post('/auth/register', authCtrl.register);
 router.post('/auth/login', authCtrl.login);
+if (process.env.NODE_ENV === 'development' && process.env.APP_ENV === 'development' && !process.env.RENDER) {
+  const { localAccounts, localLogin, loopbackOnly } = await import('../controllers/localAccounts.js');
+  router.get('/local/accounts', loopbackOnly, publicApiRateLimiter, localAccounts);
+  router.post('/local/login', loopbackOnly, publicApiRateLimiter, localLogin);
+}
 router.post('/auth/logout', requireAuth, authCtrl.logout);
 router.get('/auth/me', requireAuth, authCtrl.getMe);
 router.patch('/auth/password', requireAuth, authCtrl.changePassword);

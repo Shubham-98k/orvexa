@@ -1,57 +1,12 @@
 import { getGuestPreviewSeconds, issueGuestPreviewToken } from '../middleware/guestPreview.js';
 import { query } from '../db/client.js';
 import { accessibleContentSql, canViewProfileDetailsSql } from '../repositories/contentAccess.js';
-import { areDemoAccountsEnabled, getSeedPassword } from '../config/demoAccounts.js';
 
-const demoUsernames = ['shubham', 'jamie', 'alicia', 'devon', 'sarah', 'chloe', 'rahul'];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const parsePage = (value, fallback, maximum) => Math.min(
   maximum,
   Math.max(1, Number.parseInt(value, 10) || fallback)
 );
-
-export const getDemoAccounts = async (_req, res, next) => {
-  try {
-    if (!areDemoAccountsEnabled()) return res.json({ enabled: false, accounts: [] });
-    const users = await query(
-      `SELECT id::text AS id, username, email, platform_role AS "platformRole"
-       FROM users
-       WHERE username = ANY($1::text[]) AND account_status = 'active'
-       ORDER BY username`,
-      [demoUsernames]
-    );
-    const roles = await query(
-      `SELECT cm.user_id::text AS "userId", c.name AS "circleName",
-              CASE WHEN c.owner_id = cm.user_id THEN 'owner' ELSE cm.role END AS role
-       FROM circle_memberships cm
-       JOIN circles c ON c.id = cm.circle_id
-       WHERE cm.user_id = ANY($1::uuid[]) AND cm.status = 'active'
-         AND c.status = 'active'
-       UNION
-       SELECT c.owner_id::text AS "userId", c.name AS "circleName", 'owner' AS role
-       FROM circles c
-       WHERE c.owner_id = ANY($1::uuid[]) AND c.status = 'active'`,
-      [users.rows.map((user) => user.id)]
-    );
-    const rolesByUser = new Map();
-    for (const role of roles.rows) {
-      if (!['owner', 'admin', 'moderator'].includes(role.role)) continue;
-      const current = rolesByUser.get(role.userId) || [];
-      current.push({ circleName: role.circleName, role: role.role });
-      rolesByUser.set(role.userId, current);
-    }
-    const accounts = users.rows.map((user) => ({
-      username: user.username,
-      email: user.email,
-      password: getSeedPassword(),
-      platformRole: user.platformRole || 'user',
-      circleRoles: rolesByUser.get(user.id) || [],
-    }));
-    res.json({ enabled: true, accounts });
-  } catch (err) {
-    next(err);
-  }
-};
 
 export const getPreviewSession = async (req, res) => {
   const guestToken = req.headers['x-guest-preview-token'];
