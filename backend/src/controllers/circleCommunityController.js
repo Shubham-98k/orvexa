@@ -407,16 +407,28 @@ export const featureCircleContent = async (req, res, next) => {
     if (!config || !UUID.test(String(contentId || ''))) {
       return res.status(400).json({ error: 'Valid Circle content is required' });
     }
-    const content = await query(
-      `SELECT id FROM ${config.table} WHERE id = $1 AND circle_id = $2 AND ${config.state}`,
-      [contentId, circle.id]
-    );
-    if (!content.rowCount) return res.status(404).json({ error: 'Content not found in this Circle' });
     const maxFeatured = Math.max(1, Math.min(20, circle.settings?.maxFeaturedContent || 5));
     const result = await withTransaction(async (client) => {
       await client.query('SELECT id FROM circles WHERE id = $1 FOR UPDATE', [circle.id]);
+      const content = await client.query(
+        `SELECT id FROM ${config.table} ${config.alias}
+         WHERE id = $1 AND circle_id = $2 AND ${config.state} FOR UPDATE`,
+        [contentId, circle.id]
+      );
+      if (!content.rowCount) return { error: 'Content not found in this Circle', status: 404 };
+      // Deleted or unpublished items are absent from the feed and cannot be unfeatured there.
+      for (const [type, source] of Object.entries(contentConfig)) {
+        await client.query(
+          `DELETE FROM circle_featured_content f
+           WHERE f.circle_id = $1 AND f.content_type = $2 AND NOT EXISTS (
+             SELECT 1 FROM ${source.table} ${source.alias}
+             WHERE ${source.alias}.id = f.content_id AND ${source.alias}.circle_id = f.circle_id AND ${source.state}
+           )`,
+          [circle.id, type]
+        );
+      }
       const count = await client.query(
-        'SELECT COUNT(*)::int AS count FROM circle_featured_content WHERE circle_id = $1',
+        'SELECT COUNT(*)::int AS count, COALESCE(MAX(sort_order), -1) + 1 AS position FROM circle_featured_content WHERE circle_id = $1',
         [circle.id]
       );
       if (count.rows[0].count >= maxFeatured) {
@@ -429,7 +441,7 @@ export const featureCircleContent = async (req, res, next) => {
                    content_type AS "contentType", content_id::text AS "contentId",
                    featured_by::text AS "featuredBy", sort_order AS "order",
                    created_at AS "createdAt", updated_at AS "updatedAt"`,
-        [circle.id, contentType, contentId, req.user.id, count.rows[0].count]
+        [circle.id, contentType, contentId, req.user.id, count.rows[0].position]
       );
       return { featured: featured.rows[0] };
     });
