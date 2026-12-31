@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { usePageScroll } from './hooks/usePageHistory'
+import PostReaderView from './views/PostReaderView'
+import { useEffect } from 'react'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { checkAuth } from './store/slices/authSlice'
 
@@ -33,13 +35,8 @@ import MessagesView from './views/MessagesView'
 import AdminView from './views/AdminView'
 import DashboardView from './views/DashboardView'
 
-function ScrollToTop() {
-  const { pathname } = useLocation()
-
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0)
-  }, [pathname])
-
+function PageScroll() {
+  usePageScroll()
   return null
 }
 
@@ -53,7 +50,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <ScrollToTop />
+      <PageScroll />
       <Routes>
         {/* Public landing & auth flows */}
         <Route path="/" element={<LandingPage />} />
@@ -67,6 +64,7 @@ export default function App() {
         <Route element={<AppLayout />}>
           {/* Public Preview & Authenticated Routes */}
           <Route path="/app" element={<DiscoverView />} />
+          <Route path="/posts/:postId" element={<PostReaderView />} />
           <Route path="/discover" element={<DiscoverView />} />
           <Route path="/knowledge" element={<Navigate to="/app" replace />} />
           <Route path="/knowledge/:articleId" element={<KnowledgeReaderView />} />

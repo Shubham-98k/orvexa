@@ -1,3 +1,4 @@
+import { usePageState } from '../hooks/usePageHistory';
 import MediaImage from '../components/common/MediaImage';
 import { useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
@@ -15,8 +16,6 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost, apiRequest } from '../api/client';
-import DiscussionDetailModal from '../components/discussion/DiscussionDetailModal';
-import PostCard from '../components/discover/PostCard';
 
 const tabs = [
   ['all', 'All'],
@@ -43,16 +42,14 @@ export default function LibraryView() {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [collections, setCollections] = useState([]);
-  const [activeTab, setActiveTab] = useState('all');
-  const [activeCollection, setActiveCollection] = useState(null);
-  const [collectionIds, setCollectionIds] = useState([]);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState('recent');
-  const [status, setStatus] = useState('all');
+  const [activeTab, setActiveTab] = usePageState('activeTab', 'all');
+  const [activeCollection, setActiveCollection] = usePageState('activeCollection', null);
+  const [collectionIds, setCollectionIds] = usePageState('collectionIds', []);
+  const [search, setSearch] = usePageState('search', '');
+  const [sort, setSort] = usePageState('sort', 'recent');
+  const [status, setStatus] = usePageState('status', 'all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeDiscussion, setActiveDiscussion] = useState(null);
-  const [activePost, setActivePost] = useState(null);
   const [noteEditor, setNoteEditor] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [itemMenuId, setItemMenuId] = useState(null);
@@ -97,21 +94,13 @@ export default function LibraryView() {
     }
   };
 
-  const openItem = async (item) => {
+  const openItem = (item) => {
     if (item.unavailable) {
       showToast('This saved item is no longer available');
       return;
     }
-    if (item.itemType === 'knowledge') navigate(`/knowledge/${item.itemId}`);
-    if (item.itemType === 'post') {
-      try {
-        const result = await apiGet(`/posts/${item.itemId}`);
-        setActivePost(result.post);
-      } catch (err) {
-        showToast(err.message || 'Unable to open post');
-      }
-    }
-    if (item.itemType === 'discussion') setActiveDiscussion(item.content);
+    const route = { knowledge: 'knowledge', post: 'posts', discussion: 'discussions' }[item.itemType];
+    if (route) navigate(`/${route}/${item.itemId}`);
   };
 
   const removeSaved = async (item) => {
@@ -342,7 +331,7 @@ export default function LibraryView() {
                 {visibleItems.map((item) => {
                   const image = item.content?.imageUrl || item.content?.coverImage;
                   return (
-                    <article key={item.id} className="border border-[#e7e8ed] dark:border-slate-800 rounded-xl p-3 sm:p-4 bg-white dark:bg-slate-900 flex gap-3 sm:gap-4">
+                    <article key={item.id} data-feed-item={item.id} className="border border-[#e7e8ed] dark:border-slate-800 rounded-xl p-3 sm:p-4 bg-white dark:bg-slate-900 flex gap-3 sm:gap-4">
                       {image ? (
                         <MediaImage src={image} alt="" className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
                       ) : (
@@ -463,24 +452,6 @@ export default function LibraryView() {
         </div>
       )}
 
-      {activeDiscussion && <DiscussionDetailModal discussion={activeDiscussion} onClose={() => setActiveDiscussion(null)} />}
-      {activePost && (
-        <div className="fixed inset-0 z-50 bg-black/50 p-4 overflow-y-auto" onClick={(event) => event.target === event.currentTarget && setActivePost(null)}>
-          <div className="max-w-[596px] mx-auto">
-            <PostCard
-              post={activePost}
-              initialCommentsOpen={true}
-              onPostUpdated={(updated) =>
-                setActivePost((prev) =>
-                  prev?.id === updated.id
-                    ? { ...prev, ...updated }
-                    : prev
-                )
-              }
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }
