@@ -60,6 +60,15 @@ export default function AppLayout() {
     SEARCH_SCOPES.includes(location.state?.feedScope) ? location.state.feedScope : 'All'
   );
   const [unreadCount, setUnreadCount] = useState(0);
+  const [synced, setSynced] = useState({ key: null, path: '' });
+  if (synced.key !== location.key) {
+    setSynced({ key: location.key, path: location.pathname });
+    if (location.pathname === '/search') {
+      setSearchQuery(new URLSearchParams(location.search).get('q') || '');
+    } else if (synced.path === '/search') {
+      setSearchQuery('');
+    }
+  }
 
   const { darkMode, toggleDarkMode } = useDarkMode();
   const [preferredLayout, setFeedLayout] = useState(() => {
@@ -230,16 +239,28 @@ export default function AppLayout() {
     setCreateModalOpen(true);
   };
 
-  const handleSearchSubmit = (e) => {
+ 
+
+    const openSearch = (query, scope) => {
+    const scopeTypes = { Posts: 'posts', Discussions: 'discussions', Knowledge: 'knowledge' };
+    const currentType =
+      location.pathname === '/search'
+        ? new URLSearchParams(location.search).get('type')
+        : null;
+    const type = scopeTypes[scope] || currentType || 'posts';
+    navigate(`/search?${new URLSearchParams({ q: query, type, page: '1' })}`);
+  };
+
+    const handleSearchSubmit = (e) => {
     e.preventDefault();
     if (isMobile) {
       dismissSearch();
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
-    if (location.pathname !== '/app' && location.pathname !== '/discover') {
-      navigate('/app');
-    }
+    const query = searchQuery.trim();
+    if (query) openSearch(query, searchScope);
   };
+
 
   const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
   const isLibraryRoute = location.pathname === '/library';
@@ -362,7 +383,12 @@ export default function AppLayout() {
                       setSearchScope(scope);
                       setSearchExpanded(false);
                       closeMenus();
-                      if (!isFeedRoute) navigate('/app');
+                      // if (!isFeedRoute) navigate('/app');
+                        if (location.pathname === '/search' && searchQuery.trim()) {
+                        openSearch(searchQuery.trim(), scope);
+                      } else if (!isFeedRoute) {
+                        navigate('/app');
+                      }
                     }}
                     className={`w-full text-left px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
                       searchScope === scope ? 'font-semibold' : ''
