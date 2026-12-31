@@ -77,6 +77,7 @@ router.post('/auth/verify-email', authCtrl.verifyEmail);
 // 4. USERS & PROFILES (People discovery, target profile vs own profile)
 // ==========================================
 router.get('/users/me', requireAuth, userCtrl.getMe);
+router.patch('/users/me/pin', requireAuth, userCtrl.updateProfilePin);
 router.patch('/users/me', requireAuth, inlineMedia('avatar', 'avatar'), userCtrl.updateProfile);
 router.get('/users/me/settings/knowledge', requireAuth, knowCtrl.getKnowledgeReuseSetting);
 router.patch('/users/me/settings/knowledge', requireAuth, knowCtrl.updateKnowledgeReuseSetting);

@@ -6,6 +6,7 @@ import {
   toggleUserFollowWithNotifications,
   updateUserPrivacy,
   updateUserProfile,
+  setProfilePin,
 } from '../repositories/userRepo.js';
 
 /**
@@ -160,5 +161,17 @@ export async function updateAccountPrivacy(req, res, next) {
     res.json({ privacy: user.privacy });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function updateProfilePin(req, res) {
+  try {
+    const { type, id } = req.body;
+    if (!await setProfilePin(req.user.id, type, id)) {
+      return res.status(400).json({ error: 'Choose an available contribution of your own.' });
+    }
+    res.json({ type, id });
+  } catch (err) {
+    res.status(400).json({ error: 'Could not update your pin.' });
   }
 }

@@ -335,6 +335,35 @@ export const searchUsers = async ({ searchText, viewerId, limit, offset }) => {
   return result.rows;
 };
 
+const pinSources = new Map([
+  ['posts', ['posts', "item.status = 'published'"]],
+  ['discussions', ['discussions', "item.status NOT IN ('removed', 'closed')"]],
+  ['knowledge', ['knowledge_articles', "item.status = 'published'"]],
+]);
+
+export async function setProfilePin(userId, type, id) {
+  if (type === null && id === null) {
+    await query('UPDATE users SET pinned_post = NULL, pinned_discussion = NULL, pinned_knowledge = NULL WHERE id = $1', [userId]);
+    return true;
+  }
+  const source = pinSources.get(type);
+  if (!source || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return false;
+  const [table, status] = source;
+  const result = await query(
+    `UPDATE users
+     SET pinned_post = CASE WHEN $3 = 'posts' THEN $2::uuid END,
+         pinned_discussion = CASE WHEN $3 = 'discussions' THEN $2::uuid END,
+         pinned_knowledge = CASE WHEN $3 = 'knowledge' THEN $2::uuid END
+     WHERE id = $1 AND EXISTS (
+       SELECT 1 FROM ${table} item
+       WHERE item.id = $2 AND item.author_id = $1 AND ${status}
+         AND ${accessibleContentSql('item', 1)}
+     )`,
+    [userId, id, type]
+  );
+  return result.rowCount === 1;
+}
+
 export const getPublicProfileByUsername = async (username, viewerId) => {
   const userResult = await query(
     `SELECT
@@ -366,15 +395,16 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
   const [postsResult, discussionsResult, knowledgeResult] = await Promise.all([
     query(
       `SELECT
+         (p.id = u.pinned_post) IS TRUE AS "profilePinned",
          p.id::text AS "id",
          p.author_id::text AS "authorId", u.display_name AS "authorName",
          u.initials AS "authorInitials", u.avatar_color AS "authorColor",
          u.avatar AS "authorAvatar", u.username AS "authorUsername",
          p.circle_id::text AS "circleId", c.name AS "circleName",
          p.title, p.body, p.image_url AS "imageUrl", p.tags, p.visibility, p.status,
-         GREATEST(p.like_count, (
+         (
            SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
-         )) AS "likeCount",
+         ) AS "likeCount",
          (SELECT ARRAY_AGG(pl.user_id::text) FROM post_likes pl WHERE pl.post_id = p.id) AS likes,
          EXISTS (
            SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $2
@@ -388,12 +418,13 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
        WHERE p.author_id = $1
          AND p.status = 'published'
          AND ${accessibleContentSql('p', 2)}
-       ORDER BY p.created_at DESC
+       ORDER BY "profilePinned" DESC, p.created_at DESC
        LIMIT 20`,
       [user.id, viewerId]
     ),
     query(
       `SELECT
+         (d.id = u.pinned_discussion) IS TRUE AS "profilePinned",
          d.id::text AS "id",
          d.author_id::text AS "authorId", u.display_name AS "authorName",
          u.initials AS "authorInitials", u.avatar_color AS "authorColor",
@@ -401,13 +432,9 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
          d.circle_id::text AS "circleId", c.name AS "circleName",
          d.title, d.body, d.image_url AS "imageUrl", d.category, d.tags,
          d.visibility, d.status,
-         GREATEST(d.votes, (
-           SELECT COUNT(*)::int FROM discussion_votes dv WHERE dv.discussion_id = d.id
-         )) AS votes,
-         (SELECT ARRAY_AGG(dv.user_id::text) FROM discussion_votes dv WHERE dv.discussion_id = d.id) AS voters,
-         EXISTS (
-           SELECT 1 FROM discussion_votes dv WHERE dv.discussion_id = d.id AND dv.user_id = $2
-         ) AS "hasUpvoted",
+         (SELECT COALESCE(SUM(direction), 0)::int FROM discussion_votes WHERE discussion_id = d.id) AS votes,
+         (SELECT ARRAY_AGG(user_id::text) FROM discussion_votes WHERE discussion_id = d.id AND direction = 1) AS voters,
+         COALESCE((SELECT direction FROM discussion_votes WHERE discussion_id = d.id AND user_id = $2), 0) AS "viewerVote",
          d.comments_count AS "commentsCount", d.contributors_count AS "contributorsCount",
          d.pinned_contribution_id::text AS "pinnedContributionId", d.is_locked AS "isLocked",
          d.origin_post_id::text AS "originPostId", d.origin_metadata AS "originMetadata",
@@ -420,22 +447,23 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
        WHERE d.author_id = $1
          AND d.status NOT IN ('removed', 'closed')
          AND ${accessibleContentSql('d', 2)}
-       ORDER BY d.created_at DESC
+       ORDER BY "profilePinned" DESC, d.created_at DESC
        LIMIT 20`,
       [user.id, viewerId]
     ),
     query(
       `SELECT
+         (k.id = u.pinned_knowledge) IS TRUE AS "profilePinned",
          k.id::text AS "id",
          k.author_id::text AS "authorId", u.display_name AS "authorName",
          u.initials AS "authorInitials", u.avatar_color AS "authorColor",
          u.avatar AS "authorAvatar", u.username AS "authorUsername",
          k.circle_id::text AS "circleId", c.name AS "circleName",
-         k.visibility, k.title, k.subtitle, k.summary, k.content, k.body,
+         (SELECT COUNT(*)::int FROM knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.visibility, k.title, k.subtitle, k.summary, k.content, k.body,
          k.cover_image AS "coverImage", k.format, k.category, k.topics, k.tags,
          k.read_time AS "readTime", k.reading_time_minutes AS "readingTimeMinutes",
-         k.origin_type AS "originType", k.origin_post_id::text AS "originPostId",
-         k.origin_discussion_id::text AS "originDiscussionId",
+         k.origin_type AS "originType", CASE WHEN NOT k.origin_link_removed THEN k.origin_post_id::text END AS "originPostId",
+         CASE WHEN NOT k.origin_link_removed THEN k.origin_discussion_id::text END AS "originDiscussionId",
          k.origin_circle_id::text AS "originCircleId", k.source,
          k.source_snapshot_id::text AS "sourceSnapshotId",
          k.source_references AS "sourceReferences",
@@ -443,9 +471,9 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
          k.external_references AS "references",
          k.ai_assisted AS "aiAssisted", k.ai_disclosure AS "aiDisclosure",
          k.status,
-         GREATEST(k.helpful_votes, (
+         (
            SELECT COUNT(*)::int FROM knowledge_helpful_votes khv WHERE khv.article_id = k.id
-         )) AS "helpfulCount",
+         ) AS "helpfulCount",
          (SELECT ARRAY_AGG(khv.user_id::text) FROM knowledge_helpful_votes khv
           WHERE khv.article_id = k.id) AS "helpfulVoters",
          k.save_count AS "savesCount", k.published_at AS "publishedAt",
@@ -456,7 +484,7 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
        WHERE k.author_id = $1
          AND k.status = 'published'
          AND ${accessibleContentSql('k', 2)}
-       ORDER BY k.published_at DESC, k.created_at DESC
+       ORDER BY "profilePinned" DESC, k.published_at DESC, k.created_at DESC
        LIMIT 20`,
       [user.id, viewerId]
     ),
@@ -474,6 +502,7 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
       ...discussion,
       voters: discussion.voters ?? [],
       voteCount: discussion.votes,
+      hasUpvoted: discussion.viewerVote === 1,
       commentsCount: discussion.contributionCount,
     })),
     knowledge: knowledgeResult.rows.map((article) => {
