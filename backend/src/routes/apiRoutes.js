@@ -1,3 +1,4 @@
+import { likeComment, commentOnKnowledge } from '../controllers/commentController.js';
 import { serveMedia, uploadMedia, inlineMedia } from '../controllers/mediaController.js';
 import { maxInput } from '../services/mediaStorage.js';
 import express from 'express';
@@ -47,7 +48,7 @@ router.get('/feed', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimite
 // 2. PUBLIC READ-ONLY PREVIEW APIS (120s limit + rate limited)
 // ==========================================
 router.get('/public/session/preview-token', publicCtrl.getPreviewSession);
-router.get('/public/demo-accounts', publicApiRateLimiter, publicCtrl.getDemoAccounts);
+
 router.get('/public/discover', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, publicCtrl.getPublicDiscover);
 router.get('/public/posts/:postId', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, publicCtrl.getPublicPostById);
 router.get('/public/discussions/:discussionId', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, publicCtrl.getPublicDiscussionById);
@@ -60,6 +61,11 @@ router.get('/public/circles/:slugOrId', optionalAuth, requireGuestPreviewOrAuth,
 // ==========================================
 router.post('/auth/register', authCtrl.register);
 router.post('/auth/login', authCtrl.login);
+if (process.env.NODE_ENV === 'development' && process.env.APP_ENV === 'development' && !process.env.RENDER) {
+  const { localAccounts, localLogin, loopbackOnly } = await import('../controllers/localAccounts.js');
+  router.get('/local/accounts', loopbackOnly, publicApiRateLimiter, localAccounts);
+  router.post('/local/login', loopbackOnly, publicApiRateLimiter, localLogin);
+}
 router.post('/auth/logout', requireAuth, authCtrl.logout);
 router.get('/auth/me', requireAuth, authCtrl.getMe);
 router.patch('/auth/password', requireAuth, authCtrl.changePassword);
@@ -71,7 +77,10 @@ router.post('/auth/verify-email', authCtrl.verifyEmail);
 // 4. USERS & PROFILES (People discovery, target profile vs own profile)
 // ==========================================
 router.get('/users/me', requireAuth, userCtrl.getMe);
+router.patch('/users/me/pin', requireAuth, userCtrl.updateProfilePin);
 router.patch('/users/me', requireAuth, inlineMedia('avatar', 'avatar'), userCtrl.updateProfile);
+router.get('/users/me/settings/knowledge', requireAuth, knowCtrl.getKnowledgeReuseSetting);
+router.patch('/users/me/settings/knowledge', requireAuth, knowCtrl.updateKnowledgeReuseSetting);
 router.patch('/users/me/privacy', requireAuth, userCtrl.updateAccountPrivacy);
 router.get('/users/:username', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getUserByUsername);
 router.post('/users/:userId/follow', requireAuth, userCtrl.toggleFollowUser);
@@ -85,6 +94,7 @@ router.get('/posts/:postId', optionalAuth, requireGuestPreviewOrAuth, postCtrl.g
 router.post('/posts', requireAuth, contentImages, postCtrl.createPost);
 router.post('/posts/:postId/like', requireAuth, postCtrl.toggleLikePost);
 router.get('/posts/:postId/replies', requireAuth, postCtrl.getPostReplies);
+router.post('/posts/:rootId/replies/:commentId/like', requireAuth, likeComment('post'));
 router.post('/posts/:postId/replies', requireAuth, postCtrl.addPostReply);
 router.post('/posts/:postId/save', requireAuth, postCtrl.savePost);
 router.patch('/posts/:postId', requireAuth, contentImages, postCtrl.updatePost);
@@ -101,6 +111,8 @@ router.patch('/discussions/:discussionId', requireAuth, contentImages, discCtrl.
 router.delete('/discussions/:discussionId', requireAuth, discCtrl.deleteDiscussion);
 router.post('/discussions', requireAuth, contentImages, discCtrl.createDiscussion);
 router.post('/discussions/:discussionId/upvote', requireAuth, discCtrl.upvoteDiscussion);
+router.post('/discussions/:discussionId/vote', requireAuth, discCtrl.voteDiscussion);
+router.post('/discussions/:discussionId/contributions/:contributionId/vote', requireAuth, discCtrl.voteDiscussion);
 router.post('/discussions/:discussionId/save', requireAuth, discCtrl.saveDiscussion);
 router.post('/discussions/:discussionId/contributions', requireAuth, discCtrl.addContribution);
 router.patch('/discussions/:discussionId/contributions/:contributionId', requireAuth, discCtrl.updateContribution);
@@ -113,6 +125,8 @@ router.post('/discussions/:discussionId/knowledge-drafts', requireAuth, knowCtrl
 router.get('/knowledge', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, knowCtrl.getKnowledgeArticles);
 router.get('/knowledge/drafts', requireAuth, knowCtrl.getUserDrafts);
 router.post('/knowledge/drafts', requireAuth, contentImages, knowCtrl.createIndependentDraft);
+router.post('/knowledge/:articleId/knowledge-drafts', requireAuth, knowCtrl.createDraftFromKnowledge);
+router.delete('/knowledge/:articleId/origin-link', requireAuth, knowCtrl.removeOriginLink);
 router.post('/knowledge/:articleId/edit-draft', requireAuth, knowCtrl.createArticleEditingDraft);
 router.get('/knowledge/drafts/:draftId', requireAuth, knowCtrl.getDraftById);
 router.patch('/knowledge/drafts/:draftId', requireAuth, contentImages, knowCtrl.updateDraft);
@@ -126,6 +140,8 @@ router.get('/knowledge/:articleId', optionalAuth, requireGuestPreviewOrAuth, pub
 router.patch('/knowledge/:articleId', requireAuth, contentImages, knowCtrl.updateKnowledgeArticle);
 router.delete('/knowledge/:articleId', requireAuth, knowCtrl.deleteKnowledgeArticle);
 router.post('/knowledge', requireAuth, contentImages, knowCtrl.createKnowledge);
+router.post('/knowledge/:articleId/comments', requireAuth, commentOnKnowledge);
+router.post('/knowledge/:rootId/comments/:commentId/like', requireAuth, likeComment('knowledge'));
 router.post('/knowledge/:articleId/helpful', requireAuth, knowCtrl.voteHelpful);
 router.post('/knowledge/:articleId/save', requireAuth, knowCtrl.saveKnowledge);
 

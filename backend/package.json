@@ -8,14 +8,14 @@
     "start": "node index.js",
     "test:media:minio": "cross-env TEST_MINIO=true node --test tests/mediaDb.test.js tests/mediaQuotaDb.test.js",
     "test:media:db": "node --test tests/mediaDb.test.js tests/mediaQuotaDb.test.js",
-    "test": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/adminReportsAndPermissions.test.js",
+    "test": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/adminReportsAndPermissions.test.js && node --test tests/commentInteractions.test.js tests/localSeed.test.js tests/localAccounts.test.js",
+    "seed:demo": "node src/seeds/seedSql.js",
+    "seed:demo:dry-run": "node src/seeds/seedSql.js --dry-run",
     "media:usage": "node scripts/mediaUsage.js",
     "media:migrate": "node scripts/migrateMedia.js",
     "db:migrate": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema --migration-lock migrate",
     "db:status": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema status",
-    "db:new": "dbmate --migrations-dir migrations new",
-    "seed:demo": "cross-env SEED_DEMO_DATA=true node src/seeds/seedSql.js",
-    "seed:demo:dry-run": "cross-env SEED_DEMO_DATA=true node src/seeds/seedSql.js --dry-run"
+    "db:new": "dbmate --migrations-dir migrations new"
   },
   "keywords": [],
   "author": "",

@@ -96,7 +96,7 @@ export const register = async (req, res, next) => {
   }
 };
 
-export const login = async (req, res, next) => {
+export const login = async (req, res, next, expectedId = null) => {
   try {
     const { emailOrUsername, password } = req.body;
 
@@ -108,7 +108,7 @@ export const login = async (req, res, next) => {
 
     const user = await findUserForLogin(identifier);
 
-    if (!user) {
+    if (!user || (expectedId && (user.id !== expectedId || user.accountStatus !== 'active'))) {
       return res.status(401).json({ error: 'Invalid email/username or password.' });
     }
 

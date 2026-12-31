@@ -13,9 +13,11 @@ export const checkAuth = createAsyncThunk('auth/checkAuth', async (_, { rejectWi
   }
 });
 
-export const loginUser = createAsyncThunk('auth/loginUser', async ({ emailOrUsername, password }, { rejectWithValue }) => {
+export const loginUser = createAsyncThunk('auth/loginUser', async ({ emailOrUsername, password, demoId }, { rejectWithValue }) => {
   try {
-    const res = await apiPost('/auth/login', { emailOrUsername, password });
+    const res = import.meta.env.DEV && demoId
+      ? await apiPost('/local/login', { id: demoId })
+      : await apiPost('/auth/login', { emailOrUsername, password });
     if (res?.token && res?.user) {
       setAuthToken(res.token);
       return { token: res.token, user: res.user };
