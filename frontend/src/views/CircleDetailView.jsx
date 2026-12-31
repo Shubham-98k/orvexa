@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, Ellipsis, Pin, Copy, Link2, MessageCircle, Plus, Users } from 'lucide-react';
 import { io } from 'socket.io-client';
-import { apiDelete, apiGet, apiPatch, apiPost, getAuthToken, getSocketUrl } from '../api/client';
+import { apiDelete, apiGet, apiPatch, apiPost, getSocketUrl } from '../api/client';
 import ReportModerationCard from '../components/common/ReportModerationCard';
 import PostCard from '../components/discover/PostCard';
 import DiscussionCard from '../components/discover/DiscussionCard';
@@ -148,9 +148,7 @@ export default function CircleDetailView() {
 
   useEffect(() => {
     if (!circle || !user) return undefined;
-    const token = getAuthToken();
-    if (!token) return undefined;
-    const socket = io(getSocketUrl(), { auth: { token } });
+    const socket = io(getSocketUrl(), { withCredentials: true });
     const onRemoved = (event) => {
       if (event.circleId !== circle.id) return;
       setCircleState({ circleId, circle: null, error: 'Your Circle membership has ended.' });

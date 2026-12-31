@@ -2,11 +2,11 @@ import 'dotenv/config';
 import { reconcileMedia } from './src/services/mediaStorage.js';
 import http from 'http';
 import { Server } from 'socket.io';
-import jwt from 'jsonwebtoken';
+import cookieParser from 'cookie-parser';
+import { authenticate } from './src/middleware/auth.js';
 import app from './src/app.js';
-import { clientCorsOptions } from './src/config/cors.js';
+import { origins, clientCorsOptions } from './src/config/cors.js';
 import { closePool, query } from './src/db/client.js';
-import { findUserById } from './src/repositories/userRepo.js';
 import {
   createMessage,
   getAuthorizedConversation,
@@ -18,6 +18,7 @@ const server = http.createServer(app);
 
 // Socket.IO setup
 const io = new Server(server, {
+  allowRequest: (req, done) => done(null, origins.includes(req.headers.origin) || (!req.headers.origin && req.headers['sec-fetch-site'] === 'same-origin')),
   cors: {
     methods: ['GET', 'POST'],
     ...clientCorsOptions,
@@ -26,26 +27,20 @@ const io = new Server(server, {
 
 app.set('io', io);
 
-io.use(async (socket, next) => {
+io.engine.use(cookieParser());
+io.use(async (socket,next) => {
   try {
-    const token = socket.handshake.auth?.token;
-    if (typeof token !== 'string' || !token) {
-      return next(new Error('Authentication required'));
-    }
-    const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
-    const decoded = jwt.verify(token, secret);
-    const user = await findUserById(decoded.id);
-    if (!user || ['banned', 'suspended'].includes(user.accountStatus)) {
-      return next(new Error('User session is invalid'));
-    }
-    socket.data.user = user;
+    const session = await authenticate(socket.request);
+    if (!session) return next(new Error('Authentication required'));
+    socket.data = session;
     next();
-  } catch (error) {
-    next(new Error('Invalid or expired session'));
-  }
+  } catch { next(new Error('Session unavailable')); }
 });
 
 io.on('connection', (socket) => {
+  socket.join('session:' + socket.data.jti);
+  const timer = setTimeout(() => socket.disconnect(true), socket.data.exp * 1000 - Date.now());
+  socket.once('disconnect', () => clearTimeout(timer));
   socket.join(`user:${socket.data.user.id.toString()}`);
   socket.data.joinedConversations = new Set();
 

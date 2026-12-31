@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mock, test } from 'node:test';
 import sharp from 'sharp';
 import app from '../src/app.js';
-import { generateToken } from '../src/middleware/auth.js';
+import { sessionHeaders } from './sessionHeaders.js';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { migrateMedia } from '../scripts/migrateMedia.js';
 import { getPool, closePool } from '../src/db/client.js';
@@ -16,7 +16,7 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
     delete process.env['MEDIA_' + key];
   }
   const db = new URL(process.env.DATABASE_URL);
-  assert.ok(['localhost', '127.0.0.1'].includes(db.hostname) && db.pathname === '/orvexa_dev');
+  assert.ok(['localhost', '127.0.0.1'].includes(db.hostname) && ['/orvexa_dev','/orvexa_auth_staging_test'].includes(db.pathname));
   const pool = getPool();
   const client = await pool.connect();
   const run = client.query.bind(client);
@@ -48,7 +48,7 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
   let server;
   try {
     await run('BEGIN');
-    for (const table of ['media_usage','media_objects','media_rate_limits','users','circles','circle_memberships','posts','discussions','user_content_drafts',
+    for (const table of ['auth_sessions','media_usage','media_objects','media_rate_limits','users','circles','circle_memberships','posts','discussions','user_content_drafts',
       'knowledge_articles','knowledge_drafts','knowledge_versions','messages','message_reads','saves','conversations','conversation_participants']) {
       await run(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS INCLUDING INDEXES)`);
     }
@@ -108,8 +108,8 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
     // Exercise the same HTTP upload, message insert and authenticated GET as the browser.
     await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
     const base = 'http://127.0.0.1:' + server.address().port + '/api';
-    const request = (path, id, upload = false) => fetch(base + path, {
-      headers: { Authorization: 'Bearer ' + generateToken(id), 'Content-Type': 'image/jpeg' },
+    const request = async (path, id, upload = false) => fetch(base + path, {
+      headers: { ...await sessionHeaders(id), 'Content-Type': 'image/jpeg' },
       ...(upload ? { method: 'POST', body: jpeg } : {}),
     });
     const { url } = await (await request('/media/content', viewer, true)).json();
@@ -168,8 +168,8 @@ test('migration and private reads on temporary local tables with ' + (live ? 'Mi
     assert.equal((await fetch(base + post.image_url, { headers: { 'X-Guest-Preview-Token': 'changed' } })).status,429);
 
     await run("UPDATE users SET platform_role='admin' WHERE id=$1",[owner]);
-    const mode = (id, value) => fetch(base + '/admin/media', {
-      method: 'PATCH', headers: {Authorization: 'Bearer '+generateToken(id), 'Content-Type':'application/json'},
+    const mode = async (id, value) => fetch(base + '/admin/media', {
+      method: 'PATCH', headers: {...await sessionHeaders(id), 'Content-Type':'application/json'},
       body: JSON.stringify({mode:value}),
     });
     assert.equal((await request('/admin/media', viewer)).status,403);

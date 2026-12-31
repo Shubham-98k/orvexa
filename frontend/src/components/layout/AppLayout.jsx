@@ -25,7 +25,7 @@ import CreateModal from '../common/CreateModal';
 import GuestGateModal from '../auth/GuestGateModal';
 import Avatar from '../common/Avatar';
 import { io } from 'socket.io-client';
-import { apiGet, getAuthToken, getSocketUrl, setOnGuestPreviewExpired } from '../../api/client';
+import { apiGet, getSocketUrl, setOnGuestPreviewExpired } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import { FeedLayoutProvider } from '../../context/FeedLayoutContext';
 
@@ -90,7 +90,8 @@ export default function AppLayout() {
 
   const handleSignOut = async () => {
     setProfileMenuOpen(false);
-    await logout();
+    const result = await logout();
+    if (result.error) return showToast('Could not sign out. Please try again.');
     navigate('/');
   };
 
@@ -155,9 +156,8 @@ export default function AppLayout() {
 
   const [notificationRevision, setNotificationRevision] = useState(0);
   useEffect(() => {
-    const token = getAuthToken();
-    if (!user?.id || !token) return;
-    const socket = io(getSocketUrl(), { auth: { token } });
+    if (!user?.id) return;
+    const socket = io(getSocketUrl(), { withCredentials: true });
     const refresh = () => setNotificationRevision(value => value + 1);
     socket.on('notification_created', refresh);
     socket.on('connect', refresh);

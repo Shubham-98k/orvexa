@@ -18,7 +18,7 @@ import { io } from 'socket.io-client';
 import Avatar from '../common/Avatar';
 import MediaImage from '../common/MediaImage';
 import { uploadOriginal, objectMediaEnabled } from '../../utils/imageUpload';
-import { apiGet, apiPost, getAuthToken, getSocketUrl } from '../../api/client';
+import { apiGet, apiPost, getSocketUrl } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 
 const RIGHT_SIDEBAR_PINNED_KEY = 'orvexa_right_sidebar_pinned';
@@ -169,9 +169,7 @@ export default function RightSidebar({
   // Real-time Socket.IO subscription for active conversation
   useEffect(() => {
     if (!activeConvId) return undefined;
-    const token = getAuthToken();
-    if (!token) return undefined;
-    const socket = io(getSocketUrl(), { auth: { token } });
+    const socket = io(getSocketUrl(), { withCredentials: true });
     const joinRoom = () => socket.emit('join_conversation', activeConvId);
 
     socket.on('connect', joinRoom);

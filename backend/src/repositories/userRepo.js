@@ -151,8 +151,8 @@ export const savePasswordReset = async (email, tokenHash) => {
   return result.rows[0] ?? null;
 };
 
-export const consumePasswordReset = async (tokenHash, passwordHash) => {
-  const result = await query(
+export const consumePasswordReset = (tokenHash, passwordHash) => withTransaction(async client => {
+  const result = await client.query(
     `UPDATE users
      SET password_hash = $2,
          reset_password_token = NULL,
@@ -163,8 +163,10 @@ export const consumePasswordReset = async (tokenHash, passwordHash) => {
      RETURNING id`,
     [tokenHash, passwordHash]
   );
-  return result.rowCount > 0;
-};
+  const userId = result.rows[0]?.id;
+  if (userId) await client.query('DELETE FROM auth_sessions WHERE user_id=$1', [userId]);
+  return userId;
+});
 
 export const verifyEmailToken = async (token) => {
   const result = await query(

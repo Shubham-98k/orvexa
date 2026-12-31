@@ -1,73 +1,48 @@
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
+import { query } from '../db/client.js';
 import { findUserById } from '../repositories/userRepo.js';
+import { secret, cookieOptions, cookieName } from '../config/security.js';
 
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export async function issueSession(res, id) {
+  const jti = randomUUID();
+  const token = jwt.sign({ id, jti }, secret, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+  const expires = new Date(jwt.decode(token).exp * 1000);
+  await query('DELETE FROM auth_sessions WHERE expires_at <= now()');
+  await query('INSERT INTO auth_sessions(id,user_id,expires_at) VALUES ($1,$2,$3)', [jti,id,expires]);
+  res.cookie(cookieName, token, { ...cookieOptions, expires });
+}
 
-export const generateToken = (userId) => {
-  const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
-  return jwt.sign({ id: userId }, secret, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  });
+export async function authenticate(req) {
+  let claims;
+  try {
+    claims = jwt.verify(req.cookies?.[cookieName], secret, { algorithms: ['HS256'] });
+  } catch { return null; }
+  const { jti, id, exp } = claims;
+  if (!jti || !id || !exp) return null;
+  const active = await query('SELECT 1 FROM auth_sessions WHERE id=$1 AND user_id=$2 AND expires_at>now()', [jti,id]);
+  if (!active.rowCount) return null;
+  const user = await findUserById(id);
+  if (!user || ['banned','suspended'].includes(user.accountStatus)) return null;
+  return { user, jti, exp };
+}
+
+const guard = required => async (req,res,next) => {
+  const session = await authenticate(req);
+  if (session) {
+    req.user = session.user;
+    req.sessionId = session.jti;
+  } else if (required) {
+    return res.status(401).json({error:'Please sign in again.'});
+  }
+  next();
 };
+export const requireAuth = guard(true);
+export const optionalAuth = guard(false);
 
-export const requireAuth = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Authentication required. Please log in.' });
-  }
-
-  let decoded;
-  try {
-    const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
-    decoded = jwt.verify(token, secret);
-  } catch (error) {
-    return res.status(401).json({ error: 'Invalid or expired session. Please log in.' });
-  }
-
-  if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string' || !uuidPattern.test(decoded.id)) {
-    return res.status(401).json({ error: 'User session invalid. Please log in again.' });
-  }
-
-  try {
-    const user = await findUserById(decoded.id);
-    if (!user) {
-      return res.status(401).json({ error: 'User session invalid. Please log in again.' });
-    }
-
-    if (user.accountStatus === 'banned' || user.accountStatus === 'suspended') {
-      return res.status(403).json({ error: 'Account is suspended or banned. Please contact support.' });
-    }
-
-    req.user = user;
-    return next();
-  } catch (error) {
-    return next(error);
-  }
-};
-
-export const optionalAuth = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-  if (!token) return next();
-
-  let decoded;
-  try {
-    const secret = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
-    decoded = jwt.verify(token, secret);
-  } catch (error) {
-    return next();
-  }
-
-  if (!decoded || typeof decoded !== 'object' || typeof decoded.id !== 'string' || !uuidPattern.test(decoded.id)) {
-    return next();
-  }
-
-  try {
-    req.user = await findUserById(decoded.id) ?? undefined;
-    return next();
-  } catch (error) {
-    return next(error);
-  }
-};
+export async function revokeSession(req,res) {
+  await query('DELETE FROM auth_sessions WHERE id=$1 AND user_id=$2', [req.sessionId, req.user.id]);
+  req.app.get('io')?.in('session:' + req.sessionId).disconnectSockets(true);
+  res.clearCookie(cookieName, cookieOptions);
+  res.json({success:true, message:'Logged out successfully.'});
+}

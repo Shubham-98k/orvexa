@@ -1,3 +1,4 @@
+import cookieParser from 'cookie-parser';
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -6,15 +7,15 @@ import test from 'node:test';
 import express from 'express';
 import router from '../src/routes/apiRoutes.js';
 import { query, closePool } from '../src/db/client.js';
-import { generateToken } from '../src/middleware/auth.js';
+import { sessionHeaders } from './sessionHeaders.js';
 
 test('comments, replies, independent likes and signed votes survive API reloads', async t => {
   const db = process.env.DATABASE_URL && new URL(process.env.DATABASE_URL);
-  if (!db || !['localhost', '127.0.0.1'].includes(db.hostname) || db.pathname !== '/orvexa_dev') {
+  if (!db || !['localhost', '127.0.0.1'].includes(db.hostname) || !['/orvexa_dev','/orvexa_auth_staging_test'].includes(db.pathname)) {
     return t.skip('Requires local orvexa_dev database');
   }
   const events = [];
-  const app = express().use(express.json()).use(router);
+  const app = express().use(cookieParser()).use(express.json()).use(router);
   app.set('io', { to: rooms => ({ emit: name => events.push({ rooms, name }) }) });
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -39,7 +40,7 @@ test('comments, replies, independent likes and signed votes survive API reloads'
   async function api(path, body, user = owner, expected) {
     const res = await fetch('http://127.0.0.1:' + server.address().port + path, {
       method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', ...(user && { Authorization: 'Bearer ' + generateToken(user) }) },
+      headers: { 'Content-Type': 'application/json', ...(user && await sessionHeaders(user)) },
       body: JSON.stringify(body),
     });
     const text = await res.text();

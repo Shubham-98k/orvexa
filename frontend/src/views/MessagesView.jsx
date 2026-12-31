@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } fro
 import { ImagePlus, Send, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { io } from 'socket.io-client';
 import Avatar from '../components/common/Avatar';
-import { apiDelete, apiGet, apiPatch, apiPost, getAuthToken, getSocketUrl } from '../api/client';
+import { apiDelete, apiGet, apiPatch, apiPost, getSocketUrl } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
 export default function MessagesView() {
@@ -209,9 +209,7 @@ export default function MessagesView() {
 
   useEffect(() => {
     if (!activeConversationId) return undefined;
-    const token = getAuthToken();
-    if (!token) return undefined;
-    const socket = io(getSocketUrl(), { auth: { token } });
+    const socket = io(getSocketUrl(), { withCredentials: true });
     const conversationId = activeConversationId;
     const joinRoom = () => socket.emit('join_conversation', conversationId);
     const appendMessage = (message) => {
