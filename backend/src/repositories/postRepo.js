@@ -41,7 +41,7 @@ const loadPost = async (postId, viewerId, { publishedOnly = false } = {}) => {
             (
               SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
             ) AS "likeCount",
-            (SELECT COUNT(*)::int FROM post_replies r WHERE r.post_id = p.id) AS "commentCount",
+            (SELECT COUNT(*)::int FROM visible_post_replies r WHERE r.post_id = p.id) AS "commentCount",
             COALESCE((
               SELECT array_agg(pl.user_id::text ORDER BY pl.created_at)
               FROM post_likes pl WHERE pl.post_id = p.id
@@ -107,7 +107,7 @@ export const getPosts = async ({
             (
               SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
             ) AS "likeCount",
-            (SELECT COUNT(*)::int FROM post_replies r WHERE r.post_id = p.id) AS "commentCount",
+            (SELECT COUNT(*)::int FROM visible_post_replies r WHERE r.post_id = p.id) AS "commentCount",
             EXISTS (
               SELECT 1 FROM post_likes pl
               WHERE pl.post_id = p.id AND pl.user_id = $1
@@ -134,7 +134,7 @@ export const getPostDetail = async (postId, viewerId) => {
   const [replyResult, discussionResult] = await Promise.all([
     query(
       `SELECT ${replyColumns(2)}
-       FROM post_replies r JOIN users u ON u.id = r.author_id
+       FROM visible_post_replies r JOIN users u ON u.id = r.author_id
        WHERE r.post_id = $1
        ORDER BY r.created_at ASC, r.id ASC`,
       [postId, viewerId ?? null]
@@ -244,7 +244,7 @@ export const getPostReplies = async (postId, viewerId) => {
   if (!await loadPost(postId, viewerId)) return null;
   const result = await query(
     `SELECT ${replyColumns(2)}
-     FROM post_replies r JOIN users u ON u.id = r.author_id
+     FROM visible_post_replies r JOIN users u ON u.id = r.author_id
      WHERE r.post_id = $1
      ORDER BY r.created_at ASC, r.id ASC`,
     [postId, viewerId ?? null]
@@ -280,7 +280,7 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
       if (!assertUuid(parentReplyId)) return { error: 'Reply not found', status: 404 };
       const parentResult = await client.query(
         `SELECT id::text AS id, author_id::text AS "authorId"
-         FROM post_replies WHERE id = $1 AND post_id = $2`,
+         FROM visible_post_replies WHERE id = $1 AND post_id = $2`,
         [parentReplyId, postId]
       );
       parent = parentResult.rows[0];
@@ -304,7 +304,7 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
     );
     const replyId = inserted.rows[0].id;
     const countResult = await client.query(
-      'SELECT COUNT(*)::int AS count FROM post_replies WHERE post_id = $1',
+      'SELECT COUNT(*)::int AS count FROM visible_post_replies WHERE post_id = $1',
       [postId]
     );
     const replyCount = countResult.rows[0].count;
@@ -319,7 +319,7 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
     });
     const replyResult = await client.query(
       `SELECT ${replyColumns(2)}
-       FROM post_replies r JOIN users u ON u.id = r.author_id
+       FROM visible_post_replies r JOIN users u ON u.id = r.author_id
        WHERE r.id = $1`,
       [replyId, user.id]
     );
@@ -564,7 +564,7 @@ export const convertPostToDiscussion = async ({
               author_id::text AS "authorId", author_name AS "authorName",
               author_initials AS "authorInitials", author_color AS "authorColor",
               body, created_at AS "createdAt"
-       FROM post_replies WHERE post_id = $1
+       FROM visible_post_replies WHERE post_id = $1
        ORDER BY created_at ASC, id ASC`,
       [postId]
     );

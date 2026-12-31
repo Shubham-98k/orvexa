@@ -38,7 +38,7 @@ const articleSelect = (alias = 'k') => `
   ${alias}.external_references AS "references",
   ${alias}.ai_assisted AS "aiAssisted", ${alias}.ai_disclosure AS "aiDisclosure",
   ${alias}.status,
-  (SELECT COUNT(*)::int FROM knowledge_comments kc WHERE kc.article_id = ${alias}.id) AS "commentCount",
+  (SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = ${alias}.id) AS "commentCount",
   (
     SELECT COUNT(*)::int FROM knowledge_helpful_votes hv WHERE hv.article_id = ${alias}.id
   ) AS "helpfulCount",
@@ -219,7 +219,7 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
     if (includeReplies) {
       const [count, replies] = await Promise.all([
         query(
-          `SELECT COUNT(*)::int AS total FROM post_replies WHERE post_id = $1 AND created_at <= $2
+          `SELECT COUNT(*)::int AS total FROM visible_post_replies WHERE post_id = $1 AND created_at <= $2
            AND EXISTS (SELECT 1 FROM users u WHERE u.id = author_id AND (u.allow_knowledge_reuse OR u.id = $3))`,
           [sourceId, boundary, viewerId]
         ),
@@ -230,7 +230,7 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
                   COALESCE(pr.author_initials, u.initials) AS "authorInitials",
                   COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                   pr.body, pr.created_at AS "createdAt"
-           FROM post_replies pr JOIN users u ON u.id = pr.author_id
+           FROM visible_post_replies pr JOIN users u ON u.id = pr.author_id
            WHERE pr.post_id = $1 AND pr.created_at <= $2
              AND (u.allow_knowledge_reuse OR u.id = $3)
            ORDER BY pr.created_at, pr.id LIMIT 299`,
@@ -253,7 +253,7 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
       ? await query(
         `SELECT COUNT(DISTINCT author_id)::int AS total,
                 BOOL_OR(author_id = $2) AS "sourceAuthorReplied"
-         FROM post_replies WHERE post_id = $1 AND created_at <= $3
+         FROM visible_post_replies WHERE post_id = $1 AND created_at <= $3
            AND EXISTS (SELECT 1 FROM users u WHERE u.id = author_id AND (u.allow_knowledge_reuse OR u.id = $4))`,
         [sourceId, sourceRecord.authorId, boundary, viewerId]
       )
@@ -472,7 +472,7 @@ export const getArticleSources = async (req, res, next) => {
                   COALESCE(pr.author_initials, u.initials) AS "authorInitials",
                   COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                   pr.body, pr.created_at AS "createdAt"
-           FROM post_replies pr
+           FROM visible_post_replies pr
            JOIN posts p ON p.id = pr.post_id
            JOIN users u ON u.id = pr.author_id
            WHERE pr.id = ANY($1::uuid[]) AND p.status = 'published'
@@ -634,7 +634,7 @@ export const updateDraftSources = async (req, res, next) => {
                 COALESCE(pr.author_initials, u.initials) AS "authorInitials",
                 COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                 pr.body, 0 AS "voteCount", pr.created_at AS "createdAt"
-         FROM post_replies pr JOIN users u ON u.id = pr.author_id
+         FROM visible_post_replies pr JOIN users u ON u.id = pr.author_id
          WHERE pr.post_id = $1 AND pr.created_at > $2 AND pr.created_at <= $3
            AND (u.allow_knowledge_reuse OR u.id = $4)
          ORDER BY pr.created_at, pr.id LIMIT 300`,
@@ -650,7 +650,7 @@ export const updateDraftSources = async (req, res, next) => {
         [snapshot.sourceId, lastBoundary, now, req.user.id]
       )
       : await query(
-        `SELECT COUNT(*)::int AS total FROM post_replies
+        `SELECT COUNT(*)::int AS total FROM visible_post_replies
          WHERE post_id = $1 AND created_at > $2 AND created_at <= $3`,
         [snapshot.sourceId, lastBoundary, now, req.user.id]
       );
@@ -702,13 +702,13 @@ export const updateDraftSources = async (req, res, next) => {
       const [replies, rootAuthor] = await Promise.all([
         query(
           `SELECT COUNT(DISTINCT author_id)::int AS contributors
-           FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
+           FROM visible_post_replies WHERE post_id = $1 AND created_at <= $2`,
           [snapshot.sourceId, now]
         ),
         query('SELECT author_id::text AS id FROM posts WHERE id = $1', [snapshot.sourceId]),
       ]);
       const authorReplied = await query(
-        `SELECT EXISTS (SELECT 1 FROM post_replies
+        `SELECT EXISTS (SELECT 1 FROM visible_post_replies
          WHERE post_id = $1 AND author_id = $2 AND created_at <= $3) AS exists`,
         [snapshot.sourceId, rootAuthor.rows[0]?.id, now]
       );

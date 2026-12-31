@@ -135,7 +135,7 @@ async function loadSourceContext(draft, userId) {
   } else if (sourceIds.length) {
     const active = await query(
       `SELECT pr.id::text AS id
-       FROM post_replies pr JOIN posts p ON p.id = pr.post_id
+       FROM visible_post_replies pr JOIN posts p ON p.id = pr.post_id
        WHERE pr.id = ANY($1::uuid[]) AND pr.post_id = $2
          AND EXISTS (SELECT 1 FROM users u WHERE u.id = pr.author_id AND (u.allow_knowledge_reuse OR u.id = $3))
          AND p.status = 'published' AND ${accessibleContentSql('p', 3)}`,

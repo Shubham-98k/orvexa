@@ -50,7 +50,7 @@ const feedStatements = {
       k.cover_image AS "coverImage", k.format, k.category, k.topics, k.tags,
       k.visibility, k.status, k.read_time AS "readTime",
       k.reading_time_minutes AS "readTimeMinutes",
-      (SELECT COUNT(*)::int FROM knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.helpful_votes AS "helpfulCount", k.save_count AS "savesCount",
+      (SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.helpful_votes AS "helpfulCount", k.save_count AS "savesCount",
       k.published_at AS "createdAt",
       EXISTS (
         SELECT 1 FROM knowledge_helpful_votes khv
@@ -108,7 +108,7 @@ export const getFeedItemExtras = async (items, viewerId) => {
     postIds.length
       ? query(
         `SELECT post_id::text AS id, COUNT(*)::int AS count
-         FROM post_replies WHERE post_id = ANY($1::uuid[])
+         FROM visible_post_replies WHERE post_id = ANY($1::uuid[])
          GROUP BY post_id`,
         [postIds]
       )

@@ -7,11 +7,11 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 // Identifiers are selected by the route, never supplied by the request body.
 const targets = {
   post: {
-    table: 'posts', comments: 'post_replies', key: 'post_id', parent: 'parent_reply_id', likes: 'post_reply_likes',
+    table: 'posts', comments: 'visible_post_replies', key: 'post_id', parent: 'parent_reply_id', likes: 'post_reply_likes',
     available: "root.status = 'published' AND root.converted_to_discussion_id IS NULL",
   },
   knowledge: {
-    table: 'knowledge_articles', comments: 'knowledge_comments', key: 'article_id', parent: 'parent_comment_id', likes: 'knowledge_comment_likes',
+    table: 'knowledge_articles', comments: 'visible_knowledge_comments', key: 'article_id', parent: 'parent_comment_id', likes: 'knowledge_comment_likes',
     available: "root.status = 'published'",
   },
 };
@@ -54,7 +54,7 @@ const knowledgeRows = `SELECT c.id, c.article_id AS "articleId", c.parent_commen
   u.initials AS "authorInitials", u.avatar AS "authorAvatar", u.avatar_color AS "authorColor",
   CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.headline END AS "authorHeadline",
   ${commentLikesSql('knowledge', 'c', 2)}
-  FROM knowledge_comments c JOIN users u ON u.id = c.author_id
+  FROM visible_knowledge_comments c JOIN users u ON u.id = c.author_id
   JOIN knowledge_articles k ON k.id = c.article_id
   WHERE k.id = $1 AND k.status = 'published' AND ${accessibleContentSql('k', 2)}`;
 
@@ -71,7 +71,7 @@ export async function addKnowledgeComment(articleId, userId, body, parentId = nu
        SELECT k.id, $2, $3, $4 FROM knowledge_articles k
        WHERE k.id = $1 AND k.status = 'published' AND ${accessibleContentSql('k', 2)}
          AND ($4::uuid IS NULL OR EXISTS (
-           SELECT 1 FROM knowledge_comments WHERE article_id = k.id AND id = $4
+           SELECT 1 FROM visible_knowledge_comments WHERE article_id = k.id AND id = $4
          )) RETURNING id`,
       [articleId, userId, body, parentId]
     );
@@ -79,7 +79,7 @@ export async function addKnowledgeComment(articleId, userId, body, parentId = nu
     const reply = await client.query(`${knowledgeRows} AND c.id = $3`, [articleId, userId, result.rows[0].id]);
     const authors = await client.query(
       `SELECT k.author_id, parent.author_id AS parent_author_id
-       FROM knowledge_articles k LEFT JOIN knowledge_comments parent
+       FROM knowledge_articles k LEFT JOIN visible_knowledge_comments parent
          ON parent.article_id = k.id AND parent.id = $2
        WHERE k.id = $1`, [articleId, parentId]
     );

@@ -26,7 +26,7 @@ export const getDashboardOverview = async (req, res, next) => {
            (SELECT COALESCE(SUM(votes), 0)::int FROM discussions WHERE author_id = $1 AND status NOT IN ('removed', 'closed')) AS "discussionVotes",
            (SELECT COALESCE(SUM(comment_count), 0)::int FROM posts WHERE author_id = $1 AND status = 'published') AS "postComments",
            (SELECT COALESCE(SUM(comments_count), 0)::int FROM discussions WHERE author_id = $1 AND status NOT IN ('removed', 'closed')) AS "discussionComments",
-           (SELECT COUNT(*)::int FROM knowledge_comments kc JOIN knowledge_articles k ON k.id = kc.article_id
+           (SELECT COUNT(*)::int FROM visible_knowledge_comments kc JOIN knowledge_articles k ON k.id = kc.article_id
              WHERE k.author_id = $1 AND k.status = 'published') AS "knowledgeComments",
            (SELECT COALESCE(SUM(helpful_votes), 0)::int FROM knowledge_articles WHERE author_id = $1 AND status = 'published') AS "knowledgeHelpful"`,
         [userId]
@@ -49,7 +49,7 @@ export const getDashboardOverview = async (req, res, next) => {
                  (k.helpful_votes + k.save_count + kc.comments)::int, k.helpful_votes, kc.comments
           FROM knowledge_articles k
           CROSS JOIN LATERAL (
-            SELECT COUNT(*)::int AS comments FROM knowledge_comments WHERE article_id = k.id
+            SELECT COUNT(*)::int AS comments FROM visible_knowledge_comments WHERE article_id = k.id
           ) kc WHERE k.author_id = $1 AND k.status = 'published')
          ORDER BY engagement DESC, "updatedAt" DESC LIMIT 5`,
         [userId]
@@ -157,7 +157,7 @@ export const getDashboardContent = async (req, res, next) => {
                  k.circle_id::text AS "circleId", k.visibility, k.status::text,
                  k.created_at, k.updated_at,
                  k.helpful_votes,
-                 (SELECT COUNT(*)::int FROM knowledge_comments WHERE article_id = k.id), 0, k.save_count
+                 (SELECT COUNT(*)::int FROM visible_knowledge_comments WHERE article_id = k.id), 0, k.save_count
           FROM knowledge_articles k WHERE k.author_id = $1)
        )
        SELECT * FROM content

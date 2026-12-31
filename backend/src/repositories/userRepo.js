@@ -409,7 +409,7 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
          EXISTS (
            SELECT 1 FROM post_likes pl WHERE pl.post_id = p.id AND pl.user_id = $2
          ) AS "hasLiked",
-         (SELECT COUNT(*)::int FROM post_replies pr WHERE pr.post_id = p.id) AS "commentCount",
+         (SELECT COUNT(*)::int FROM visible_post_replies pr WHERE pr.post_id = p.id) AS "commentCount",
          p.save_count AS "saveCount", p.converted_to_discussion_id::text AS "convertedToDiscussionId",
          p.converted_at AS "convertedAt", p.created_at AS "createdAt", p.updated_at AS "updatedAt"
        FROM posts p
@@ -459,7 +459,7 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
          u.initials AS "authorInitials", u.avatar_color AS "authorColor",
          u.avatar AS "authorAvatar", u.username AS "authorUsername",
          k.circle_id::text AS "circleId", c.name AS "circleName",
-         (SELECT COUNT(*)::int FROM knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.visibility, k.title, k.subtitle, k.summary, k.content, k.body,
+         (SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.visibility, k.title, k.subtitle, k.summary, k.content, k.body,
          k.cover_image AS "coverImage", k.format, k.category, k.topics, k.tags,
          k.read_time AS "readTime", k.reading_time_minutes AS "readingTimeMinutes",
          k.origin_type AS "originType", CASE WHEN NOT k.origin_link_removed THEN k.origin_post_id::text END AS "originPostId",

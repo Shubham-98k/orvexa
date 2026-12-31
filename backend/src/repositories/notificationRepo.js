@@ -47,7 +47,7 @@ const visibleNotifications = `
           SELECT 1 FROM posts p WHERE p.id = n.target_id AND p.status = 'published'
           AND ${accessibleContentSql('p', 1)}
           AND (n.comment_id IS NULL OR EXISTS (
-            SELECT 1 FROM post_replies r WHERE r.id = n.comment_id AND r.post_id = p.id)))
+            SELECT 1 FROM visible_post_replies r WHERE r.id = n.comment_id AND r.post_id = p.id)))
         WHEN 'discussion' THEN EXISTS (
           SELECT 1 FROM discussions d WHERE d.id = n.target_id AND d.status NOT IN ('closed','removed')
           AND ${accessibleContentSql('d', 1)}
@@ -58,7 +58,7 @@ const visibleNotifications = `
           SELECT 1 FROM knowledge_articles k WHERE k.id = n.target_id AND k.status = 'published'
           AND ${accessibleContentSql('k', 1)}
           AND (n.comment_id IS NULL OR EXISTS (
-            SELECT 1 FROM knowledge_comments c WHERE c.id = n.comment_id AND c.article_id = k.id)))
+            SELECT 1 FROM visible_knowledge_comments c WHERE c.id = n.comment_id AND c.article_id = k.id)))
         ELSE FALSE
       END)
 `;
