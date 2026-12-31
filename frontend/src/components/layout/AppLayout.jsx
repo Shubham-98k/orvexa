@@ -24,7 +24,8 @@ import RightSidebar from './RightSidebar';
 import CreateModal from '../common/CreateModal';
 import GuestGateModal from '../auth/GuestGateModal';
 import Avatar from '../common/Avatar';
-import { apiGet, setOnGuestPreviewExpired } from '../../api/client';
+import { io } from 'socket.io-client';
+import { apiGet, getAuthToken, getSocketUrl, setOnGuestPreviewExpired } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import { FeedLayoutProvider } from '../../context/FeedLayoutContext';
 
@@ -152,9 +153,20 @@ export default function AppLayout() {
     };
   }, [leftSidebarPinned, rightSidebarPinned, newButtonCompact]);
 
+  const [notificationRevision, setNotificationRevision] = useState(0);
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!user?.id || !token) return;
+    const socket = io(getSocketUrl(), { auth: { token } });
+    const refresh = () => setNotificationRevision(value => value + 1);
+    socket.on('notification_created', refresh);
+    socket.on('connect', refresh);
+    return () => { socket.disconnect(); };
+  }, [user?.id]);
+
   useEffect(() => {
     let active = true;
-    if (!user) return undefined;
+    if (!user || location.pathname === '/notifications') return undefined;
     apiGet('/notifications')
       .then((res) => {
         if (active) setUnreadCount(Number(res?.unreadCount) || 0);
@@ -163,7 +175,7 @@ export default function AppLayout() {
     return () => {
       active = false;
     };
-  }, [user, location.pathname]);
+  }, [user, location.pathname, notificationRevision]);
 
   const displayedUnreadCount = user ? unreadCount : 0;
 
@@ -510,6 +522,8 @@ export default function AppLayout() {
               context={{
                 onOpenCreate: handleOpenCreate,
                 showToast,
+                notificationRevision,
+                setUnreadCount,
                 darkMode,
                 toggleDarkMode,
                 feedLayout,
