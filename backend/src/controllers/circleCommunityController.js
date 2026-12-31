@@ -93,8 +93,8 @@ const contentConfig = {
 
 const viewerFields = (type, parameter) => ({
   post: `p.like_count AS "likeCount", EXISTS (SELECT 1 FROM post_likes WHERE post_id = p.id AND user_id = ${parameter}) AS "hasLiked"`,
-  discussion: `d.votes, EXISTS (SELECT 1 FROM discussion_votes WHERE discussion_id = d.id AND user_id = ${parameter}) AS "hasUpvoted"`,
-  knowledge: `k.helpful_votes AS "helpfulCount", k.read_time AS "readTime", k.reading_time_minutes AS "readTimeMinutes", EXISTS (SELECT 1 FROM knowledge_helpful_votes WHERE article_id = k.id AND user_id = ${parameter}) AS "hasVotedHelpful"`,
+  discussion: `d.votes, COALESCE((SELECT direction FROM discussion_votes WHERE discussion_id = d.id AND user_id = ${parameter}), 0) AS "viewerVote"`,
+  knowledge: `(SELECT COUNT(*)::int FROM knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.helpful_votes AS "helpfulCount", k.read_time AS "readTime", k.reading_time_minutes AS "readTimeMinutes", EXISTS (SELECT 1 FROM knowledge_helpful_votes WHERE article_id = k.id AND user_id = ${parameter}) AS "hasVotedHelpful"`,
 })[type];
 
 const getCircleContent = async (type, circleId, role, { limit, offset = 0, viewerId } = {}) => {

@@ -1,3 +1,4 @@
+import { notifyReaction } from './notificationRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, canViewProfileDetailsSql } from './contentAccess.js';
 
@@ -256,10 +257,14 @@ export const updateUserNotificationPreferences = async (userId, updates) => {
   return result.rows[0]?.preferences ?? null;
 };
 
-export const toggleUserFollow = async (currentUserId, targetUserId) =>
+export const toggleUserFollowWithNotifications = async (currentUserId, targetUserId) =>
   withTransaction(async (client) => {
-    const target = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [targetUserId]);
-    if (target.rowCount === 0) return null;
+    // Serialize reciprocal follows in a consistent order before the trigger updates both users.
+    const pair = await client.query(
+      'SELECT id FROM users WHERE id IN ($1, $2) ORDER BY id FOR UPDATE',
+      [currentUserId, targetUserId]
+    );
+    if (pair.rowCount !== 2) return null;
 
     const removed = await client.query(
       `DELETE FROM user_followers
@@ -279,30 +284,25 @@ export const toggleUserFollow = async (currentUserId, targetUserId) =>
     }
 
     const counts = await client.query(
-      `UPDATE users
-       SET followers_count = (
-             SELECT COUNT(*)::int FROM user_followers WHERE following_id = $1
-           ),
-           updated_at = NOW()
-       WHERE id = $1
-       RETURNING followers_count AS "followersCount"`,
+      'SELECT followers_count AS "followersCount" FROM users WHERE id = $1',
       [targetUserId]
     );
-    await client.query(
-      `UPDATE users
-       SET following_count = (
-             SELECT COUNT(*)::int FROM user_followers WHERE follower_id = $1
-           ),
-           updated_at = NOW()
-       WHERE id = $1`,
-      [currentUserId]
-    );
 
+    const notifiedUsers = isFollowing ? await notifyReaction(client, {
+      actorId: currentUserId, recipientId: targetUserId, type: 'follow',
+      targetType: 'user', targetId: currentUserId, action: 'started following you',
+    }) : [];
     return {
+      notifiedUsers,
       isFollowing,
       followersCount: counts.rows[0].followersCount,
     };
   });
+
+export const toggleUserFollow = async (currentUserId, targetUserId) => {
+  const result = await toggleUserFollowWithNotifications(currentUserId, targetUserId);
+  return result && { isFollowing: result.isFollowing, followersCount: result.followersCount };
+};
 
 export const searchUsers = async ({ searchText, viewerId, limit, offset }) => {
   const result = await query(

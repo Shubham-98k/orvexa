@@ -1,8 +1,9 @@
+import { publishCommentEvents } from './commentEvents.js';
 import {
   findUserById,
   getPublicProfileByUsername,
   searchUsers as searchUsersRepo,
-  toggleUserFollow,
+  toggleUserFollowWithNotifications,
   updateUserPrivacy,
   updateUserProfile,
 } from '../repositories/userRepo.js';
@@ -71,10 +72,10 @@ export async function toggleFollowUser(req, res) {
       return res.status(400).json({ error: 'You cannot follow yourself' });
     }
 
-    const result = await toggleUserFollow(currentUserId, targetUserId);
+    const result = await toggleUserFollowWithNotifications(currentUserId, targetUserId);
     if (!result) return res.status(404).json({ error: 'User not found' });
 
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     res.status(500).json({ error: 'Failed to toggle follow', details: err.message });
   }

@@ -1,3 +1,4 @@
+import { likeComment, commentOnKnowledge } from '../controllers/commentController.js';
 import { serveMedia, uploadMedia, inlineMedia } from '../controllers/mediaController.js';
 import { maxInput } from '../services/mediaStorage.js';
 import express from 'express';
@@ -92,6 +93,7 @@ router.get('/posts/:postId', optionalAuth, requireGuestPreviewOrAuth, postCtrl.g
 router.post('/posts', requireAuth, contentImages, postCtrl.createPost);
 router.post('/posts/:postId/like', requireAuth, postCtrl.toggleLikePost);
 router.get('/posts/:postId/replies', requireAuth, postCtrl.getPostReplies);
+router.post('/posts/:rootId/replies/:commentId/like', requireAuth, likeComment('post'));
 router.post('/posts/:postId/replies', requireAuth, postCtrl.addPostReply);
 router.post('/posts/:postId/save', requireAuth, postCtrl.savePost);
 router.patch('/posts/:postId', requireAuth, contentImages, postCtrl.updatePost);
@@ -108,6 +110,8 @@ router.patch('/discussions/:discussionId', requireAuth, contentImages, discCtrl.
 router.delete('/discussions/:discussionId', requireAuth, discCtrl.deleteDiscussion);
 router.post('/discussions', requireAuth, contentImages, discCtrl.createDiscussion);
 router.post('/discussions/:discussionId/upvote', requireAuth, discCtrl.upvoteDiscussion);
+router.post('/discussions/:discussionId/vote', requireAuth, discCtrl.voteDiscussion);
+router.post('/discussions/:discussionId/contributions/:contributionId/vote', requireAuth, discCtrl.voteDiscussion);
 router.post('/discussions/:discussionId/save', requireAuth, discCtrl.saveDiscussion);
 router.post('/discussions/:discussionId/contributions', requireAuth, discCtrl.addContribution);
 router.patch('/discussions/:discussionId/contributions/:contributionId', requireAuth, discCtrl.updateContribution);
@@ -135,6 +139,8 @@ router.get('/knowledge/:articleId', optionalAuth, requireGuestPreviewOrAuth, pub
 router.patch('/knowledge/:articleId', requireAuth, contentImages, knowCtrl.updateKnowledgeArticle);
 router.delete('/knowledge/:articleId', requireAuth, knowCtrl.deleteKnowledgeArticle);
 router.post('/knowledge', requireAuth, contentImages, knowCtrl.createKnowledge);
+router.post('/knowledge/:articleId/comments', requireAuth, commentOnKnowledge);
+router.post('/knowledge/:rootId/comments/:commentId/like', requireAuth, likeComment('knowledge'));
 router.post('/knowledge/:articleId/helpful', requireAuth, knowCtrl.voteHelpful);
 router.post('/knowledge/:articleId/save', requireAuth, knowCtrl.saveKnowledge);
 

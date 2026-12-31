@@ -1,3 +1,6 @@
+import { notifyReaction } from '../repositories/notificationRepo.js';
+import { publishCommentEvents } from './commentEvents.js';
+import { getKnowledgeComments } from '../repositories/commentRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, authorizeCircleContentSql } from '../repositories/contentAccess.js';
 import { runZeroCostAnalysis } from '../services/analysisPipelineService.js';
@@ -35,9 +38,10 @@ const articleSelect = (alias = 'k') => `
   ${alias}.external_references AS "references",
   ${alias}.ai_assisted AS "aiAssisted", ${alias}.ai_disclosure AS "aiDisclosure",
   ${alias}.status,
-  GREATEST(${alias}.helpful_votes, (
+  (SELECT COUNT(*)::int FROM knowledge_comments kc WHERE kc.article_id = ${alias}.id) AS "commentCount",
+  (
     SELECT COUNT(*)::int FROM knowledge_helpful_votes hv WHERE hv.article_id = ${alias}.id
-  )) AS "helpfulCount",
+  ) AS "helpfulCount",
   (SELECT ARRAY_AGG(hv.user_id::text) FROM knowledge_helpful_votes hv
    WHERE hv.article_id = ${alias}.id) AS "helpfulVoters",
   ${alias}.save_count AS "savesCount",
@@ -832,7 +836,7 @@ export const getKnowledgeById = async (req, res, next) => {
       return res.status(404).json({ error: 'Article is not published' });
     }
     const viewerId = req.user?.id ?? null;
-    const [related, moreFromAuthor, origin, circle, state] = await Promise.all([
+    const [related, moreFromAuthor, origin, circle, state, comments] = await Promise.all([
       query(
         `SELECT k.id::text AS "id", k.title, k.summary,
                 k.category, k.format, k.reading_time_minutes AS "readingTimeMinutes",
@@ -900,6 +904,7 @@ export const getKnowledgeById = async (req, res, next) => {
           [viewerId, article.id, article.authorId]
         )
         : Promise.resolve({ rows: [{ isSaved: false, hasVotedHelpful: false, isFollowingAuthor: false }] }),
+      getKnowledgeComments(article.id, viewerId),
     ]);
     const originRow = origin.rows[0];
     const originDetails = originRow
@@ -918,6 +923,7 @@ export const getKnowledgeById = async (req, res, next) => {
         isFollowingAuthor: state.rows[0].isFollowingAuthor,
         originDetails,
       },
+      comments,
       relatedArticles: related.rows,
       moreFromAuthor: moreFromAuthor.rows,
     });
@@ -952,9 +958,13 @@ export const voteHelpful = async (req, res, next) => {
          WHERE id = $1 RETURNING helpful_votes AS "helpfulCount"`,
         [article.id]
       );
-      return { helpful, helpfulCount: count.rows[0].helpfulCount };
+      const notifiedUsers = helpful ? await notifyReaction(client, {
+        actorId: req.user.id, recipientId: article.authorId, type: 'like', targetType: 'knowledge',
+        targetId: article.id, action: 'marked your article as helpful',
+      }) : [];
+      return { notifiedUsers, helpful, helpfulCount: count.rows[0].helpfulCount };
     });
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     next(err);
   }
