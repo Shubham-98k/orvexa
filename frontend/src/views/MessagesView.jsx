@@ -539,7 +539,7 @@ export default function MessagesView() {
               <div ref={messagesListRef} className="py-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
                 {hasMoreMessages && <div className="text-center"><button onClick={handleLoadOlderMessages} disabled={loadingOlderMessages} className="text-[10px] font-bold text-indigo-600 disabled:opacity-50 dark:text-indigo-400">{loadingOlderMessages ? 'Loading…' : 'Load older messages'}</button></div>}
                 {messages.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-[#8b92a1] dark:text-slate-400">
+                  <div className="py-12 max-md:py-2 text-center text-xs text-[#8b92a1] dark:text-slate-400">
                     Say hello to start the discussion!
                   </div>
                 ) : (

@@ -11,6 +11,8 @@ import {
   Pin,
   PinOff,
   X,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { getDashboardLabels } from '../../utils/dashboardLabels';
@@ -21,6 +23,8 @@ const noop = () => {};
 export default function LeftSidebar({
   onOpenCreate,
   drawerRef,
+  darkMode,
+  toggleDarkMode,
   onPinnedChange = noop,
   onMouseEnter = () => {},
   onMouseLeave = () => {},
@@ -224,6 +228,10 @@ export default function LeftSidebar({
             </button>
           </div>
           {sidebarContent(true)}
+          <button type="button" className="lantern-nav-item mt-3 w-full" onClick={toggleDarkMode}>
+            {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+            Switch to {darkMode ? 'light' : 'dark'} mode
+          </button>
         </div>
       </dialog>
     </>

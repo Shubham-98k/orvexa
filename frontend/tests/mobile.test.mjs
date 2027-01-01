@@ -31,8 +31,7 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
   const drawer = page.getByRole('dialog', { name: 'Navigation' });
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(origin + 'app');
-  await button('More').tap();
-  await drawer.getByText('Messages').tap();
+  await nav.getByText('Chats').tap();
   const chat = page.getByText(other.displayName, { exact: true });
   await chat.waitFor();
   assert.equal(reads, 0);
@@ -42,7 +41,9 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
   for (const height of [568, 340]) {
     await page.setViewportSize({ width: 320, height });
     const send = await button('Send message').boundingBox();
-    assert.ok(send.y + send.height <= (await nav.boundingBox()).y);
+    const bar = await nav.boundingBox();
+    assert.ok(send.y >= bar.y + bar.height);
+    assert.ok(send.y + send.height <= height);
     assert.ok(send.x + send.width <= 320);
   }
   await button('Back to conversations').tap();
@@ -50,10 +51,12 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
   assert.equal(await input.inputValue(), 'Draft');
   await page.setViewportSize({ width: 320, height: 568 });
   const search = page.getByRole('searchbox', { name: 'Search Orvexa' });
-  await search.tap();
+  await button('Search').tap();
   await search.fill('hello');
   await search.press('Enter');
   await page.waitForURL(origin + 'app');
+  await button('Clear search').tap();
+  await button('Search').tap();
   await page.getByTitle('Filter scope: All').tap();
   await page.getByRole('search').getByText('Discussions').tap();
   await button('Create new item').tap();
@@ -61,25 +64,36 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
   await modal.waitFor();
   assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
   await button('Close editor').tap();
+  await button('Open navigation').tap();
   await button('Switch to dark mode').tap();
   await button('Switch to light mode').waitFor();
+  await button('Close navigation').tap();
 
-  await button('More').tap();
+  await button('Open navigation').tap();
   await drawer.getByText('My Library').tap();
   await button('Collections').tap();
   await button('Create Collection').tap();
   await page.getByRole('dialog', { name: 'Create collection' }).waitFor();
   await button('Cancel').tap();
 
-  for (const width of [390, 768, 900]) {
+  for (const width of [320, 375, 390, 430, 768, 900]) {
     await page.setViewportSize({ width, height: 700 });
-    await button('More').tap();
+    await button('Open navigation').tap();
     await drawer.getByText('My Library').waitFor();
     await button('Close navigation').tap();
-    assert.ok(await search.isVisible());
+    const create = await button('Create new item').boundingBox();
+    assert.ok(Math.abs(create.x + create.width / 2 - width / 2) < 1);
+    assert.ok(create.y < 100);
+    assert.ok(await button('Search').isVisible());
+    for (const name of ['Feed', 'People', 'Circles', 'Chats', 'Library', 'Studio']) {
+      const link = nav.getByRole('link', { name });
+      const box = await link.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      assert.ok(box.width >= 44 && box.height >= 44);
+    }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
-  await button('More').tap();
+  await button('Open navigation').tap();
   for (const width of [901, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await drawer.waitFor({ state: 'hidden' });

@@ -1,7 +1,7 @@
 import { usePageState } from '../hooks/usePageHistory';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useOutletContext, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Settings, LayoutGrid, Rows3 } from 'lucide-react';
+import { ChevronDown, Settings, LayoutGrid, Rows3, X } from 'lucide-react';
 import PostCard from '../components/discover/PostCard';
 import DiscussionCard from '../components/discover/DiscussionCard';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
@@ -22,6 +22,7 @@ export default function DiscoverView() {
   const outletCtx = useOutletContext?.() || {};
   const {
     searchQuery = '',
+    setSearchQuery,
     searchScope,
     setSearchScope,
     feedLayout = 'single',
@@ -443,6 +444,18 @@ export default function DiscoverView() {
         </div>
       </div>
 
+      {searchQuery.trim() && (
+        <button
+          type="button"
+          className="min-[901px]:hidden mb-3 inline-flex max-w-full items-center gap-2 rounded-xl bg-(--accent-soft) px-3 py-2.5 text-sm text-(--accent-ink)"
+          onClick={() => setSearchQuery('')}
+          aria-label="Clear search"
+        >
+          <span className="truncate">Results for “{searchQuery.trim()}”</span>
+          <X size={16} className="shrink-0" />
+        </button>
+      )}
+
       {/* Central Stream or Multi-Column Grid */}
       {loading ? (
         <FeedSkeleton
@@ -493,7 +506,9 @@ export default function DiscoverView() {
                   No items found
                 </h3>
                 <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                  Share a post or start a discussion to kick things off!
+                  {searchQuery.trim()
+                    ? 'Try another search or change the content filter.'
+                    : 'Share a post or start a discussion to kick things off!'}
                 </p>
               </div>
             )

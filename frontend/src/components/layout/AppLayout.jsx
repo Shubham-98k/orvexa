@@ -3,6 +3,8 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Menu,
+  Bookmark,
+  X,
   Plus,
   Compass,
   BookOpen,
@@ -72,12 +74,22 @@ export default function AppLayout() {
   }, []);
 
   const drawerRef = useRef(null);
+  const searchButtonRef = useRef(null);
   const newMenuRef = useRef(null);
   const scopeMenuRef = useRef(null);
   const topbarRef = useRef(null);
   const searchRef = useRef(null);
   const topbarActionsRef = useRef(null);
   const profileMenuRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (searchExpanded) searchRef.current?.querySelector('input')?.focus();
+  }, [searchExpanded]);
+
+  const dismissSearch = () => {
+    setSearchExpanded(false);
+    requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
+  };
 
   const activeMenu = menuState.path === location.pathname ? menuState.openMenu : null;
   const newMenuOpen = activeMenu === 'new';
@@ -102,6 +114,9 @@ export default function AppLayout() {
 
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (!searchRef.current?.contains(e.target) && !searchButtonRef.current?.contains(e.target)) {
+        setSearchExpanded(false);
+      }
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
         setProfileMenuOpen(false);
       }
@@ -132,6 +147,7 @@ export default function AppLayout() {
 
       const mobile = window.matchMedia('(max-width: 900px)').matches;
       setCompactSearch(mobile);
+      if (!mobile) setSearchExpanded(false);
       if (mobile || searchBounds.width === 0) {
         setNewButtonCompact(false);
         setSearchMaxWidth(null);
@@ -212,7 +228,10 @@ export default function AppLayout() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    if (compactSearch) searchRef.current.querySelector('input').blur();
+    if (compactSearch) {
+      dismissSearch();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     if (location.pathname !== '/app' && location.pathname !== '/discover') {
       navigate('/app');
     }
@@ -264,6 +283,16 @@ export default function AppLayout() {
           '--feed-center-offset-left-only': `${(leftSidebarPinned ? 224 : 72) / 2}px`,
         }}
       >
+        <div className="mobile-tools">
+          <button type="button" aria-label="Open navigation" aria-haspopup="dialog"
+            onClick={() => drawerRef.current.showModal()}>
+            <Menu size={22} />
+          </button>
+          <button type="button" ref={searchButtonRef} aria-label="Search" aria-expanded={searchExpanded}
+            onClick={() => setSearchExpanded(true)}>
+            <Search size={20} />
+          </button>
+        </div>
         <div className="lantern-topbar-brand flex items-center gap-2.5 flex-none">
           <Link to="/" className="lantern-brand group">
             <img
@@ -279,8 +308,11 @@ export default function AppLayout() {
         <form
           ref={searchRef}
           className={`lantern-search${searchExpanded ? ' is-expanded' : ''}`}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setSearchExpanded(false);
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && searchExpanded) {
+              closeMenus();
+              dismissSearch();
+            }
           }}
           role="search"
           onSubmit={handleSearchSubmit}
@@ -294,7 +326,6 @@ export default function AppLayout() {
           />
           <input
             type="search"
-            onFocus={() => setSearchExpanded(true)}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={compactSearch ? 'Search' : 'Search posts, discussions, creators and knowledge'}
@@ -343,6 +374,9 @@ export default function AppLayout() {
               </div>
             )}
           </div>
+          <button type="button" className="mobile-search-close" aria-label="Close search" onClick={dismissSearch}>
+            <X size={20} />
+          </button>
         </form>
 
         {/* Topbar Actions */}
@@ -354,7 +388,7 @@ export default function AppLayout() {
           <button
             type="button"
             onClick={toggleDarkMode}
-            className="lantern-icon-btn cursor-pointer"
+            className="lantern-icon-btn theme-toggle cursor-pointer"
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             title={darkMode ? 'Light mode' : 'Dark mode'}
           >
@@ -504,6 +538,27 @@ export default function AppLayout() {
             </Link>
           )}
         </div>
+        <nav aria-label="Quick navigation" className="mobile-nav">
+          {[
+            ['/app', 'Feed', Compass, isFeedRoute],
+            ['/people', 'People', Users],
+            ['/circles', 'Circles', Layers, location.pathname.startsWith('/circles')],
+            [null, 'Create', Plus],
+            ['/messages', 'Chats', MessageSquare],
+            ['/library', 'Library', Bookmark],
+            ['/knowledge/studio', 'Studio', BookOpen, location.pathname.startsWith('/knowledge/studio')],
+          ].map(([path, label, Icon, active = location.pathname === path]) => path ? (
+            <Link key={path} to={path} aria-current={active ? 'page' : undefined}>
+              <Icon size={20} aria-hidden="true" />
+              {label}
+            </Link>
+          ) : (
+            <button key={label} type="button" aria-label="Create new item" onClick={() => handleOpenCreate('Post')}>
+              <Icon size={22} strokeWidth={2.5} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
       </header>
 
       {/* Main Shell */}
@@ -511,6 +566,8 @@ export default function AppLayout() {
         <LeftSidebar
           onOpenCreate={() => handleOpenCreate('Post')}
           drawerRef={drawerRef}
+          darkMode={darkMode}
+          toggleDarkMode={toggleDarkMode}
           onPinnedChange={setLeftSidebarPinned}
           onMouseEnter={() => setLeftSidebarHovered(true)}
           onMouseLeave={() => setLeftSidebarHovered(false)}
@@ -561,59 +618,6 @@ export default function AppLayout() {
         )}
       </div>
 
-      {/* Mobile Bottom Quick-Action Bar */}
-      <nav
-        aria-label="Quick navigation"
-        className="mobile-nav fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t grid-cols-5 items-center shadow-lg"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--surface) 94%, transparent)',
-          borderColor: 'var(--border)',
-        }}
-      >
-        <Link
-          to="/app"
-          aria-current={isFeedRoute ? 'page' : undefined}
-          className="flex flex-col items-center gap-0.5 py-1"
-        >
-          <Compass className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Discover</span>
-        </Link>
-        <Link
-          to="/people"
-          aria-current={location.pathname === '/people' ? 'page' : undefined}
-          className="flex flex-col items-center gap-0.5 py-1"
-        >
-          <Users className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">People</span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => handleOpenCreate('Post')}
-          className="w-11 h-11 rounded-xl flex items-center justify-center justify-self-center shadow-md cursor-pointer transition-transform active:scale-95"
-          style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
-          aria-label="Create new item"
-        >
-          <Plus className="w-5 h-5 stroke-[2.5]" />
-        </button>
-        <Link
-          to="/circles"
-          aria-current={location.pathname.startsWith('/circles') ? 'page' : undefined}
-          className="flex flex-col items-center gap-0.5 py-1"
-        >
-          <Layers className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Circles</span>
-        </Link>
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          onClick={() => drawerRef.current.showModal()}
-          className="flex flex-col items-center gap-0.5 py-1"
-        >
-          <Menu className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">More</span>
-        </button>
-      </nav>
-
       {/* Universal Create Modal */}
       <CreateModal
         key={createModalNonce}
@@ -636,7 +640,7 @@ export default function AppLayout() {
       {/* Floating Toast Notification */}
       {toastMessage && (
         <div
-          className="pointer-events-none fixed max-[901px]:top-16 max-[901px]:w-[90%] max-[901px]:text-center min-[901px]:bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl z-50"
+          className="pointer-events-none fixed max-[901px]:top-28 max-[901px]:w-[90%] max-[901px]:text-center min-[901px]:bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl z-50"
           style={{ backgroundColor: 'var(--btn-dark)', color: 'var(--btn-dark-ink)' }}
         >
           {toastMessage}
