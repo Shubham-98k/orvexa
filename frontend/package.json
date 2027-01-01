@@ -9,6 +9,7 @@
     "build:staging": "vite build --mode staging",
     "build:production": "vite build --mode cloudflare-production --outDir dist-production",
     "lint": "eslint .",
+    "test": "node --test tests/privacyRefresh.test.mjs tests/readerChatState.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
