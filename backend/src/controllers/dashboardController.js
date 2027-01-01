@@ -1,3 +1,4 @@
+import { getNotificationsForUser } from '../repositories/notificationRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { authorizeCircleContentSql } from '../repositories/contentAccess.js';
 
@@ -25,6 +26,8 @@ export const getDashboardOverview = async (req, res, next) => {
            (SELECT COALESCE(SUM(votes), 0)::int FROM discussions WHERE author_id = $1 AND status NOT IN ('removed', 'closed')) AS "discussionVotes",
            (SELECT COALESCE(SUM(comment_count), 0)::int FROM posts WHERE author_id = $1 AND status = 'published') AS "postComments",
            (SELECT COALESCE(SUM(comments_count), 0)::int FROM discussions WHERE author_id = $1 AND status NOT IN ('removed', 'closed')) AS "discussionComments",
+           (SELECT COUNT(*)::int FROM visible_knowledge_comments kc JOIN knowledge_articles k ON k.id = kc.article_id
+             WHERE k.author_id = $1 AND k.status = 'published') AS "knowledgeComments",
            (SELECT COALESCE(SUM(helpful_votes), 0)::int FROM knowledge_articles WHERE author_id = $1 AND status = 'published') AS "knowledgeHelpful"`,
         [userId]
       ),
@@ -43,20 +46,15 @@ export const getDashboardOverview = async (req, res, next) => {
          UNION ALL
          (SELECT k.id::text, 'knowledge',
                  k.title, k.created_at, k.updated_at,
-                 (k.helpful_votes + k.save_count)::int, k.helpful_votes, k.save_count
-          FROM knowledge_articles k WHERE k.author_id = $1 AND k.status = 'published')
+                 (k.helpful_votes + k.save_count + kc.comments)::int, k.helpful_votes, kc.comments
+          FROM knowledge_articles k
+          CROSS JOIN LATERAL (
+            SELECT COUNT(*)::int AS comments FROM visible_knowledge_comments WHERE article_id = k.id
+          ) kc WHERE k.author_id = $1 AND k.status = 'published')
          ORDER BY engagement DESC, "updatedAt" DESC LIMIT 5`,
         [userId]
       ),
-      query(
-        `SELECT id::text AS "id", type, title, message, reason,
-                target_type AS "targetType", target_id::text AS "targetId",
-                is_read AS "isRead", created_at AS "createdAt"
-         FROM notifications
-         WHERE recipient_id = $1
-         ORDER BY created_at DESC LIMIT 8`,
-        [userId]
-      ),
+      getNotificationsForUser(userId, 8),
       query(
         `SELECT COUNT(*)::int AS total
          FROM circle_memberships
@@ -73,12 +71,12 @@ export const getDashboardOverview = async (req, res, next) => {
         publishedKnowledge: row.publishedKnowledge,
         followers: row.followers || 0,
         reactionsReceived: (row.postLikes || 0) + (row.discussionVotes || 0) + (row.knowledgeHelpful || 0),
-        contributionsReceived: (row.postComments || 0) + (row.discussionComments || 0),
+        contributionsReceived: (row.postComments || 0) + (row.discussionComments || 0) + (row.knowledgeComments || 0),
         drafts: row.drafts,
         circles: membershipCount.rows[0].total,
       },
       topContent: topContent.rows,
-      recentActivity: recentActivity.rows,
+      recentActivity,
     });
   } catch (err) {
     next(err);
@@ -143,13 +141,14 @@ export const getDashboardContent = async (req, res, next) => {
                  p.visibility, p.status::text AS status, p.created_at AS "createdAt",
                  p.updated_at AS "updatedAt",
                  p.like_count AS "reactions", p.comment_count AS "comments",
-                 0 AS "contributions", 0 AS "saves"
-          FROM posts p WHERE p.author_id = $1)
+                 0 AS "contributions", p.save_count AS "saves"
+          FROM posts p WHERE p.author_id = $1 AND p.status <> 'deleted')
          UNION ALL
          (SELECT d.id::text, 'discussion', d.title, LEFT(d.body, 160), d.body,
                  d.image_url, d.tags, d.category, d.circle_id::text,
                  d.visibility, d.status::text, d.created_at, d.updated_at, d.votes,
-                 d.comments_count, d.contributors_count, 0
+                 d.comments_count, d.contributors_count,
+                 (SELECT COUNT(*)::int FROM saves WHERE item_type = 'discussion' AND item_id = d.id)
           FROM discussions d WHERE d.author_id = $1)
          UNION ALL
          (SELECT k.id::text, 'knowledge', k.title,
@@ -157,7 +156,8 @@ export const getDashboardContent = async (req, res, next) => {
                  k.content AS body, k.cover_image AS "imageUrl", k.tags, k.category,
                  k.circle_id::text AS "circleId", k.visibility, k.status::text,
                  k.created_at, k.updated_at,
-                 k.helpful_votes, 0, 0, k.save_count
+                 k.helpful_votes,
+                 (SELECT COUNT(*)::int FROM visible_knowledge_comments WHERE article_id = k.id), 0, k.save_count
           FROM knowledge_articles k WHERE k.author_id = $1)
        )
        SELECT * FROM content

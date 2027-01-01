@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } fro
 import { ImagePlus, Send, MessageSquare, Plus, Search, X } from 'lucide-react';
 import { io } from 'socket.io-client';
 import Avatar from '../components/common/Avatar';
-import { apiDelete, apiGet, apiPatch, apiPost, getAuthToken, getSocketUrl } from '../api/client';
+import { apiDelete, apiGet, apiPatch, apiPost, getSocketUrl } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
 export default function MessagesView() {
@@ -25,6 +25,7 @@ export default function MessagesView() {
   const [chatInput, setChatInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [editWindowTime, setEditWindowTime] = useState(() => Date.now());
+  const [previewImage, setPreviewImage] = useState('');
 
   // New message modal
   const [newChatModalOpen, setNewChatModalOpen] = useState(false);
@@ -35,7 +36,6 @@ export default function MessagesView() {
   const activeCircleId = (activeConv?.circleId?.id || activeConv?.circleId)?.toString();
   const activeCircleInfo = activeCircleInfoState.circleId === activeCircleId ? activeCircleInfoState.circle : null;
 
-  const messagesEndRef = useRef(null);
   const messagesListRef = useRef(null);
   const preserveScrollRef = useRef(null);
   const socketErrorNotifiedRef = useRef(false);
@@ -55,7 +55,10 @@ export default function MessagesView() {
       preserveScrollRef.current = null;
       return;
     }
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messagesListRef.current) {
+      const list = messagesListRef.current;
+      list.scrollTop = list.scrollHeight;
+    }
   };
 
   useEffect(() => {
@@ -206,9 +209,7 @@ export default function MessagesView() {
 
   useEffect(() => {
     if (!activeConversationId) return undefined;
-    const token = getAuthToken();
-    if (!token) return undefined;
-    const socket = io(getSocketUrl(), { auth: { token } });
+    const socket = io(getSocketUrl(), { withCredentials: true });
     const conversationId = activeConversationId;
     const joinRoom = () => socket.emit('join_conversation', conversationId);
     const appendMessage = (message) => {
@@ -414,35 +415,10 @@ export default function MessagesView() {
   };
 
   return (
-    <div className="space-y-6">
-      <div
-        className="rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div>
-          <div className="text-[11px] font-extrabold uppercase tracking-[1.1px] text-[#e66c68] mb-1">
-            PRIVATE COMMUNICATION
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-1.2px] leading-tight" style={{ color: 'var(--ink)' }}>
-            Messages
-          </h1>
-          <p className="text-xs sm:text-[13.5px] mt-1" style={{ color: 'var(--muted)' }}>
-            Private conversations and Circle group chats in one inbox.
-          </p>
-        </div>
-
-        <button
-          onClick={() => setNewChatModalOpen(true)}
-          className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 shadow-[0_2px_0_#2b41ab] transition-all cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>New Chat</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)] border border-[#e9e9ed] dark:border-slate-800 rounded-3xl overflow-hidden bg-white dark:bg-slate-900 min-h-[520px] shadow-sm">
+    <div className="h-full min-h-[420px] flex flex-col">
+      <div className="w-full flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)] border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900 shadow-sm">
         {/* Left Inbox */}
-        <div className="border-r border-[#e9e9ed] dark:border-slate-800 p-3 space-y-1 bg-[#fafafb] dark:bg-slate-950/50 flex flex-col">
+        <div className="border-r border-[#e9e9ed] dark:border-slate-800 p-3 space-y-1 bg-[#fafafb] dark:bg-slate-950/50 flex flex-col min-h-0">
           <div className="flex items-center justify-between p-2">
             <span className="text-[10px] font-extrabold uppercase text-[#9298a7] dark:text-slate-500">Conversations</span>
             <button
@@ -512,7 +488,7 @@ export default function MessagesView() {
         </div>
 
         {/* Right Active Chat */}
-        <div className="flex flex-col justify-between p-5 bg-white dark:bg-slate-900 min-h-[400px]">
+        <div className="flex flex-col justify-between p-5 bg-white dark:bg-slate-900 min-h-0">
           {activeConv ? (
             <>
               {(() => {
@@ -543,7 +519,7 @@ export default function MessagesView() {
                 );
               })()}
 
-              <div ref={messagesListRef} className="py-4 space-y-3 flex-1 overflow-y-auto max-h-[360px]">
+              <div ref={messagesListRef} className="py-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
                 {hasMoreMessages && <div className="text-center"><button onClick={handleLoadOlderMessages} disabled={loadingOlderMessages} className="text-[10px] font-bold text-indigo-600 disabled:opacity-50 dark:text-indigo-400">{loadingOlderMessages ? 'Loading…' : 'Load older messages'}</button></div>}
                 {messages.length === 0 ? (
                   <div className="py-12 text-center text-xs text-[#8b92a1] dark:text-slate-400">
@@ -557,22 +533,46 @@ export default function MessagesView() {
                       activeConv.type !== 'direct' ||
                       (messageAge >= 0 && messageAge <= 60_000)
                     );
+                    const hasImages =
+                      !msg.deletedAt &&
+                      msg.moderationStatus === 'active' &&
+                      Array.isArray(msg.attachments) &&
+                      msg.attachments.length > 0;
+                    const visibleBody =
+                      msg.moderationStatus === 'removed'
+                        ? 'Message removed'
+                        : hasImages && msg.body === 'Photo'
+                        ? ''
+                        : msg.body;
+                    const imageOnly = hasImages && !visibleBody;
                     return (
                       <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                         {activeConv.type === 'circle_group' && !isMine && <span className="mb-1 px-1 text-[9px] font-semibold text-slate-500 dark:text-slate-400">{msg.senderId?.displayName || msg.senderName || 'Circle member'}</span>}
                         <div
-                          className={`max-w-[78%] px-3.5 py-2 rounded-2xl text-xs leading-relaxed ${
-                            isMine
-                              ? 'bg-[#3f5ce8] text-white rounded-br-xs'
-                              : 'bg-[#f0f1f4] dark:bg-slate-800 text-[#17213f] dark:text-slate-100 rounded-bl-xs'
+                          className={`max-w-[78%] rounded-2xl text-xs leading-relaxed ${
+                            imageOnly
+                              ? 'p-0 bg-transparent'
+                              : isMine
+                              ? 'px-3.5 py-2 bg-[#3f5ce8] text-white rounded-br-xs'
+                              : 'px-3.5 py-2 bg-[#f0f1f4] dark:bg-slate-800 text-[#17213f] dark:text-slate-100 rounded-bl-xs'
                           }`}
                         >
                           {!msg.deletedAt && msg.moderationStatus === 'active' && Array.isArray(msg.attachments) &&
                             msg.attachments.map((attachment, index) => {
                               const src = typeof attachment === 'string' ? attachment : attachment?.url;
-                              return src && <MediaImage key={index} src={src} alt="Attached photo" className="max-w-full max-h-80 rounded-lg" />;
+                              return src && (
+                                <button
+                                  key={index}
+                                  type="button"
+                                  onClick={() => setPreviewImage(src)}
+                                  className="block cursor-pointer"
+                                  aria-label="View image"
+                                >
+                                  <MediaImage src={src} alt="Attached photo" className="max-w-full max-h-80 rounded-xl object-contain" />
+                                </button>
+                              );
                             })}
-                          {msg.moderationStatus === 'removed' ? 'Message removed' : msg.body}
+                          {visibleBody}
                         </div>
                         {canEdit && (
                           <div className="mt-1 flex gap-2 px-1">
@@ -600,7 +600,6 @@ export default function MessagesView() {
                     );
                   })
                 )}
-                <div ref={messagesEndRef} />
               </div>
 
               <form onSubmit={handleSendMessage} className="border-t border-[#f0f0f2] dark:border-slate-800 pt-3 flex items-center gap-2">
@@ -691,6 +690,31 @@ export default function MessagesView() {
                 ))
               )}
             </div>
+          </div>
+        </div>
+      )}
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewImage('')}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
+        >
+          <button
+            type="button"
+            onClick={() => setPreviewImage('')}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
+            aria-label="Close image preview"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div onClick={(e) => e.stopPropagation()} className="max-w-5xl max-h-[90vh] flex items-center justify-center">
+            <MediaImage
+              src={previewImage}
+              alt="Full size preview"
+              className="max-w-full max-h-[88vh] rounded-xl object-contain"
+            />
           </div>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { useDarkMode } from '../../hooks/useDarkMode';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
@@ -16,13 +17,15 @@ import {
   MessageSquare,
   FileText,
   LogOut,
+  Settings,
 } from 'lucide-react';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
 import CreateModal from '../common/CreateModal';
 import GuestGateModal from '../auth/GuestGateModal';
 import Avatar from '../common/Avatar';
-import { apiGet, setOnGuestPreviewExpired } from '../../api/client';
+import { io } from 'socket.io-client';
+import { apiGet, getSocketUrl, setOnGuestPreviewExpired } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 import { FeedLayoutProvider } from '../../context/FeedLayoutContext';
 
@@ -47,12 +50,12 @@ export default function AppLayout() {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchScope, setSearchScope] = useState('All');
+  const [searchScope, setSearchScope] = useState(
+    SEARCH_SCOPES.includes(location.state?.feedScope) ? location.state.feedScope : 'All'
+  );
   const [unreadCount, setUnreadCount] = useState(0);
 
-  const [darkMode, setDarkMode] = useState(() => {
-    return localStorage.getItem('orvexa_dark_mode') === 'true';
-  });
+  const { darkMode, toggleDarkMode } = useDarkMode();
   const [feedLayout, setFeedLayout] = useState(() => {
     return localStorage.getItem('orvexa_feed_layout') === 'grid' ? 'grid' : 'single';
   });
@@ -87,21 +90,11 @@ export default function AppLayout() {
 
   const handleSignOut = async () => {
     setProfileMenuOpen(false);
-    await logout();
+    const result = await logout();
+    if (result.error) return showToast('Could not sign out. Please try again.');
     navigate('/');
   };
 
-  useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('orvexa_dark_mode', 'true');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('orvexa_dark_mode', 'false');
-    }
-  }, [darkMode]);
-
-  const toggleDarkMode = () => setDarkMode((prev) => !prev);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -161,9 +154,19 @@ export default function AppLayout() {
     };
   }, [leftSidebarPinned, rightSidebarPinned, newButtonCompact]);
 
+  const [notificationRevision, setNotificationRevision] = useState(0);
+  useEffect(() => {
+    if (!user?.id) return;
+    const socket = io(getSocketUrl(), { withCredentials: true });
+    const refresh = () => setNotificationRevision(value => value + 1);
+    socket.on('notification_created', refresh);
+    socket.on('connect', refresh);
+    return () => { socket.disconnect(); };
+  }, [user?.id]);
+
   useEffect(() => {
     let active = true;
-    if (!user) return undefined;
+    if (!user || location.pathname === '/notifications') return undefined;
     apiGet('/notifications')
       .then((res) => {
         if (active) setUnreadCount(Number(res?.unreadCount) || 0);
@@ -172,7 +175,7 @@ export default function AppLayout() {
     return () => {
       active = false;
     };
-  }, [user, location.pathname]);
+  }, [user, location.pathname, notificationRevision]);
 
   const displayedUnreadCount = user ? unreadCount : 0;
 
@@ -210,12 +213,15 @@ export default function AppLayout() {
 
   const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
   const isLibraryRoute = location.pathname === '/library';
+  const isMessagesRoute = location.pathname === '/messages';
   const isAdminRoute = location.pathname === '/admin';
 
   // Track sidebar hover state for blur effect
   const [leftSidebarHovered, setLeftSidebarHovered] = useState(false);
   const [rightSidebarHovered, setRightSidebarHovered] = useState(false);
-  const sidebarHovered = leftSidebarHovered || rightSidebarHovered;
+  const sidebarHovered =
+    (leftSidebarHovered && !leftSidebarPinned) ||
+    (rightSidebarHovered && !rightSidebarPinned);
 
   return (
     <FeedLayoutProvider
@@ -442,6 +448,9 @@ export default function AppLayout() {
               {profileMenuOpen && (
                 <div
                   role="menu"
+                  onPointerLeave={(event) => {
+                    if (event.pointerType === 'mouse' || event.pointerType === 'pen') setProfileMenuOpen(false);
+                  }}
                   className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}
                 >
@@ -454,6 +463,15 @@ export default function AppLayout() {
                   >
                     <User className="h-4 w-4" />
                     <span>My Profile</span>
+                  </Link>
+                  <Link
+                    to="/settings"
+                    role="menuitem"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <Settings className="h-4 w-4" aria-hidden="true" />
+                    <span>Settings</span>
                   </Link>
                   <button
                     type="button"
@@ -486,9 +504,13 @@ export default function AppLayout() {
           onMouseLeave={() => setLeftSidebarHovered(false)}
         />
 
-        <main className={`lantern-main ${isFeedRoute ? 'lantern-main-discover' : ''}`}>
+        <main
+          className={`lantern-main ${isFeedRoute ? 'lantern-main-discover' : ''} ${
+            isMessagesRoute ? '!pb-4 h-[calc(100vh-67px)] overflow-hidden' : ''
+          }`}
+        >
           <div className={
-            isLibraryRoute
+            isLibraryRoute || isMessagesRoute
               ? 'w-full max-w-none min-w-0'
               : isAdminRoute
                 ? 'w-full max-w-[1180px] min-w-0'
@@ -500,6 +522,8 @@ export default function AppLayout() {
               context={{
                 onOpenCreate: handleOpenCreate,
                 showToast,
+                notificationRevision,
+                setUnreadCount,
                 darkMode,
                 toggleDarkMode,
                 feedLayout,

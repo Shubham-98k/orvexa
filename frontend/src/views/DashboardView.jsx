@@ -1,4 +1,5 @@
 import SubmittedReports from '../components/dashboard/SubmittedReports';
+import { notificationLink } from '../utils/notificationLink';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
@@ -8,7 +9,6 @@ import {
   ShieldAlert,
   Flag,
   Layers,
-  Settings,
   Plus,
   MessageSquare,
   BookOpen,
@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPatch, apiPost, apiDelete } from '../api/client';
 import Avatar from '../components/common/Avatar';
+import CreateModal from '../components/common/CreateModal';
+import { PostModal } from '../components/discover/LanternFeedItem';
 import { useAuth } from '../hooks/useAuth';
 
 const TABS = [
@@ -37,7 +39,6 @@ const TABS = [
   { id: 'moderation', label: 'Moderation & Appeals', icon: ShieldAlert },
   { id: 'reports', label: 'Reports I Submitted', icon: Flag },
   { id: 'circles', label: 'My Circles', icon: Layers },
-  { id: 'settings', label: 'Account Settings', icon: Settings },
 ];
 
 const formatDate = (value) => {
@@ -70,32 +71,13 @@ export default function DashboardView() {
   const [draftEditor, setDraftEditor] = useState(null);
   const [draftSaving, setDraftSaving] = useState(false);
   const [contentEditor, setContentEditor] = useState(null);
-  const [contentSaving, setContentSaving] = useState(false);
+  const [viewingPost, setViewingPost] = useState(null);
   const [moderation, setModeration] = useState({ decisions: [], appeals: [] });
   const [circles, setCircles] = useState([]);
   const [account, setAccount] = useState(null);
-  const [privacy, setPrivacy] = useState({
-    profileVisibility: 'public',
-    whoCanMessageMe: 'everyone',
-    readReceipts: true,
-  });
-  const [privacySaving, setPrivacySaving] = useState(false);
-  const [passwordFields, setPasswordFields] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  });
-  const [passwordSaving, setPasswordSaving] = useState(false);
-  const [preferences, setPreferences] = useState({
-    replies: true,
-    likes: true,
-    follows: true,
-    mentions: true,
-  });
   const [appealTarget, setAppealTarget] = useState(null);
   const [appealReason, setAppealReason] = useState('');
   const [submittingAppeal, setSubmittingAppeal] = useState(false);
-  const [savingPreferences, setSavingPreferences] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -106,10 +88,9 @@ export default function DashboardView() {
       apiGet('/knowledge/drafts'),
       apiGet('/dashboard/moderation'),
       apiGet('/circles/joined'),
-      apiGet('/notifications/preferences'),
       apiGet('/users/me'),
     ])
-      .then(([overviewRes, contentRes, genericDraftsRes, draftsRes, moderationRes, circlesRes, preferencesRes, accountRes]) => {
+      .then(([overviewRes, contentRes, genericDraftsRes, draftsRes, moderationRes, circlesRes, accountRes]) => {
         if (!active) return;
         setOverview(overviewRes);
         setContent(contentRes?.content || []);
@@ -118,19 +99,8 @@ export default function DashboardView() {
         setDrafts(draftsRes?.drafts || []);
         setModeration(moderationRes || { decisions: [], appeals: [] });
         setCircles(circlesRes?.circles || []);
-        setPreferences(preferencesRes?.preferences || {
-          replies: true,
-          likes: true,
-          follows: true,
-          mentions: true,
-        });
         const accountData = accountRes?.user || accountRes;
         setAccount(accountData);
-        setPrivacy(accountData?.privacy || {
-          profileVisibility: 'public',
-          whoCanMessageMe: 'everyone',
-          readReceipts: true,
-        });
       })
       .catch((err) => showToastRef.current?.(err.message || 'Unable to load dashboard'))
       .finally(() => {
@@ -156,10 +126,77 @@ export default function DashboardView() {
     }
   };
 
-  const openContent = (item) => {
-    if (item.type === 'post') navigate(`/discover?postId=${encodeURIComponent(item.id)}`);
+  const openContent = async (item) => {
+    if (item.type === 'post') {
+      setViewingPost({
+        id: item.id,
+        targetType: 'post',
+        title: item.title === 'Untitled post' ? '' : item.title,
+        body: item.body || item.preview || '',
+        imageUrl: item.imageUrl || '',
+        createdAt: item.createdAt,
+        likeCount: item.reactions || 0,
+        commentCount: item.comments || 0,
+        authorName: user?.displayName || user?.username || 'Orvexa Member',
+        authorInitials: user?.initials || user?.displayName?.slice(0, 2).toUpperCase() || 'OP',
+        authorColor: user?.avatarColor || 'purple',
+        authorAvatar: user?.avatar || '',
+        authorUsername: user?.username || '',
+      });
+      try {
+        const res = await apiGet(`/posts/${item.id}`);
+        const post = res?.post || res;
+        if (post?.id) {
+          setViewingPost((prev) =>
+            prev?.id === post.id
+              ? {
+                  ...prev,
+                  ...post,
+                  targetType: 'post',
+                  authorName: post.authorName || post.author?.displayName || prev.authorName,
+                  authorAvatar: post.authorAvatar || post.author?.avatar || prev.authorAvatar,
+                  authorUsername: post.authorUsername || post.author?.username || prev.authorUsername,
+                }
+              : prev
+          );
+        }
+      } catch {
+        // Keep initial item data if fetch fails
+      }
+      return;
+    }
     if (item.type === 'discussion') navigate(`/discussions/${item.id}`);
     if (item.type === 'knowledge') navigate(`/knowledge/${item.id}`);
+  };
+
+  const handleViewingPostLike = async () => {
+    if (!viewingPost) return;
+    try {
+      const res = await apiPost(`/posts/${viewingPost.id}/like`, {});
+      setViewingPost((prev) =>
+        prev
+          ? {
+              ...prev,
+              likeCount: res?.likeCount ?? prev.likeCount,
+              hasLiked: res?.liked !== undefined ? Boolean(res.liked) : !prev.hasLiked,
+            }
+          : prev
+      );
+    } catch {
+      // Ignore error
+    }
+  };
+
+  const handleViewingPostSave = async () => {
+    if (!viewingPost) return;
+    try {
+      const res = await apiPost(`/posts/${viewingPost.id}/save`, {});
+      setViewingPost((prev) =>
+        prev ? { ...prev, isSaved: Boolean(res?.saved) } : prev
+      );
+    } catch {
+      // Ignore error
+    }
   };
 
   const editContent = async (item) => {
@@ -178,46 +215,6 @@ export default function DashboardView() {
       title: item.title === 'Untitled post' ? '' : item.title,
       body: item.body || '',
     });
-  };
-
-  const saveContentEdit = async () => {
-    if (!contentEditor) return;
-    if (!contentEditor.body.trim()) {
-      showToast?.('Content cannot be empty');
-      return;
-    }
-    if (contentEditor.type === 'discussion' && !contentEditor.title.trim()) {
-      showToast?.('Discussions require a title');
-      return;
-    }
-    setContentSaving(true);
-    try {
-      const endpoint = contentEditor.type === 'post'
-        ? `/posts/${contentEditor.id}`
-        : `/discussions/${contentEditor.id}`;
-      const response = await apiPatch(endpoint, {
-        title: contentEditor.title.trim(),
-        body: contentEditor.body.trim(),
-      });
-      const saved = response?.post || response?.discussion;
-      setContent((items) => items.map((item) => (
-        item.id === contentEditor.id
-          ? {
-            ...item,
-            title: saved?.title || item.title,
-            body: saved?.body || contentEditor.body,
-            preview: saved?.body || contentEditor.body,
-            updatedAt: saved?.updatedAt || new Date().toISOString(),
-          }
-          : item
-      )));
-      setContentEditor(null);
-      showToast?.('Content updated');
-    } catch (err) {
-      showToast?.(err.message || 'Unable to update content');
-    } finally {
-      setContentSaving(false);
-    }
   };
 
   const startDraft = (contentType) => setDraftEditor({
@@ -281,44 +278,6 @@ export default function DashboardView() {
     }
   };
 
-  const updatePrivacySetting = async (key, value) => {
-    const previous = privacy;
-    const next = { ...privacy, [key]: value };
-    setPrivacy(next);
-    setPrivacySaving(true);
-    try {
-      const response = await apiPatch('/users/me/privacy', { [key]: value });
-      setPrivacy((current) => ({ ...current, ...response.privacy }));
-      showToast?.('Privacy settings saved');
-    } catch (err) {
-      setPrivacy(previous);
-      showToast?.(err.message || 'Unable to save privacy settings');
-    } finally {
-      setPrivacySaving(false);
-    }
-  };
-
-  const submitPasswordChange = async (event) => {
-    event.preventDefault();
-    if (passwordFields.newPassword !== passwordFields.confirmPassword) {
-      showToast?.('New passwords do not match');
-      return;
-    }
-    setPasswordSaving(true);
-    try {
-      await apiPatch('/auth/password', {
-        currentPassword: passwordFields.currentPassword,
-        newPassword: passwordFields.newPassword,
-      });
-      setPasswordFields({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      showToast?.('Password updated');
-    } catch (err) {
-      showToast?.(err.message || 'Unable to update password');
-    } finally {
-      setPasswordSaving(false);
-    }
-  };
-
   const deleteContent = async (item) => {
     if (!window.confirm(`Delete this ${item.type}? This cannot be undone.`)) return;
     try {
@@ -362,21 +321,6 @@ export default function DashboardView() {
       showToast?.(err.message || 'Unable to submit appeal');
     } finally {
       setSubmittingAppeal(false);
-    }
-  };
-
-  const updatePreference = async (key) => {
-    const next = { ...preferences, [key]: !preferences[key] };
-    setPreferences(next);
-    setSavingPreferences(true);
-    try {
-      const res = await apiPatch('/notifications/preferences', next);
-      setPreferences(res.preferences);
-    } catch (err) {
-      setPreferences(preferences);
-      showToast?.(err.message || 'Unable to update preferences');
-    } finally {
-      setSavingPreferences(false);
     }
   };
 
@@ -565,7 +509,7 @@ export default function DashboardView() {
                           <button
                             type="button"
                             key={activity.id}
-                            onClick={() => navigate('/notifications')}
+                            onClick={() => navigate(notificationLink(activity) || '/notifications')}
                             className="dashboard-activity-row"
                           >
                             <span className={`dashboard-activity-icon ${tone}`}><Icon /></span>
@@ -659,7 +603,12 @@ export default function DashboardView() {
               {contentLoading ? (
                 <div className="rounded-2xl border p-8 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>Loading content…</div>
               ) : content.length ? (
-                content.map((item) => (
+                content.map((item) => {
+                  const cleanPreview =
+                    typeof item.preview === 'string'
+                      ? item.preview.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\s+/g, ' ').trim()
+                      : '';
+                  return (
                   <article key={`${item.type}-${item.id}`} className={`dashboard-owned-content-card ${item.type}`}>
                     <div className="dashboard-owned-content-layout">
                       <button type="button" onClick={() => openContent(item)} className="dashboard-owned-content-main">
@@ -668,7 +617,9 @@ export default function DashboardView() {
                           <span className="dashboard-owned-status">{item.status}</span>
                         </div>
                         <h2 style={{ color: 'var(--ink)' }}>{item.title}</h2>
-                        <p className="dashboard-owned-preview" style={{ color: 'var(--muted)' }}>{item.preview}</p>
+                        {cleanPreview && (
+                          <p className="dashboard-owned-preview" style={{ color: 'var(--muted)' }}>{cleanPreview}</p>
+                        )}
                         <p className="dashboard-owned-meta" style={{ color: 'var(--muted)' }}>
                           Created {formatDate(item.createdAt)}
                           <span className="mx-2">·</span>
@@ -690,7 +641,8 @@ export default function DashboardView() {
                       </div>
                     </div>
                   </article>
-                ))
+                  );
+                })
               ) : (
                 <div className="rounded-2xl border p-10 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
                   No content in this category.
@@ -747,7 +699,7 @@ export default function DashboardView() {
                   <button type="button" onClick={() => startDraft('discussion')} className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
                     New Discussion draft
                   </button>
-                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="px-3 py-2 rounded-xl bg-[#e66c68] text-white text-xs font-bold cursor-pointer">
+                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-tab is-active">
                     New Knowledge
                   </button>
                 </div>
@@ -897,181 +849,44 @@ export default function DashboardView() {
             </section>
           )}
 
-          {activeTab === 'settings' && (
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Account information</h2>
-                <div className="mt-3 space-y-2 text-xs">
-                  <p><span className="font-bold" style={{ color: 'var(--muted)' }}>Username: </span><span style={{ color: 'var(--ink)' }}>@{account?.username || '—'}</span></p>
-                  <p><span className="font-bold" style={{ color: 'var(--muted)' }}>Email: </span><span style={{ color: 'var(--ink)' }}>{account?.email || '—'}</span></p>
-                  <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                    Email {account?.emailVerifiedAt ? 'verified' : 'not verified'}
-                  </p>
-                </div>
-                <button type="button" onClick={() => navigate('/profile')} className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer" style={{ borderColor: 'var(--border)' }}>
-                  <Pencil className="w-3.5 h-3.5" /> Edit Profile
-                </button>
-              </div>
-
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Privacy</h2>
-                <div className="mt-3 space-y-3">
-                  <label className="block text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-                    Profile visibility
-                    <select
-                      value={privacy.profileVisibility}
-                      disabled={privacySaving}
-                      onChange={(event) => updatePrivacySetting('profileVisibility', event.target.value)}
-                      className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <option value="public">Public</option>
-                      <option value="followers">Followers only</option>
-                      <option value="private">Private</option>
-                    </select>
-                  </label>
-                  <label className="block text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-                    Who can message me
-                    <select
-                      value={privacy.whoCanMessageMe}
-                      disabled={privacySaving}
-                      onChange={(event) => updatePrivacySetting('whoCanMessageMe', event.target.value)}
-                      className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <option value="everyone">Everyone</option>
-                      <option value="peopleIFollow">People I follow</option>
-                      <option value="nobody">Nobody</option>
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    disabled={privacySaving}
-                    onClick={() => updatePrivacySetting('readReceipts', !privacy.readReceipts)}
-                    className="w-full flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer"
-                    style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-                  >
-                    <span>Read receipts</span>
-                    <span className={`w-8 h-4 rounded-full p-0.5 ${privacy.readReceipts ? 'bg-[#3f5ce8]' : 'bg-slate-300'}`}>
-                      <span className={`block w-3 h-3 rounded-full bg-white transition-transform ${privacy.readReceipts ? 'translate-x-4' : ''}`} />
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Password and security</h2>
-                <p className="text-xs mt-1 mb-3" style={{ color: 'var(--muted)' }}>Change your password using your current password.</p>
-                <form onSubmit={submitPasswordChange} className="space-y-2">
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={passwordFields.currentPassword}
-                    onChange={(event) => setPasswordFields((current) => ({ ...current, currentPassword: event.target.value }))}
-                    placeholder="Current password"
-                    required
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-xs"
-                    style={{ borderColor: 'var(--border)' }}
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={128}
-                    value={passwordFields.newPassword}
-                    onChange={(event) => setPasswordFields((current) => ({ ...current, newPassword: event.target.value }))}
-                    placeholder="New password (at least 8 characters)"
-                    required
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-xs"
-                    style={{ borderColor: 'var(--border)' }}
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={128}
-                    value={passwordFields.confirmPassword}
-                    onChange={(event) => setPasswordFields((current) => ({ ...current, confirmPassword: event.target.value }))}
-                    placeholder="Confirm new password"
-                    required
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-xs"
-                    style={{ borderColor: 'var(--border)' }}
-                  />
-                  <button type="submit" disabled={passwordSaving} className="px-3.5 py-2 rounded-xl bg-[#3f5ce8] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
-                    {passwordSaving ? 'Updating…' : 'Update password'}
-                  </button>
-                </form>
-              </div>
-
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Notification preferences</h2>
-                <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>These preferences are saved to your account.</p>
-                <div className="mt-3 space-y-2">
-                  {[
-                    ['replies', 'Replies and contributions'],
-                    ['likes', 'Likes and upvotes'],
-                    ['follows', 'New followers'],
-                    ['mentions', 'Mentions'],
-                  ].map(([key, label]) => (
-                    <button key={key} type="button" disabled={savingPreferences} onClick={() => updatePreference(key)} className="w-full flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-semibold cursor-pointer" style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}>
-                      <span>{label}</span>
-                      <span className={`w-8 h-4 rounded-full p-0.5 ${preferences[key] ? 'bg-[#3f5ce8]' : 'bg-slate-300'}`}>
-                        <span className={`block w-3 h-3 rounded-full bg-white transition-transform ${preferences[key] ? 'translate-x-4' : ''}`} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <button type="button" onClick={() => navigate('/notifications')} className="mt-3 text-xs font-bold text-[#3f5ce8] cursor-pointer hover:underline">
-                  Open Notifications
-                </button>
-              </div>
-            </section>
-          )}
         </>
       )}
 
-      {contentEditor && (
-        <div className="fixed inset-0 z-[80] bg-black/40 flex items-center justify-center p-4" onMouseDown={(event) => event.target === event.currentTarget && setContentEditor(null)}>
-          <form onSubmit={(event) => { event.preventDefault(); saveContentEdit(); }} className="w-full max-w-xl rounded-2xl border bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Edit {contentEditor.type}</h2>
-            {contentEditor.type === 'discussion' && (
-              <input
-                value={contentEditor.title}
-                maxLength={255}
-                onChange={(event) => setContentEditor((current) => ({ ...current, title: event.target.value }))}
-                placeholder="Discussion title"
-                required
-                className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs"
-                style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-              />
-            )}
-            {contentEditor.type === 'post' && (
-              <input
-                value={contentEditor.title}
-                maxLength={255}
-                onChange={(event) => setContentEditor((current) => ({ ...current, title: event.target.value }))}
-                placeholder="Post title (optional)"
-                className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs"
-                style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-              />
-            )}
-            <textarea
-              value={contentEditor.body}
-              onChange={(event) => setContentEditor((current) => ({ ...current, body: event.target.value }))}
-              rows={9}
-              required
-              className="w-full rounded-xl border bg-transparent px-3 py-2 text-xs"
-              style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-            />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setContentEditor(null)} className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>Cancel</button>
-              <button type="submit" disabled={contentSaving} className="px-3.5 py-2 rounded-xl bg-[#3f5ce8] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
-                {contentSaving ? 'Saving…' : 'Save changes'}
-              </button>
-            </div>
-          </form>
-        </div>
+      {viewingPost && (
+        <PostModal
+          post={viewingPost}
+          isOpen={Boolean(viewingPost)}
+          onClose={() => setViewingPost(null)}
+          onLike={handleViewingPostLike}
+          onSave={handleViewingPostSave}
+          onComment={() => {}}
+        />
       )}
+
+      <CreateModal
+        isOpen={Boolean(contentEditor)}
+        editItem={contentEditor}
+        onClose={() => setContentEditor(null)}
+        onItemUpdated={(saved) => {
+          setContent((items) =>
+            items.map((item) =>
+              item.id === contentEditor?.id
+                ? {
+                    ...item,
+                    title: saved?.title || item.title,
+                    body: saved?.body || item.body,
+                    preview: saved?.body || item.preview,
+                    imageUrl: saved?.imageUrl ?? item.imageUrl,
+                    tags: saved?.tags ?? item.tags,
+                    category: saved?.category ?? item.category,
+                    updatedAt: saved?.updatedAt || new Date().toISOString(),
+                  }
+                : item
+            )
+          );
+          showToast?.('Content updated');
+        }}
+      />
 
       {draftEditor && (
         <div className="fixed inset-0 z-[80] bg-black/40 flex items-center justify-center p-4" onMouseDown={(event) => event.target === event.currentTarget && setDraftEditor(null)}>
@@ -1163,7 +978,7 @@ export default function DashboardView() {
             />
             <div className="flex justify-end gap-2 mt-3">
               <button type="button" onClick={() => setAppealTarget(null)} className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>Cancel</button>
-              <button type="button" disabled={submittingAppeal || appealReason.trim().length < 20} onClick={submitAppeal} className="px-3.5 py-2 rounded-xl bg-[#e66c68] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
+              <button type="button" disabled={submittingAppeal || appealReason.trim().length < 20} onClick={submitAppeal} className="dashboard-tab is-active disabled:opacity-50">
                 {submittingAppeal ? 'Submitting...' : 'Submit appeal'}
               </button>
             </div>

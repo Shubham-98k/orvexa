@@ -295,7 +295,7 @@ export const createDirectConversation = async (userId, recipientId) =>
 
 export const createMessage = async ({ conversation, user, body, attachments = [] }) => {
   const cleanBody = typeof body === 'string' ? body.trim() : '';
-  if (!cleanBody || cleanBody.length > 5000) {
+  if ((!cleanBody && attachments.length === 0) || cleanBody.length > 5000) {
     throwStatus(400, 'Message must be between 1 and 5000 characters');
   }
 
@@ -321,7 +321,7 @@ export const createMessage = async ({ conversation, user, body, attachments = []
            last_message_at = $5,
            updated_at = NOW()
        WHERE id = $1`,
-      [conversation.id, cleanBody, user.id, id, createdAt]
+      [conversation.id, cleanBody || (attachments.length ? 'Photo' : ''), user.id, id, createdAt]
     );
     await client.query(
       `UPDATE conversation_participants

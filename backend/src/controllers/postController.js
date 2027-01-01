@@ -1,3 +1,4 @@
+import { publishCommentEvents } from './commentEvents.js';
 import {
   addPostReply as addPostReplyRecord,
   convertPostToDiscussion as convertPostToDiscussionRecord,
@@ -79,7 +80,7 @@ export const toggleLikePost = async (req, res, next) => {
   try {
     const result = await togglePostLike(req.params.postId, req.user.id);
     if (!result) return res.status(404).json({ error: 'Post not found' });
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     next(err);
   }
@@ -105,7 +106,7 @@ export const addPostReply = async (req, res, next) => {
     });
     if (respondError(res, result)) return;
     res.status(201).json({
-      ...result,
+      ...publishCommentEvents(req, result),
       reply: {
         ...result.reply,
         authorAvatar: req.user.avatar || '',

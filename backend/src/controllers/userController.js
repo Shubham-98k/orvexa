@@ -1,10 +1,12 @@
+import { publishCommentEvents } from './commentEvents.js';
 import {
   findUserById,
   getPublicProfileByUsername,
   searchUsers as searchUsersRepo,
-  toggleUserFollow,
+  toggleUserFollowWithNotifications,
   updateUserPrivacy,
   updateUserProfile,
+  setProfilePin,
 } from '../repositories/userRepo.js';
 
 /**
@@ -71,10 +73,10 @@ export async function toggleFollowUser(req, res) {
       return res.status(400).json({ error: 'You cannot follow yourself' });
     }
 
-    const result = await toggleUserFollow(currentUserId, targetUserId);
+    const result = await toggleUserFollowWithNotifications(currentUserId, targetUserId);
     if (!result) return res.status(404).json({ error: 'User not found' });
 
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     res.status(500).json({ error: 'Failed to toggle follow', details: err.message });
   }
@@ -119,7 +121,14 @@ export async function updateProfile(req, res) {
     if (displayName !== undefined) updates.displayName = displayName.trim().slice(0, 80);
     if (headline !== undefined) updates.headline = headline.trim().slice(0, 120);
     if (bio !== undefined) updates.bio = bio.trim().slice(0, 500);
-    if (avatar !== undefined) updates.avatar = avatar;
+    if (avatar !== undefined) {
+      const prefix = `/media/avatar/${req.user.id}/`;
+      if (avatar !== '' && (typeof avatar !== 'string' || !avatar.startsWith(prefix) ||
+          !/^[a-f0-9-]{36}\.(jpeg|png|webp)$/.test(avatar.slice(prefix.length)))) {
+        return res.status(400).json({ error: 'Upload your profile photo to media storage first.' });
+      }
+      updates.avatar = avatar;
+    }
 
     const user = await updateUserProfile(req.user.id, updates);
     if (!user) return res.status(404).json({ error: 'User not found' });
@@ -159,5 +168,17 @@ export async function updateAccountPrivacy(req, res, next) {
     res.json({ privacy: user.privacy });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function updateProfilePin(req, res) {
+  try {
+    const { type, id } = req.body;
+    if (!await setProfilePin(req.user.id, type, id)) {
+      return res.status(400).json({ error: 'Choose an available contribution of your own.' });
+    }
+    res.json({ type, id });
+  } catch (err) {
+    res.status(400).json({ error: 'Could not update your pin.' });
   }
 }

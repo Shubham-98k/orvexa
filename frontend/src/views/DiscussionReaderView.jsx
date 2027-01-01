@@ -1,17 +1,18 @@
+import { useReaderBack } from '../hooks/usePageHistory';
+import formatCommentTime from '../utils/formatCommentTime';
+import { ThreadList, ReportAction, useThreads } from '../components/common/ThreadActions';
+import { useCommentTarget } from '../hooks/useCommentTarget';
+import VoteControls from '../components/discussion/VoteControls';
 import MediaBody from '../components/common/MediaBody';
 import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, useLocation, useParams, useNavigate, useOutletContext } from 'react-router-dom';
 import {
   ArrowLeft,
-  ThumbsUp,
-  Bot,
+  BookOpen, ArrowDownWideNarrow,
   MessageSquare,
-  CornerDownRight,
-  ChevronDown,
-  ChevronRight,
+  MoreHorizontal, Link2,
   Trash2,
-  Send,
   Edit3,
   Check,
   Flag,
@@ -21,8 +22,97 @@ import ReportModal from '../components/common/ReportModal';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
+function Byline({ item, author = false, comment = false }) {
+  const name = item.authorName || 'Orvexa member';
+  const date = new Date(item.createdAt);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      {item.authorUsername ? (
+        <Link className="font-bold hover:underline" to={'/profile/' + encodeURIComponent(item.authorUsername)}>{name}</Link>
+      ) : <strong>{name}</strong>}
+      {author && <span className="text-[var(--accent-ink)] font-bold">Author</span>}
+      {item.isMigratedFromPost && <span>Migrated</span>}
+      <time className="text-[var(--muted)]" dateTime={item.createdAt} title={date.toLocaleString()}>
+        · {comment ? formatCommentTime(item.createdAt) : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}
+      </time>
+    </div>
+  );
+}
+
+function Portrait({ item }) {
+  return <Avatar src={item.authorAvatar} initials={item.authorInitials || item.authorName?.slice(0, 2).toUpperCase()}
+    color={item.authorColor} size="w-8 h-8 text-xs" />;
+}
+
+function Composer({ onPost, pending, replyTo, onClose }) {
+  const [text, setText] = useState('');
+  const [expanded, setExpanded] = useState(Boolean(replyTo));
+  function close() {
+    setText('');
+    setExpanded(false);
+    onClose?.();
+  }
+  return (
+    <form className="border border-[var(--border-strong)] rounded-2xl focus-within:border-[var(--accent)] bg-[var(--surface-2)]"
+      onSubmit={async event => {
+        event.preventDefault();
+        if (!pending && text.trim() && await onPost(text, replyTo?.id)) close();
+      }}>
+      <textarea autoFocus={Boolean(replyTo)} rows={expanded ? 3 : 1}
+        aria-label={replyTo ? 'Reply to ' + replyTo.authorName : 'Add a comment'}
+        placeholder={replyTo ? 'Reply to ' + replyTo.authorName : 'Share your perspective…'}
+        value={text} disabled={pending} onFocus={() => setExpanded(true)}
+        onChange={event => setText(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) event.currentTarget.form.requestSubmit();
+        }}
+        className="block w-full resize-none bg-transparent px-4 py-3 text-sm outline-none" />
+      {expanded && (
+        <div className="flex justify-end gap-3 px-3 pb-3 text-xs font-bold">
+          <button type="button" disabled={pending} onClick={close}>Cancel</button>
+          <button disabled={pending || !text.trim()} className="bg-[var(--accent)] text-white rounded-full px-4 py-2 disabled:opacity-50">
+            {replyTo ? 'Reply' : 'Comment'}
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function Contribution({ circleId, item, mention, authorId, pending, onPost }) {
+  const { discussionId } = useParams();
+  const [replying, setReplying] = useState(false);
+  return (
+    <article id={'comment-' + item.id} tabIndex={-1} className="comment-target flex gap-3 scroll-mt-24">
+      <Portrait item={item} />
+      <div className="flex-1 min-w-0">
+        <div className="flex justify-between items-center">
+          <Byline comment item={item} author={(item.authorId?.id || item.authorId) === authorId} />
+          <ReportAction item={item} circleId={circleId} />
+        </div>
+        <p className="text-sm leading-relaxed whitespace-pre-wrap text-[var(--ink-2)]">
+          {mention && <span className="font-semibold text-[var(--accent-ink)]">@{mention} </span>}
+          {item.body}
+        </p>
+        <div className="flex items-center gap-4 -ml-1 mt-1">
+          <VoteControls discussionId={discussionId} item={item} comment compact />
+          <button className="text-xs font-semibold py-2 text-[var(--muted)] hover:text-[var(--accent-ink)]"
+            aria-expanded={replying} onClick={() => setReplying(!replying)}>Reply</button>
+        </div>
+        {replying && <Composer replyTo={item} pending={pending} onPost={onPost} onClose={() => setReplying(false)} />}
+      </div>
+    </article>
+  );
+}
+
 export default function DiscussionReaderView() {
   const { discussionId } = useParams();
+  return <DiscussionPage key={discussionId} discussionId={discussionId} />;
+}
+
+function DiscussionPage({ discussionId }) {
+  const goBack = useReaderBack();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useOutletContext?.() || { showToast: () => {} };
@@ -30,10 +120,17 @@ export default function DiscussionReaderView() {
   const [discussion, setDiscussion] = useState(null);
   const [contributions, setContributions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [newContributionBody, setNewContributionBody] = useState('');
+  const target = useCommentTarget(!loading && Boolean(discussion));
+  const threads = useThreads(contributions, target);
+  useEffect(() => {
+    if (!loading && hash === '#contributions') {
+      document.getElementById('contributions')?.scrollIntoView({ block: 'start' });
+    }
+  }, [hash, loading, discussionId]);
+
+  const [sort, setSort] = useState('newest');
+
   const [submitting, setSubmitting] = useState(false);
-  const [replyingTo, setReplyingTo] = useState(null);
-  const [collapsedThreads, setCollapsedThreads] = useState({});
 
   // Edit Discussion state
   const [isEditing, setIsEditing] = useState(false);
@@ -48,9 +145,9 @@ export default function DiscussionReaderView() {
     String(user.id) === String(discussion.authorId?.id || discussion.authorId)
   );
 
-  const fetchDiscussionData = () => {
+  useEffect(() => {
     if (!discussionId) return;
-    setLoading(true);
+
     apiGet(`/discussions/${discussionId}`)
       .then((res) => {
         if (res?.discussion) {
@@ -63,30 +160,7 @@ export default function DiscussionReaderView() {
         navigate('/discover');
       })
       .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    fetchDiscussionData();
-  }, [discussionId]);
-
-  const handleUpvote = async () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    try {
-      const res = await apiPost(`/discussions/${discussionId}/upvote`, {});
-      setDiscussion((prev) => ({
-        ...prev,
-        votes: res.votes,
-        hasVoted: res.hasVoted,
-        isUpvoted: res.hasVoted,
-      }));
-      showToast?.(res.hasVoted ? 'Upvoted discussion' : 'Upvote removed');
-    } catch {
-      // Keep the current optimistic state if the request fails.
-    }
-  };
+  }, [discussionId, navigate]);
 
   const handleDeleteDiscussion = async () => {
     if (!window.confirm('Are you sure you want to delete this discussion?')) return;
@@ -151,161 +225,21 @@ export default function DiscussionReaderView() {
       });
 
       if (res?.contribution) {
+        threads.reveal(res.contribution.id);
         setContributions((current) => [...current, res.contribution]);
         setDiscussion((prev) => ({
           ...prev,
           commentsCount: (prev?.commentsCount || 0) + 1,
-          contributorsCount: res.contributorsCount || prev?.contributorsCount || 1,
+          contributorsCount: res.contributorsCount ?? prev?.contributorsCount ?? 0,
         }));
-        showToast?.('Contribution added!');
+        showToast?.(parentId ? 'Reply posted' : 'Comment posted');
       }
-      setNewContributionBody('');
-      setReplyingTo(null);
+      return Boolean(res?.contribution);
     } catch (err) {
       alert(err.message || 'Failed to add contribution');
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const toggleCollapse = (id) => {
-    setCollapsedThreads((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
-  };
-
-  // Reddit / YouTube style contribution thread component
-  const ContributionThread = ({ contribution, depth = 0 }) => {
-    const isCollapsed = Boolean(collapsedThreads[contribution.id]);
-    const isReplyingThis = replyingTo?.id === contribution.id;
-    const [subBody, setSubBody] = useState('');
-
-    const children = contributions.filter((c) => {
-      const pid = c.parentContributionId?.id || c.parentContributionId;
-      return pid?.toString() === contribution.id.toString();
-    });
-
-    const isDiscussionAuthor =
-      String(contribution.authorId?.id || contribution.authorId) ===
-      String(discussion?.authorId?.id || discussion?.authorId);
-
-    return (
-      <div className={`text-left ${depth > 0 ? 'ml-2 sm:ml-5 pl-2 sm:pl-3.5 border-l-2 border-slate-200 hover:border-slate-300 dark:border-slate-700 transition-colors' : ''} pt-3`}>
-        <div className="flex items-center gap-2">
-          <Avatar
-            initials={contribution.authorInitials || contribution.authorName?.slice(0, 2).toUpperCase() || 'CM'}
-            color={contribution.authorColor || 'blue'}
-            size="w-6 h-6 text-[9.5px]"
-          />
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-bold text-[#17213f] dark:text-slate-200">
-              {contribution.authorName || 'Orvexa Contributor'}
-            </span>
-            {isDiscussionAuthor && (
-              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-[#eef1ff] text-[#3f5ce8] dark:bg-blue-900/40 dark:text-blue-300">
-                Author
-              </span>
-            )}
-            {contribution.isMigratedFromPost && (
-              <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-                Migrated
-              </span>
-            )}
-            <span className="text-[10px] text-slate-400">·</span>
-            <span className="text-[10px] text-slate-400">
-              {new Date(contribution.createdAt).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-              })}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => toggleCollapse(contribution.id)}
-            className="ml-auto text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer"
-            title={isCollapsed ? 'Expand comment thread' : 'Collapse comment thread'}
-          >
-            {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-
-        {!isCollapsed && (
-          <div className="pl-8 pt-1.5 space-y-2">
-            <p className="text-xs text-[#2b354f] dark:text-slate-300 leading-relaxed whitespace-pre-line">
-              {contribution.body}
-            </p>
-
-            <div className="flex items-center gap-3 pt-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setReplyingTo(isReplyingThis ? null : contribution);
-                  setSubBody('');
-                }}
-                className="text-[11px] font-bold text-slate-500 hover:text-[#3f5ce8] dark:text-slate-400 dark:hover:text-blue-400 cursor-pointer flex items-center gap-1 transition-colors"
-              >
-                <CornerDownRight className="w-3 h-3" />
-                <span>Reply</span>
-              </button>
-            </div>
-
-            {/* Inline reply box */}
-            {isReplyingThis && (
-              <div className="pt-2 pb-1">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!subBody.trim()) return;
-                    handleSubmitContribution(subBody, contribution.id);
-                    setSubBody('');
-                  }}
-                  className="space-y-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700"
-                >
-                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                    Replying to <b className="text-slate-700 dark:text-slate-200">{contribution.authorName}</b>
-                  </div>
-                  <input
-                    type="text"
-                    autoFocus
-                    value={subBody}
-                    onChange={(e) => setSubBody(e.target.value)}
-                    placeholder="Add your perspective..."
-                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#3f5ce8]"
-                  />
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setReplyingTo(null)}
-                      className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={submitting || !subBody.trim()}
-                      className="px-3 py-1 bg-[#3f5ce8] hover:bg-[#324ecc] text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer"
-                    >
-                      {submitting ? '...' : 'Reply'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {/* Sub-contributions */}
-            {children.length > 0 && (
-              <div className="space-y-1 mt-1">
-                {children.map((child) => (
-                  <ContributionThread key={child.id} contribution={child} depth={depth + 1} />
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    );
   };
 
   if (loading) {
@@ -342,82 +276,58 @@ export default function DiscussionReaderView() {
 
   if (!discussion) return null;
 
-  const topLevelContributions = contributions.filter((c) => !c.parentContributionId);
+  const { roots, groups, items } = threads;
+  roots.sort((a, b) => {
+    if (sort === 'replies') {
+      const diff = (groups.get(b.id)?.length || 0) - (groups.get(a.id)?.length || 0);
+      if (diff) return diff;
+    }
+    return (sort === 'oldest' ? 1 : -1) * (Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  });
+
+
+  const pill = 'inline-flex items-center gap-2 px-3.5 py-2.5 text-xs font-bold rounded-full bg-[var(--surface-2)] hover:brightness-110';
+  const menuItem = 'w-full flex gap-2 items-center p-3 text-left hover:bg-[var(--surface-2)]';
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 font-sans pb-16">
-      {/* Navigation Topline */}
-      <div className="flex items-center justify-between pb-3 border-b border-[#f0f0f2] dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => navigate('/discover')}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#737b8d] dark:text-slate-400 hover:text-[#17213f] dark:hover:text-white transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Discover</span>
-        </button>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCreateKnowledge}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#fff0ee] hover:bg-[#fedbd7] text-[#c65d59] dark:bg-red-950/40 dark:text-red-300 transition-colors cursor-pointer"
-          >
-            <Bot className="w-3.5 h-3.5" />
-            <span>Create Knowledge from Discussion</span>
+    <div className="reader-page discussion-reader max-w-3xl mx-auto pt-5 pb-20 text-[var(--ink)] [overflow-wrap:anywhere]">
+      <article className="rounded-2xl bg-[var(--surface)] p-4 sm:p-6 mb-6">
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={goBack} className="rounded-full p-2 bg-[var(--surface-2)] hover:text-[var(--accent-ink)]" aria-label="Back" title="Back">
+            <ArrowLeft size={18} />
           </button>
-
-          {user && discussion.authorId && !isDiscussionOwner && (
-            <button
-              type="button"
-              onClick={() => setReportingDiscussion(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 transition-colors hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/30"
-            >
-              <Flag className="h-3.5 w-3.5" />
-              <span>Report</span>
-            </button>
-          )}
-
-          {isDiscussionOwner && (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditTitle(discussion.title || '');
-                  setEditBody(discussion.body || '');
-                  setIsEditing((prev) => !prev);
-                }}
-                className="p-1.5 text-slate-400 hover:text-indigo-500 rounded-lg transition-colors cursor-pointer"
-                title="Edit Discussion"
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteDiscussion}
-                className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg transition-colors cursor-pointer"
-                title="Delete Discussion"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Main Discussion Container */}
-      <article className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-5 shadow-xs">
-        {/* Origin post banner if converted */}
-        {discussion.originPostId && (
-          <div className="bg-[#f0f4ff] dark:bg-blue-950/30 border border-[#d6e2ff] dark:border-blue-800/40 p-3.5 rounded-2xl flex items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2 text-[#3f5ce8] dark:text-blue-300 font-bold">
-              <MessageSquare className="w-4 h-4" />
-              <span>Graduated from a community post</span>
-            </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">All original replies preserved</span>
+          <Portrait item={discussion} />
+          <div className="flex-1 min-w-0">
+            <Byline item={discussion} />
+            <span className="text-xs font-semibold text-[var(--accent-ink)]">{discussion.category || 'General'}</span>
           </div>
-        )}
-
+          <details className="relative" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }} onKeyDown={event => {
+            if (event.key === 'Escape') event.currentTarget.open = false;
+          }}>
+            <summary aria-label="Discussion options" className="cursor-pointer list-none p-2 rounded-full hover:bg-[var(--surface-2)]">
+              <MoreHorizontal size={20} />
+            </summary>
+            <div className="absolute right-0 top-full w-52 z-20 shadow-lg bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-hidden text-xs font-semibold"
+              onClick={event => { event.currentTarget.closest('details').open = false; }}>
+              <button className={menuItem} onClick={handleCreateKnowledge}><BookOpen size={16} />Create knowledge draft</button>
+              {isDiscussionOwner ? (
+                <>
+                  <button className={menuItem} onClick={() => {
+                    setEditTitle(discussion.title || '');
+                    setEditBody(discussion.body || '');
+                    setIsEditing(true);
+                  }}><Edit3 size={16} />Edit discussion</button>
+                  <button className={menuItem + ' text-red-500'} onClick={handleDeleteDiscussion}><Trash2 size={16} />Delete discussion</button>
+                </>
+              ) : user && discussion.authorId && (
+                <button className={menuItem} onClick={() => setReportingDiscussion(true)}><Flag size={16} />Report discussion</button>
+              )}
+            </div>
+          </details>
+        </div>
+        <div className="mt-4 space-y-3">
         {isEditing ? (
           <div className="p-4 rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-3">
             <div className="text-xs font-bold text-indigo-700 dark:text-indigo-300">Edit Discussion</div>
@@ -454,130 +364,53 @@ export default function DiscussionReaderView() {
           </div>
         ) : (
           <>
-            {/* Category & Status */}
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#eef1ff] text-[#3f5ce8] dark:bg-blue-950/50 dark:text-blue-300">
-                {discussion.category || 'General'}
-              </span>
-              <span className="text-xs text-slate-400">·</span>
-              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {contributions.length} contributions
-              </span>
-            </div>
-
-            {/* Title */}
-            <h1 className="text-2xl sm:text-3xl font-black text-[#17213f] dark:text-white leading-tight">
-              {discussion.title}
-            </h1>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight leading-snug">{discussion.title}</h1>
+            {discussion.imageUrl && <MediaImage src={discussion.imageUrl} alt={discussion.title} className="mx-auto max-w-full max-h-96 object-contain rounded-xl" />}
+            {discussion.body && (
+              <div className="text-[15px] leading-relaxed whitespace-pre-line text-[var(--ink-2)]">
+                <MediaBody text={discussion.body} cover={discussion.imageUrl} />
+              </div>
+            )}
           </>
         )}
-
-        {/* Author row */}
-        <div className="flex items-center gap-3 pt-1">
-          <Avatar
-            initials={discussion.authorInitials || discussion.authorName?.slice(0, 2).toUpperCase() || 'OP'}
-            color={discussion.authorColor || 'purple'}
-            size="w-9 h-9 text-xs"
-          />
-          <div>
-            <div className="text-xs font-bold text-[#17213f] dark:text-white">
-              {discussion.authorName || 'Orvexa Member'}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              Started on {new Date(discussion.createdAt).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric',
-              })}
-            </div>
-          </div>
         </div>
-
-        {/* Discussion Image if present */}
-        {discussion.imageUrl && (
-          <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 max-h-96 bg-slate-100 dark:bg-slate-800">
-            <MediaImage
-              src={discussion.imageUrl}
-              alt={discussion.title}
-              className="w-full h-full object-cover"
-              onError={(e) => {
-                e.target.style.display = 'none';
-              }}
-            />
-          </div>
-        )}
-
-        {/* Body prompt */}
-        {discussion.body && (
-          <div className="text-sm text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line pt-2">
-            <MediaBody text={discussion.body} cover={discussion.imageUrl} />
-          </div>
-        )}
-
-        {/* Action Bar */}
-        <div className="border-t border-[#f0f0f2] dark:border-slate-800 pt-4 flex items-center gap-3">
-          <button
-            type="button"
-            onClick={handleUpvote}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-              discussion.isUpvoted || discussion.hasVoted
-                ? 'bg-[#eef1ff] text-[#3f5ce8] dark:bg-blue-950/50 dark:text-blue-300'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-[#eef1ff]'
-            }`}
-          >
-            <ThumbsUp className="w-3.5 h-3.5" />
-            <span>Upvote · {discussion.votes || 0}</span>
+        <div className="flex flex-wrap items-center gap-2 mt-5 pt-4 border-t border-[var(--border)]">
+          <VoteControls discussionId={discussionId} item={discussion} />
+          <button className={pill} onClick={() => document.querySelector('#contributions textarea')?.focus()}>
+            <MessageSquare size={16} />{contributions.length} {contributions.length === 1 ? 'comment' : 'comments'}
           </button>
+          <button className={pill} onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(window.location.href.split('#')[0]);
+              showToast?.('Discussion link copied');
+            } catch {
+              window.prompt('Copy discussion link', window.location.href);
+            }
+          }}><Link2 size={16} />Copy link</button>
         </div>
       </article>
-
-      {/* Contributions Section */}
-      <section className="bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xs">
-        <div className="flex items-center justify-between border-b border-[#f0f0f2] dark:border-slate-800 pb-3">
-          <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#17213f] dark:text-white">
-            Contributions ({contributions.length})
-          </h2>
+      <section id="contributions" className="scroll-mt-24 rounded-2xl bg-[var(--surface)] px-4 sm:px-6 pt-4 pb-3 sm:pt-5">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-bold text-base">Perspectives <span className="text-[var(--muted)] font-medium">{contributions.length}</span></h2>
+          <label className="flex items-center gap-1.5 text-xs font-semibold">
+            <ArrowDownWideNarrow size={16} />
+            <select aria-label="Sort comments" value={sort} onChange={event => setSort(event.target.value)} className="bg-transparent py-2 cursor-pointer">
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="replies">Most replies</option>
+            </select>
+          </label>
         </div>
-
-        {/* Main Composer */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSubmitContribution(newContributionBody);
-          }}
-          className="space-y-3"
-        >
-          <textarea
-            rows={3}
-            value={newContributionBody}
-            onChange={(e) => setNewContributionBody(e.target.value)}
-            placeholder="Share your perspective, research, or experience..."
-            className="w-full p-4 text-xs rounded-2xl border border-[#e9e9ed] dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 text-slate-900 dark:text-white focus:outline-none focus:border-[#3f5ce8]"
-          />
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={submitting || !newContributionBody.trim()}
-              className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white px-5 py-2.5 rounded-xl text-xs font-bold disabled:opacity-50 cursor-pointer flex items-center gap-1.5 shadow-sm"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>{submitting ? 'Posting...' : 'Post Contribution'}</span>
-            </button>
-          </div>
-        </form>
-
-        {/* Reddit / YouTube Nested Comments Threading */}
-        {contributions.length === 0 ? (
-          <div className="py-12 text-center text-xs text-[#8b92a1] border border-dashed border-[#e9e9ed] dark:border-slate-800 rounded-2xl">
-            No contributions yet. Be the first to join the conversation!
-          </div>
-        ) : (
-          <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
-            {topLevelContributions.map((c) => (
-              <ContributionThread key={c.id} contribution={c} />
-            ))}
-          </div>
-        )}
+        <Composer pending={submitting} onPost={handleSubmitContribution} />
+        {target && !items.has(target) && <p role="status">This comment is no longer available.</p>}
+        {!roots.length && <p className="text-center py-8 text-sm text-[var(--muted)]">Be the first to comment.</p>}
+        <ThreadList threads={threads}>
+          {(item, parent, mention) => (
+            <Contribution key={item.id} circleId={discussion.circleId} item={item}
+              mention={mention && parent.authorName} authorId={discussion.authorId?.id || discussion.authorId}
+              pending={submitting} onPost={handleSubmitContribution} />
+          )}
+        </ThreadList>
       </section>
       {reportingDiscussion && (
         <ReportModal
