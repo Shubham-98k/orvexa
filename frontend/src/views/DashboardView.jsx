@@ -1,3 +1,4 @@
+import SubmittedReports from '../components/dashboard/SubmittedReports';
 import { notificationLink } from '../utils/notificationLink';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
@@ -6,6 +7,7 @@ import {
   FileText,
   DraftingCompass,
   ShieldAlert,
+  Flag,
   Layers,
   Plus,
   MessageSquare,
@@ -35,6 +37,7 @@ const TABS = [
   { id: 'content', label: 'My Content', icon: FileText },
   { id: 'drafts', label: 'Drafts', icon: DraftingCompass },
   { id: 'moderation', label: 'Moderation & Appeals', icon: ShieldAlert },
+  { id: 'reports', label: 'Reports I Submitted', icon: Flag },
   { id: 'circles', label: 'My Circles', icon: Layers },
 ];
 
@@ -753,6 +756,9 @@ export default function DashboardView() {
             </section>
           )}
 
+          {activeTab === 'reports' && user?.id && (
+          <SubmittedReports key={user.id} />
+          )}
           {activeTab === 'moderation' && (
             <section className="space-y-4">
               <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>

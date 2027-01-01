@@ -709,3 +709,84 @@ export const reviewDashboardAppeal = async (req, res, next) => {
     next(err);
   }
 };
+// Reports I Submitted
+const REPORT_PAGE_SIZE = 10;
+
+export const getSubmittedReports = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'private, no-store');
+
+    const { after } = req.query;
+
+    if (
+      after !== undefined &&
+      (typeof after !== 'string' || !UUID.test(after))
+    ) {
+      return res.status(400).json({
+        error: 'Invalid receipt cursor',
+      });
+    }
+    // Validate that the cursor belongs to the current member.
+    if (after !== undefined) {
+      const { rows: cursorRows } = await query(
+        `SELECT 1
+         FROM reports
+         WHERE id = $1 AND reporter_id = $2`,
+        [after, req.user.id]
+      );
+
+      if (cursorRows.length === 0) {
+        return res.status(400).json({
+          error: 'Invalid receipt cursor',
+        });
+      }
+    }
+
+    const { rows } = await query(
+      `SELECT id,
+              created_at AS "submittedAt",
+              target_type,
+              status
+       FROM reports
+       WHERE reporter_id = $1
+       AND (
+         $2::uuid IS NULL OR (created_at, id) < (
+           SELECT created_at, id
+           FROM reports
+           WHERE id = $2 AND reporter_id = $1
+         )
+       )
+       ORDER BY created_at DESC, id DESC
+       LIMIT $3`,
+      [req.user.id, after ?? null, REPORT_PAGE_SIZE + 1]
+    );
+
+    const reports = rows.slice(0, REPORT_PAGE_SIZE).map((row) => {
+      const label = row.target_type.replace(/[_-]+/g, ' ');
+
+      return {
+        receiptId: row.id,
+        submittedAt: row.submittedAt,
+
+        targetType: /^[a-z]+( [a-z]+)*$/i.test(label)
+          ? label[0].toUpperCase() + label.slice(1)
+          : 'Content',
+
+        status:
+          row.status === 'pending'
+            ? 'Submitted'
+            : row.status === 'in_review'
+              ? 'In review'
+              : 'Reviewed',
+      };
+    });
+
+    res.json({
+      reports,
+      hasMore: rows.length > REPORT_PAGE_SIZE,
+    });
+
+  } catch (error) {
+    next(error);
+  }
+};
