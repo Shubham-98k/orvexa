@@ -53,7 +53,7 @@ export default function ActivityView() {
   return (
     <div className="space-y-6 font-sans">
       <div
-        className="flex items-center justify-between rounded-2xl border p-5 sm:p-6"
+        className="flex max-sm:flex-col max-sm:items-start items-center justify-between rounded-2xl border p-5 sm:p-6"
         style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
       >
         <div>
@@ -71,7 +71,7 @@ export default function ActivityView() {
         {notifications.length > 0 && (
           <button
             onClick={handleMarkAllRead}
-            className="text-xs font-bold text-[#3f5ce8] dark:text-blue-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+            className="max-sm:min-h-11 max-sm:-mb-3 whitespace-nowrap text-xs font-bold text-[#3f5ce8] dark:text-blue-400 hover:underline flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCheck className="w-4 h-4" />
             <span>Mark all read</span>

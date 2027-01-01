@@ -19,6 +19,7 @@ import VerifyEmailPage from './views/auth/VerifyEmailPage'
 
 // App views (previewable during 120s guest session or authenticated)
 import DiscoverView from './views/DiscoverView'
+import StudioDraftsView from './views/StudioDraftsView'
 import KnowledgeStudioView from './views/KnowledgeStudioView'
 import SettingsView from './views/SettingsView'
 import KnowledgeReaderView from './views/KnowledgeReaderView'
@@ -69,6 +70,10 @@ export default function App() {
           <Route path="/knowledge" element={<Navigate to="/app" replace />} />
           <Route path="/knowledge/:articleId" element={<KnowledgeReaderView />} />
           <Route path="/discussions/:discussionId" element={<DiscussionReaderView />} />
+          <Route
+            path="/knowledge/studio/drafts"
+            element={<ProtectedRoute><StudioDraftsView /></ProtectedRoute>}
+          />
           <Route
             path="/knowledge/studio/:draftId"
             element={

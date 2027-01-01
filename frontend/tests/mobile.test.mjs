@@ -12,25 +12,34 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
   t.after(() => browser.close());
   const page = await browser.newPage({ hasTouch: true, isMobile: true });
   page.setDefaultTimeout(5000);
-  const user = { id: '1', username: 'alex', displayName: 'Alex', initials: 'AJ' };
+  const user = { id: '1', username: 'alex', displayName: 'Alex', initials: 'AJ', platformRole: 'admin' };
   const other = { id: '2', displayName: 'A long conversation participant name' };
   let reads = 0;
+  let created = 0;
+  const draft = { id: '42', title: 'Sample article', updatedAt: '2026-01-01', format: 'guide', body: [] };
+  const item = { id: '1', itemId: '1', itemType: 'knowledge', title: 'A long saved title', readingStatus: 'Completed', savedAt: '2026-01-01' };
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.href.startsWith(origin)) return route.continue();
     if (!url.pathname.startsWith('/api/')) return route.abort();
+    if (url.pathname === '/api/knowledge/drafts' && route.request().method() === 'POST') created++;
     if (url.pathname.endsWith('/read')) reads++;
     return route.fulfill({ json: {
-      user, notifications: [], items: [], messages: [],
+      user, notifications: [], items: url.pathname === '/api/library' ? [item] : [], messages: [],
+      draft, drafts: [draft],
       conversations: [{ id: 'chat', participants: [user, other] }],
     } });
   });
 
   const button = name => page.getByRole('button', { name, exact: true });
   const nav = page.getByRole('navigation', { name: 'Quick navigation' });
-  const drawer = page.getByRole('dialog', { name: 'Navigation' });
+  const layout = page.getByRole('button', { name: /Switch to (single column|multi-column grid) view/ });
+  await page.addInitScript(() => localStorage.setItem('orvexa_feed_layout', 'grid'));
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(origin + 'app');
+  await nav.waitFor();
+  assert.equal(await layout.count(), 0);
+  assert.ok(await page.locator('main > .lantern-feed').isVisible());
   await nav.getByText('Chats').tap();
   const chat = page.getByText(other.displayName, { exact: true });
   await chat.waitFor();
@@ -64,13 +73,20 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
   await modal.waitFor();
   assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth));
   await button('Close editor').tap();
-  await button('Open navigation').tap();
   await button('Switch to dark mode').tap();
   await button('Switch to light mode').waitFor();
-  await button('Close navigation').tap();
-
-  await button('Open navigation').tap();
-  await drawer.getByText('My Library').tap();
+  await button('Open account menu').tap();
+  const account = page.getByRole('menu');
+  await account.getByText('Admin Dashboard').waitFor();
+  assert.deepEqual(await account.locator('a').evaluateAll(links => links.map(a => a.pathname)),
+    ['/profile', '/dashboard', '/admin', '/settings']);
+  await account.getByText('User Dashboard').tap();
+  await page.waitForURL(origin + 'dashboard');
+  await nav.getByText('Library').tap();
+  const open = button('Open');
+  await open.waitFor();
+  const bounds = await open.boundingBox();
+  assert.ok(bounds.x + bounds.width <= 320);
   await button('Collections').tap();
   await button('Create Collection').tap();
   await page.getByRole('dialog', { name: 'Create collection' }).waitFor();
@@ -78,9 +94,7 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
 
   for (const width of [320, 375, 390, 430, 768, 900]) {
     await page.setViewportSize({ width, height: 700 });
-    await button('Open navigation').tap();
-    await drawer.getByText('My Library').waitFor();
-    await button('Close navigation').tap();
+    assert.equal(await button('Open navigation').count(), 0);
     const create = await button('Create new item').boundingBox();
     assert.ok(Math.abs(create.x + create.width / 2 - width / 2) < 1);
     assert.ok(create.y < 100);
@@ -93,10 +107,18 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
-  await button('Open navigation').tap();
+  await nav.getByText('Studio').tap();
+  await page.getByText('Sample article').tap();
+  const title = page.getByPlaceholder('Article Title...');
+  await title.fill('Updated article');
+  const saved = page.waitForRequest(req => req.method() === 'PATCH' && req.url().endsWith('/knowledge/drafts/42'));
+  await nav.getByText('Feed').tap();
+  assert.equal((await saved).postDataJSON().title, 'Updated article');
+  assert.equal(created, 0);
+  await page.waitForURL(origin + 'app');
   for (const width of [901, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    await drawer.waitFor({ state: 'hidden' });
+    await button('Switch to single column view').waitFor();
     assert.equal(await nav.isVisible(), false);
     assert.ok(await page.getByLabel('Sidebar Navigation').isVisible());
     assert.ok(await button('Create new item').isVisible());

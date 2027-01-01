@@ -350,7 +350,7 @@ export default function ProfileView() {
   return (
     <div className={`pt-3 pb-20 mx-auto w-full space-y-5 @container ${grid ? '' : 'max-w-[596px]'}`}>
       <header className="flex flex-col @[720px]:flex-row @[720px]:items-center gap-6 p-5 sm:p-7 rounded-3xl border border-[#e9e9ed] dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="flex flex-1 min-w-0 items-start gap-4 sm:gap-6">
+        <div className={`flex flex-1 min-w-0 items-start gap-4 sm:gap-6 ${editing ? 'max-sm:flex-col' : ''}`}>
           <div className="relative shrink-0">
             <Avatar
               initials={profileData.initials || profileData.displayName?.slice(0, 2).toUpperCase()}
@@ -369,7 +369,7 @@ export default function ProfileView() {
               </>
             )}
           </div>
-          <div className="flex-1 min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
+          <div className="flex-1 min-w-0 max-sm:w-full space-y-1.5 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 basis-40 space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -426,7 +426,7 @@ export default function ProfileView() {
                   placeholder="Tell people what you explore..."
                   className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
                 />
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={handleSaveProfile}

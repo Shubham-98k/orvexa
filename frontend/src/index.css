@@ -1067,7 +1067,7 @@ body:has(.create-modal-backdrop) {
   }
 
   .dashboard-heading {
-    padding: 4px 2px 12px;
+    padding: 12px 14px;
   }
 
   .dashboard-heading h1 {
@@ -2255,24 +2255,6 @@ input[type="file"]::file-selector-button {
   display: none;
 }
 
-.mobile-drawer {
-  width: min(290px, 90vw);
-  height: 100dvh;
-  max-height: none;
-  margin: 0;
-  background: var(--surface);
-  color: var(--ink);
-  overscroll-behavior: contain;
-}
-
-.mobile-drawer::backdrop {
-  background: rgb(0 0 0 / 45%);
-}
-
-body:has(.mobile-drawer[open]) {
-  overflow: hidden;
-}
-
 @media (max-width: 900px) {
   .lantern-topbar,
   .lantern-shell {
@@ -2296,11 +2278,45 @@ body:has(.mobile-drawer[open]) {
   }
 
   .lantern-topbar {
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-rows: 52px 52px;
     gap: 0;
     padding: 0;
     height: var(--mobile-header);
+  }
+
+  .lantern-feed-tools .lantern-icon-btn,
+  .lantern-feed-tools .lantern-select-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .lantern-feed-tools .absolute {
+    max-height: calc(100dvh - var(--mobile-header) - 72px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .lantern-feed-tools .absolute button {
+    min-height: 40px;
+  }
+
+  .account-menu {
+    width: min(240px, calc(100vw - 16px));
+    max-height: calc(100dvh - 64px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .account-menu [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
   }
 
   .mobile-tools {

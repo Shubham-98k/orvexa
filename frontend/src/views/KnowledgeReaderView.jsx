@@ -350,7 +350,7 @@ function KnowledgeArticle({ articleId }) {
                 </div>
                 {user && !isArticleOwner && article.authorId && (
                   <button onClick={handleToggleFollow} aria-pressed={isFollowing}
-                    className={action + ' ml-auto bg-[var(--accent-soft)] text-[var(--accent-ink)] aria-pressed:bg-[var(--surface-2)] aria-pressed:text-[var(--ink-2)]'}>
+                    className={action + ' ml-auto max-sm:shrink-0 max-sm:whitespace-nowrap bg-[var(--accent-soft)] text-[var(--accent-ink)] aria-pressed:bg-[var(--surface-2)] aria-pressed:text-[var(--ink-2)]'}>
                     {isFollowing && <Check size={14} />}{isFollowing ? 'Following' : 'Follow'}
                   </button>
                 )}

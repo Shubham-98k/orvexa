@@ -18,7 +18,7 @@ export default function KnowledgeStudioView() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const initialCircleId = searchParams.get('circleId');
-  const { showToast } = useOutletContext?.() || { showToast: () => {} };
+  const { showToast, isMobile } = useOutletContext?.() || { showToast: () => {} };
 
   const [draft, setDraft] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
@@ -134,13 +134,15 @@ export default function KnowledgeStudioView() {
     setSaveStatus('dirty');
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
       setSaveStatus('saving');
       persistDraft(draftData, revision);
     }, 1000);
   }, [persistDraft]);
 
   const flushAutosave = useCallback(async () => {
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = null;
     const draftData = latestDraftRef.current;
     if (!draftData?.id) return true;
     const revision = saveRevisionRef.current;
@@ -151,8 +153,13 @@ export default function KnowledgeStudioView() {
   }, [persistDraft, saveError]);
 
   useEffect(() => () => {
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-  }, []);
+    // A tab change can unmount the editor during the autosave delay.
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+      void persistDraft(latestDraftRef.current, saveRevisionRef.current);
+    }
+  }, [persistDraft]);
 
   // Block modification handlers
   const handleBlockContentChange = (id, newContent) => {
@@ -579,6 +586,8 @@ export default function KnowledgeStudioView() {
     }
     try {
       await apiDelete(`/knowledge/drafts/${draft.id}`);
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
       showToast?.('Draft deleted.');
       navigate('/app');
     } catch (err) {
@@ -620,9 +629,9 @@ export default function KnowledgeStudioView() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate('/app')}
+            onClick={() => navigate(isMobile ? '/knowledge/studio/drafts' : '/app')}
             className="p-2 rounded-xl border border-[#e9e9ed] dark:border-slate-700 text-[#737b8d] dark:text-slate-300 hover:bg-[#f7f7f8] dark:hover:bg-slate-800 cursor-pointer"
-            title="Return to Discover"
+            title={isMobile ? 'Return to drafts' : 'Return to Discover'}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -824,7 +833,7 @@ export default function KnowledgeStudioView() {
                         return next;
                       });
                     }}
-                    placeholder="Add an editorial subtitle or summary hook..."
+                    placeholder={isMobile ? 'Subtitle (optional)' : 'Add an editorial subtitle or summary hook...'}
                     className="w-full text-xs sm:text-sm font-semibold text-[#737b8d] dark:text-slate-300 bg-transparent mt-2 focus:outline-none border-none placeholder-[#b0b6c4] dark:placeholder-slate-500"
                   />
                   <textarea

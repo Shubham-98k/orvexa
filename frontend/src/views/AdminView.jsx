@@ -22,8 +22,6 @@ import {
   Trash2,
   X,
   ExternalLink,
-  Bell,
-  TrendingUp,
   MessageSquare,
   Activity,
   ArrowRight,
@@ -595,7 +593,7 @@ export default function AdminView() {
       {/* Main Column */}
       <div className="w-full min-w-0">
         {/* Main Content Area */}
-        <main className="flex-1 p-4 sm:p-6">
+        <main className="flex-1 sm:p-6">
           <div className="mx-auto max-w-6xl space-y-6">
             {error && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
@@ -701,7 +699,7 @@ export default function AdminView() {
                     </div>
 
                     {/* Weekly Engagement Chart + Needs Attention */}
-                    <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                       <section className="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2 dark:border-slate-800 dark:bg-[#11161c]">
                         <div className="flex items-center justify-between">
                           <div>
@@ -722,7 +720,7 @@ export default function AdminView() {
                             No platform content activity recorded in the last 7 days.
                           </div>
                         ) : (
-                          <div className="mt-6 flex h-48 items-end gap-3 px-2">
+                          <div className="mt-6 flex h-48 items-end gap-1 sm:gap-3 sm:px-2">
                             {last7Days.map((day) => {
                               const count = day.total || 0;
                               const heightPct = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 0;
@@ -797,7 +795,7 @@ export default function AdminView() {
                     </div>
 
                     {/* 2-Column Bottom Preview: Recent Flagged & Recent Audit Trail */}
-                    <div className="grid gap-6 lg:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                       <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
                           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -852,7 +850,7 @@ export default function AdminView() {
                         {overview?.recentAudit?.length > 0 ? (
                           <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                             {overview.recentAudit.slice(0, 4).map((log) => (
-                              <li key={log.id} className="flex items-start justify-between gap-2 py-3 text-xs">
+                              <li key={log.id} className="flex max-sm:flex-col items-start justify-between gap-2 py-3 text-xs max-sm:[&>div]:w-full">
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-semibold text-slate-900 dark:text-white">
@@ -864,7 +862,7 @@ export default function AdminView() {
                                       </span>
                                     )}
                                   </div>
-                                  <p className="truncate text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                  <p className="sm:truncate text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
                                     {formatAuditDescription(log)}
                                   </p>
                                 </div>
@@ -914,7 +912,7 @@ export default function AdminView() {
                   ))}
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                   {/* New Member Growth (30d) */}
                   <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
                     <h2 className="text-sm font-bold text-slate-900 dark:text-white">

@@ -28,15 +28,17 @@ export default function FeedControls({ activeTab, setActiveTab, counts, centerIn
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={toggleFeedLayout}
-        className="dashboard-tab w-[38px] justify-center shrink-0" style={{ padding: 0 }}
-        aria-label={grid ? 'Switch to single column view' : 'Switch to multi-column grid view'}
-        title={grid ? 'Single column view' : 'Multi-column grid view'}
-      >
-        {grid ? <Rows3 size={19} strokeWidth={1.8} /> : <LayoutGrid size={19} strokeWidth={1.8} />}
-      </button>
+      {toggleFeedLayout && (
+        <button
+          type="button"
+          onClick={toggleFeedLayout}
+          className="dashboard-tab w-[38px] justify-center shrink-0" style={{ padding: 0 }}
+          aria-label={grid ? 'Switch to single column view' : 'Switch to multi-column grid view'}
+          title={grid ? 'Single column view' : 'Multi-column grid view'}
+        >
+          {grid ? <Rows3 size={19} strokeWidth={1.8} /> : <LayoutGrid size={19} strokeWidth={1.8} />}
+        </button>
+      )}
     </div>
   );
 }

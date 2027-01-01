@@ -2,7 +2,7 @@ import { useDarkMode } from '../../hooks/useDarkMode';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Menu,
+  LayoutDashboard,
   Bookmark,
   X,
   Plus,
@@ -22,6 +22,7 @@ import {
   LogOut,
   Settings,
 } from 'lucide-react';
+import { getDashboardLabels } from '../../utils/dashboardLabels';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
 import CreateModal from '../common/CreateModal';
@@ -50,7 +51,7 @@ export default function AppLayout() {
   const [rightSidebarPinned, setRightSidebarPinned] = useState(false);
   const [newButtonCompact, setNewButtonCompact] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState(false);
-  const [compactSearch, setCompactSearch] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const [searchMaxWidth, setSearchMaxWidth] = useState(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
@@ -61,11 +62,13 @@ export default function AppLayout() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   const { darkMode, toggleDarkMode } = useDarkMode();
-  const [feedLayout, setFeedLayout] = useState(() => {
+  const [preferredLayout, setFeedLayout] = useState(() => {
     return localStorage.getItem('orvexa_feed_layout') === 'grid' ? 'grid' : 'single';
   });
 
-  const toggleFeedLayout = useCallback(() => {
+  // Preserve the desktop preference when a narrow viewport forces single-column cards.
+  const feedLayout = isMobile ? 'single' : preferredLayout;
+  const togglePreferredLayout = useCallback(() => {
     setFeedLayout((prev) => {
       const next = prev === 'grid' ? 'single' : 'grid';
       localStorage.setItem('orvexa_feed_layout', next);
@@ -73,7 +76,8 @@ export default function AppLayout() {
     });
   }, []);
 
-  const drawerRef = useRef(null);
+  const toggleFeedLayout = isMobile ? undefined : togglePreferredLayout;
+  const staffLabels = getDashboardLabels(user);
   const searchButtonRef = useRef(null);
   const newMenuRef = useRef(null);
   const scopeMenuRef = useRef(null);
@@ -146,7 +150,7 @@ export default function AppLayout() {
       if (!searchBounds || !studioBounds) return;
 
       const mobile = window.matchMedia('(max-width: 900px)').matches;
-      setCompactSearch(mobile);
+      setIsMobile(mobile);
       if (!mobile) setSearchExpanded(false);
       if (mobile || searchBounds.width === 0) {
         setNewButtonCompact(false);
@@ -228,7 +232,7 @@ export default function AppLayout() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    if (compactSearch) {
+    if (isMobile) {
       dismissSearch();
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
@@ -284,9 +288,9 @@ export default function AppLayout() {
         }}
       >
         <div className="mobile-tools">
-          <button type="button" aria-label="Open navigation" aria-haspopup="dialog"
-            onClick={() => drawerRef.current.showModal()}>
-            <Menu size={22} />
+          <button type="button" onClick={toggleDarkMode}
+            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}>
+            {darkMode ? <Sun size={20} /> : <Moon size={20} />}
           </button>
           <button type="button" ref={searchButtonRef} aria-label="Search" aria-expanded={searchExpanded}
             onClick={() => setSearchExpanded(true)}>
@@ -328,7 +332,7 @@ export default function AppLayout() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={compactSearch ? 'Search' : 'Search posts, discussions, creators and knowledge'}
+            placeholder={isMobile ? 'Search' : 'Search posts, discussions, creators and knowledge'}
             aria-label="Search Orvexa"
           />
           <div className="relative" ref={scopeMenuRef}>
@@ -497,7 +501,7 @@ export default function AppLayout() {
                   onPointerLeave={(event) => {
                     if (event.pointerType === 'mouse' || event.pointerType === 'pen') setProfileMenuOpen(false);
                   }}
-                  className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
+                  className="account-menu absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}
                 >
                   <Link
@@ -510,6 +514,18 @@ export default function AppLayout() {
                     <User className="h-4 w-4" />
                     <span>My Profile</span>
                   </Link>
+                  {isMobile && (
+                    <>
+                      <Link to="/dashboard" role="menuitem" onClick={() => setProfileMenuOpen(false)}>
+                        <LayoutDashboard size={16} /> User Dashboard
+                      </Link>
+                      {staffLabels && (
+                        <Link to="/admin" role="menuitem" onClick={() => setProfileMenuOpen(false)}>
+                          <LayoutDashboard size={16} /> {staffLabels.title}
+                        </Link>
+                      )}
+                    </>
+                  )}
                   <Link
                     to="/settings"
                     role="menuitem"
@@ -546,7 +562,7 @@ export default function AppLayout() {
             [null, 'Create', Plus],
             ['/messages', 'Chats', MessageSquare],
             ['/library', 'Library', Bookmark],
-            ['/knowledge/studio', 'Studio', BookOpen, location.pathname.startsWith('/knowledge/studio')],
+            ['/knowledge/studio/drafts', 'Studio', BookOpen, location.pathname.startsWith('/knowledge/studio')],
           ].map(([path, label, Icon, active = location.pathname === path]) => path ? (
             <Link key={path} to={path} aria-current={active ? 'page' : undefined}>
               <Icon size={20} aria-hidden="true" />
@@ -565,9 +581,6 @@ export default function AppLayout() {
       <div className={`lantern-shell ${leftSidebarPinned && rightSidebarPinned ? 'both-sidebars-pinned' : ''}`}>
         <LeftSidebar
           onOpenCreate={() => handleOpenCreate('Post')}
-          drawerRef={drawerRef}
-          darkMode={darkMode}
-          toggleDarkMode={toggleDarkMode}
           onPinnedChange={setLeftSidebarPinned}
           onMouseEnter={() => setLeftSidebarHovered(true)}
           onMouseLeave={() => setLeftSidebarHovered(false)}
@@ -589,6 +602,7 @@ export default function AppLayout() {
           }>
             <Outlet
               context={{
+                isMobile,
                 onOpenCreate: handleOpenCreate,
                 showToast,
                 notificationRevision,

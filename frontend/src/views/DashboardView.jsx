@@ -689,7 +689,7 @@ export default function DashboardView() {
                     </button>
                   ))}
                 </div>
-                <div className="flex gap-2 shrink-0">
+                <div className="flex max-sm:flex-wrap gap-2 shrink-0">
                   <button type="button" onClick={() => startDraft('post')} className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
                     New Post draft
                   </button>
