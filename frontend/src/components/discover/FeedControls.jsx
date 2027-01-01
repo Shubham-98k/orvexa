@@ -13,8 +13,8 @@ export default function FeedControls({ activeTab, setActiveTab, counts, centerIn
   ];
 
   return (
-    <div className={centered ? 'grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2' : 'flex items-center justify-between gap-2'}>
-      <div className={`dashboard-tabs flex-wrap ${centered ? 'col-start-2 justify-center' : 'justify-start'}`}>
+    <div className={centered ? 'grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2' : 'feed-controls flex items-center justify-between gap-2'}>
+      <div className={`dashboard-tabs min-w-0 flex-wrap ${centered ? 'col-start-2 justify-center' : 'justify-start'}`}>
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -28,15 +28,17 @@ export default function FeedControls({ activeTab, setActiveTab, counts, centerIn
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={toggleFeedLayout}
-        className="dashboard-tab w-[38px] justify-center shrink-0" style={{ padding: 0 }}
-        aria-label={grid ? 'Switch to single column view' : 'Switch to multi-column grid view'}
-        title={grid ? 'Single column view' : 'Multi-column grid view'}
-      >
-        {grid ? <Rows3 size={19} strokeWidth={1.8} /> : <LayoutGrid size={19} strokeWidth={1.8} />}
-      </button>
+      {toggleFeedLayout && (
+        <button
+          type="button"
+          onClick={toggleFeedLayout}
+          className="dashboard-tab w-[38px] justify-center shrink-0" style={{ padding: 0 }}
+          aria-label={grid ? 'Switch to single column view' : 'Switch to multi-column grid view'}
+          title={grid ? 'Single column view' : 'Multi-column grid view'}
+        >
+          {grid ? <Rows3 size={19} strokeWidth={1.8} /> : <LayoutGrid size={19} strokeWidth={1.8} />}
+        </button>
+      )}
     </div>
   );
 }

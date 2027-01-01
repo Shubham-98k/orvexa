@@ -2,6 +2,9 @@ import { useDarkMode } from '../../hooks/useDarkMode';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
+  LayoutDashboard,
+  Bookmark,
+  X,
   Plus,
   Compass,
   BookOpen,
@@ -19,6 +22,7 @@ import {
   LogOut,
   Settings,
 } from 'lucide-react';
+import { getDashboardLabels } from '../../utils/dashboardLabels';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
 import CreateModal from '../common/CreateModal';
@@ -46,6 +50,8 @@ export default function AppLayout() {
   const [leftSidebarPinned, setLeftSidebarPinned] = useState(false);
   const [rightSidebarPinned, setRightSidebarPinned] = useState(false);
   const [newButtonCompact, setNewButtonCompact] = useState(false);
+  const [searchExpanded, setSearchExpanded] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const [searchMaxWidth, setSearchMaxWidth] = useState(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
@@ -56,11 +62,13 @@ export default function AppLayout() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   const { darkMode, toggleDarkMode } = useDarkMode();
-  const [feedLayout, setFeedLayout] = useState(() => {
+  const [preferredLayout, setFeedLayout] = useState(() => {
     return localStorage.getItem('orvexa_feed_layout') === 'grid' ? 'grid' : 'single';
   });
 
-  const toggleFeedLayout = useCallback(() => {
+  // Preserve the desktop preference when a narrow viewport forces single-column cards.
+  const feedLayout = isMobile ? 'single' : preferredLayout;
+  const togglePreferredLayout = useCallback(() => {
     setFeedLayout((prev) => {
       const next = prev === 'grid' ? 'single' : 'grid';
       localStorage.setItem('orvexa_feed_layout', next);
@@ -68,12 +76,24 @@ export default function AppLayout() {
     });
   }, []);
 
+  const toggleFeedLayout = isMobile ? undefined : togglePreferredLayout;
+  const staffLabels = getDashboardLabels(user);
+  const searchButtonRef = useRef(null);
   const newMenuRef = useRef(null);
   const scopeMenuRef = useRef(null);
   const topbarRef = useRef(null);
   const searchRef = useRef(null);
   const topbarActionsRef = useRef(null);
   const profileMenuRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (searchExpanded) searchRef.current?.querySelector('input')?.focus();
+  }, [searchExpanded]);
+
+  const dismissSearch = () => {
+    setSearchExpanded(false);
+    requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
+  };
 
   const activeMenu = menuState.path === location.pathname ? menuState.openMenu : null;
   const newMenuOpen = activeMenu === 'new';
@@ -98,6 +118,9 @@ export default function AppLayout() {
 
   useEffect(() => {
     const handleClickOutside = (e) => {
+      if (!searchRef.current?.contains(e.target) && !searchButtonRef.current?.contains(e.target)) {
+        setSearchExpanded(false);
+      }
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
         setProfileMenuOpen(false);
       }
@@ -126,7 +149,10 @@ export default function AppLayout() {
         ?.getBoundingClientRect();
       if (!searchBounds || !studioBounds) return;
 
-      if (window.matchMedia('(max-width: 900px)').matches || searchBounds.width === 0) {
+      const mobile = window.matchMedia('(max-width: 900px)').matches;
+      setIsMobile(mobile);
+      if (!mobile) setSearchExpanded(false);
+      if (mobile || searchBounds.width === 0) {
         setNewButtonCompact(false);
         setSearchMaxWidth(null);
         return;
@@ -206,6 +232,10 @@ export default function AppLayout() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    if (isMobile) {
+      dismissSearch();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
     if (location.pathname !== '/app' && location.pathname !== '/discover') {
       navigate('/app');
     }
@@ -214,7 +244,7 @@ export default function AppLayout() {
   const isFeedRoute = location.pathname === '/app' || location.pathname === '/discover';
   const isLibraryRoute = location.pathname === '/library';
   const isMessagesRoute = location.pathname === '/messages';
-  const isAdminRoute = location.pathname === '/admin';
+  const isDashboardRoute = ['/admin', '/dashboard'].includes(location.pathname);
 
   // Track sidebar hover state for blur effect
   const [leftSidebarHovered, setLeftSidebarHovered] = useState(false);
@@ -230,9 +260,9 @@ export default function AppLayout() {
       setFeedLayout={setFeedLayout}
     >
       <div
-        className={`min-h-screen transition-colors duration-200 ${darkMode ? 'dark' : ''} ${
+        className={`min-h-screen max-[901px]:min-h-dvh transition-colors duration-200 ${darkMode ? 'dark' : ''} ${
           isFeedRoute ? 'discover-layout' : ''
-        } pb-16 md:pb-0`}
+        }`}
         style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', fontFamily: 'var(--font)' }}
       >
         {/* Sidebar hover blur overlay */}
@@ -257,6 +287,16 @@ export default function AppLayout() {
           '--feed-center-offset-left-only': `${(leftSidebarPinned ? 224 : 72) / 2}px`,
         }}
       >
+        <div className="mobile-tools">
+          <button type="button" onClick={toggleDarkMode}
+            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}>
+            {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+          </button>
+          <button type="button" ref={searchButtonRef} aria-label="Search" aria-expanded={searchExpanded}
+            onClick={() => setSearchExpanded(true)}>
+            <Search size={20} />
+          </button>
+        </div>
         <div className="lantern-topbar-brand flex items-center gap-2.5 flex-none">
           <Link to="/" className="lantern-brand group">
             <img
@@ -271,7 +311,13 @@ export default function AppLayout() {
         {/* Centered Search Bar */}
         <form
           ref={searchRef}
-          className="lantern-search"
+          className={`lantern-search${searchExpanded ? ' is-expanded' : ''}`}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && searchExpanded) {
+              closeMenus();
+              dismissSearch();
+            }
+          }}
           role="search"
           onSubmit={handleSearchSubmit}
           style={searchMaxWidth ? { maxWidth: `${searchMaxWidth}px` } : undefined}
@@ -286,7 +332,7 @@ export default function AppLayout() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search posts, discussions, creators and knowledge"
+            placeholder={isMobile ? 'Search' : 'Search posts, discussions, creators and knowledge'}
             aria-label="Search Orvexa"
           />
           <div className="relative" ref={scopeMenuRef}>
@@ -314,6 +360,7 @@ export default function AppLayout() {
                     type="button"
                     onClick={() => {
                       setSearchScope(scope);
+                      setSearchExpanded(false);
                       closeMenus();
                       if (!isFeedRoute) navigate('/app');
                     }}
@@ -331,6 +378,9 @@ export default function AppLayout() {
               </div>
             )}
           </div>
+          <button type="button" className="mobile-search-close" aria-label="Close search" onClick={dismissSearch}>
+            <X size={20} />
+          </button>
         </form>
 
         {/* Topbar Actions */}
@@ -342,7 +392,7 @@ export default function AppLayout() {
           <button
             type="button"
             onClick={toggleDarkMode}
-            className="lantern-icon-btn cursor-pointer"
+            className="lantern-icon-btn theme-toggle cursor-pointer"
             aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
             title={darkMode ? 'Light mode' : 'Dark mode'}
           >
@@ -451,7 +501,7 @@ export default function AppLayout() {
                   onPointerLeave={(event) => {
                     if (event.pointerType === 'mouse' || event.pointerType === 'pen') setProfileMenuOpen(false);
                   }}
-                  className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
+                  className="account-menu absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border p-1.5 shadow-xl"
                   style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-md)' }}
                 >
                   <Link
@@ -464,6 +514,18 @@ export default function AppLayout() {
                     <User className="h-4 w-4" />
                     <span>My Profile</span>
                   </Link>
+                  {isMobile && (
+                    <>
+                      <Link to="/dashboard" role="menuitem" onClick={() => setProfileMenuOpen(false)}>
+                        <LayoutDashboard size={16} /> User Dashboard
+                      </Link>
+                      {staffLabels && (
+                        <Link to="/admin" role="menuitem" onClick={() => setProfileMenuOpen(false)}>
+                          <LayoutDashboard size={16} /> {staffLabels.title}
+                        </Link>
+                      )}
+                    </>
+                  )}
                   <Link
                     to="/settings"
                     role="menuitem"
@@ -492,13 +554,33 @@ export default function AppLayout() {
             </Link>
           )}
         </div>
+        <nav aria-label="Quick navigation" className="mobile-nav">
+          {[
+            ['/app', 'Feed', Compass, isFeedRoute],
+            ['/people', 'People', Users],
+            ['/circles', 'Circles', Layers, location.pathname.startsWith('/circles')],
+            [null, 'Create', Plus],
+            ['/messages', 'Chats', MessageSquare],
+            ['/library', 'Library', Bookmark],
+            ['/knowledge/studio/drafts', 'Studio', BookOpen, location.pathname.startsWith('/knowledge/studio')],
+          ].map(([path, label, Icon, active = location.pathname === path]) => path ? (
+            <Link key={path} to={path} aria-current={active ? 'page' : undefined}>
+              <Icon size={20} aria-hidden="true" />
+              {label}
+            </Link>
+          ) : (
+            <button key={label} type="button" aria-label="Create new item" onClick={() => handleOpenCreate('Post')}>
+              <Icon size={22} strokeWidth={2.5} aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
       </header>
 
       {/* Main Shell */}
       <div className={`lantern-shell ${leftSidebarPinned && rightSidebarPinned ? 'both-sidebars-pinned' : ''}`}>
         <LeftSidebar
           onOpenCreate={() => handleOpenCreate('Post')}
-          onCloseMobile={closeMenus}
           onPinnedChange={setLeftSidebarPinned}
           onMouseEnter={() => setLeftSidebarHovered(true)}
           onMouseLeave={() => setLeftSidebarHovered(false)}
@@ -506,13 +588,13 @@ export default function AppLayout() {
 
         <main
           className={`lantern-main ${isFeedRoute ? 'lantern-main-discover' : ''} ${
-            isMessagesRoute ? '!pb-4 h-[calc(100vh-67px)] overflow-hidden' : ''
+            isMessagesRoute ? 'messages-main !pb-4 h-[calc(100vh-67px)] overflow-hidden' : ''
           }`}
         >
           <div className={
             isLibraryRoute || isMessagesRoute
               ? 'w-full max-w-none min-w-0'
-              : isAdminRoute
+              : isDashboardRoute
                 ? 'w-full max-w-[1180px] min-w-0'
               : isFeedRoute && feedLayout !== 'grid'
                 ? 'lantern-feed'
@@ -520,6 +602,7 @@ export default function AppLayout() {
           }>
             <Outlet
               context={{
+                isMobile,
                 onOpenCreate: handleOpenCreate,
                 showToast,
                 notificationRevision,
@@ -549,49 +632,6 @@ export default function AppLayout() {
         )}
       </div>
 
-      {/* Mobile Bottom Quick-Action Bar */}
-      <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t px-3 py-2 grid grid-cols-4 items-center shadow-lg"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--surface) 94%, transparent)',
-          borderColor: 'var(--border)',
-        }}
-      >
-        <Link
-          to="/app"
-          className="flex flex-col items-center gap-0.5 py-1 px-2"
-          style={{ color: 'var(--ink-2)' }}
-        >
-          <Compass className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Discover</span>
-        </Link>
-        <Link
-          to="/people"
-          className="flex flex-col items-center gap-0.5 py-1 px-2"
-          style={{ color: 'var(--ink-2)' }}
-        >
-          <Users className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">People</span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => handleOpenCreate('Post')}
-          className="w-10 h-10 rounded-xl flex items-center justify-center justify-self-center -mt-4 shadow-md cursor-pointer transition-transform active:scale-95"
-          style={{ backgroundColor: 'var(--accent)', color: '#ffffff' }}
-          aria-label="Create new item"
-        >
-          <Plus className="w-5 h-5 stroke-[2.5]" />
-        </button>
-        <Link
-          to="/circles"
-          className="flex flex-col items-center gap-0.5 py-1 px-2"
-          style={{ color: 'var(--ink-2)' }}
-        >
-          <Layers className="w-4 h-4" />
-          <span className="text-[10px] font-semibold">Circles</span>
-        </Link>
-      </nav>
-
       {/* Universal Create Modal */}
       <CreateModal
         key={createModalNonce}
@@ -614,7 +654,7 @@ export default function AppLayout() {
       {/* Floating Toast Notification */}
       {toastMessage && (
         <div
-          className="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl z-50"
+          className="pointer-events-none fixed max-[901px]:top-28 max-[901px]:w-[90%] max-[901px]:text-center min-[901px]:bottom-6 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl text-xs font-semibold shadow-2xl z-50"
           style={{ backgroundColor: 'var(--btn-dark)', color: 'var(--btn-dark-ink)' }}
         >
           {toastMessage}
