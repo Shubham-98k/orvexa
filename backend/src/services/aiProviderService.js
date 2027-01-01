@@ -8,6 +8,7 @@ const nonNegativeNumber = (value, fallback) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 };
+const KNOWLEDGE_READER_OPERATIONS = new Set(['knowledgeAnswer', 'knowledgeQuestionResolution']);
 
 const getConfig = () => ({
   enabled: process.env.AI_ENABLED === 'true',
@@ -233,6 +234,24 @@ const validateKnowledgeAnswer = (value) => {
   };
 };
 
+const validateKnowledgeQuestionResolution = (value) => {
+  if (value?.status === 'resolved') {
+    return {
+      status: 'resolved',
+      question: requiredString(value.question, 'standalone Knowledge question', 2000),
+    };
+  }
+  if (value?.status === 'clarification_needed') {
+    return {
+      status: 'clarification_needed',
+      clarification: requiredString(value.clarification, 'clarification question', 500),
+    };
+  }
+  throw new AIServiceError('Gemini returned an invalid follow-up resolution. Please retry.', {
+    code: 'AI_INVALID_RESPONSE',
+  });
+};
+
 const validateByOperation = (operation, result, context) => {
   if (operation === 'outline') return validateOutline(result);
   if (operation === 'draft') return validateDraft(result);
@@ -251,6 +270,7 @@ const validateByOperation = (operation, result, context) => {
     };
   }
   if (operation === 'knowledgeAnswer') return validateKnowledgeAnswer(result);
+  if (operation === 'knowledgeQuestionResolution') return validateKnowledgeQuestionResolution(result);
   if (operation === 'review') return validateReview(result, context.allowedBlockIds);
   throw new AIServiceError('Unsupported AI operation.', { code: 'AI_OPERATION_UNSUPPORTED', status: 400 });
 };
@@ -335,7 +355,7 @@ async function runGemini({
   const availability = await checkAIAvailability(userId);
   if (!availability.available) {
     if (
-      operation === 'knowledgeAnswer'
+      KNOWLEDGE_READER_OPERATIONS.has(operation)
       && ['AI_PROVIDER_DISABLED', 'AI_PROVIDER_UNSUPPORTED', 'AI_API_KEY_MISSING'].includes(availability.code)
     ) {
       throw new AIServiceError('The Knowledge Reader is temporarily unavailable. Please try again later.', {
@@ -362,8 +382,14 @@ async function runGemini({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
           generationConfig: {
-            temperature: operation === 'knowledgeAnswer' ? 0.25 : 0.35,
-            maxOutputTokens: operation === 'draft' ? 6000 : operation === 'knowledgeAnswer' ? 1000 : 3000,
+            temperature: KNOWLEDGE_READER_OPERATIONS.has(operation) ? 0.25 : 0.35,
+            maxOutputTokens: operation === 'draft'
+              ? 6000
+              : operation === 'knowledgeAnswer'
+                ? 1000
+                : operation === 'knowledgeQuestionResolution'
+                  ? 300
+                  : 3000,
             responseMimeType: 'application/json',
           },
         }),
@@ -410,6 +436,11 @@ export const aiReviewDraft = (options) => runGemini({ ...options, operation: 're
 export const aiAnswerKnowledgeQuestion = (options) => runGemini({
   ...options,
   operation: 'knowledgeAnswer',
+  ledgerOperation: 'assistant',
+});
+export const aiResolveKnowledgeQuestion = (options) => runGemini({
+  ...options,
+  operation: 'knowledgeQuestionResolution',
   ledgerOperation: 'assistant',
 });
 
