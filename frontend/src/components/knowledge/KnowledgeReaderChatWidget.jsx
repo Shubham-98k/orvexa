@@ -22,7 +22,7 @@ const getRecentConversation = (messages) => messages
 
 const isValidResponse = (response) => (
   response
-  && ['answered', 'no_sources'].includes(response.status)
+  && ['answered', 'no_sources', 'clarification_needed'].includes(response.status)
   && typeof response.answer === 'string'
   && response.answer.trim()
   && Array.isArray(response.sources)
