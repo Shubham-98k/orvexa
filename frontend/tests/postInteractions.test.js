@@ -84,3 +84,13 @@ test('partial responses retain photos and captions', () => {
   });
   assert.equal(post.body, 'Old');
 });
+
+test('interaction failures display login and server messages', async () => {
+  const { state, act } = setup();
+  await act('like', async () => { throw Object.assign(new Error('Expired'), { status: 401 }); });
+  assert.equal(state.errors.like, 'Please log in to continue.');
+  await act('save', async () => { throw Object.assign(new Error('Service unavailable'), { status: 503 }); });
+  assert.equal(state.errors.save, 'Service unavailable');
+  assert.equal(state.like, false);
+  assert.equal(state.save, false);
+});
