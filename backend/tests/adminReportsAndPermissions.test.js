@@ -79,11 +79,78 @@ const state = {
   auditLogs: [],
   circleActions: [],
 };
+const moderationHistoryReports = [
+  {
+    recordId: '77777777-7777-4777-8777-777777777771',
+    targetType: 'post',
+    targetId: '88888888-8888-4888-8888-888888888881',
+    reporterId: ADMIN_ID,
+    reporterName: 'Admin User',
+    reason: 'Reported content',
+    outcome: 'actioned',
+    timestamp: '2026-12-20T10:00:00Z',
+    contentAuthorId: MEMBER_ID,
+  },
+  {
+  recordId: '77777777-7777-4777-8777-777777777772',
+  targetType: 'post',
+  targetId: '88888888-8888-4888-8888-888888888882',
+  reporterId: MEMBER_ID,
+  reporterName: 'Member User',
+  reason: 'Reported another account',
+  outcome: 'pending',
+  timestamp: '2026-12-21T10:00:00Z',
+  contentAuthorId: MOD_ID,
+},
+];
+const moderationHistoryAuditLogs = [
+  {
+    recordId: '99999999-9999-4999-8999-999999999991',
+    eventType: 'post_removed',
+    targetType: 'post',
+    targetId: '88888888-8888-4888-8888-888888888881',
+    staffActorId: MOD_ID,
+    staffActorName: 'Mod User',
+    reason: 'Policy violation',
+    timestamp: '2026-12-20T11:00:00Z',
+    contentAuthorId: MEMBER_ID,
+  },
+  {
+    recordId: '99999999-9999-4999-8999-999999999992',
+    eventType: 'appeal_accepted',
+    targetType: 'content_appeal',
+    targetId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+    staffActorId: ADMIN_ID,
+    staffActorName: 'Admin User',
+    reason: 'Appeal accepted',
+    timestamp: '2026-12-20T12:00:00Z',
+    contentAuthorId: MEMBER_ID,
+    appealOutcome: 'accepted',
+  },
+];
 
 const handleSql = async (sql, params = []) => {
   const s = sql.replace(/\s+/g, ' ').trim();
   if (s === 'BEGIN' || s === 'COMMIT' || s === 'ROLLBACK') return { rows: [] };
+    // Account moderation history test queries
+  if (s === 'SELECT id FROM users WHERE id = $1') {
+    const user = state.users.find((u) => u.id === params[0]);
+    return { rows: user ? [{ id: user.id }] : [] };
+  }
+if (s.includes('AS "contentAuthorId"') && s.includes('FROM reports r')) {
+  return {
+    rows: moderationHistoryReports.filter(
+      (report) =>
+        report.targetType === 'user'
+          ? report.targetId === params[0]
+          : report.contentAuthorId === params[0]
+    ),
+  };
+}
 
+if (s.includes('FROM audit_logs a')) {
+  return { rows: moderationHistoryAuditLogs };
+}
   // getAdminOverview counts
   if (s.includes('AS users') && s.includes('AS "pendingReports"')) {
     return {
@@ -242,7 +309,7 @@ const {
   updateUserStatus,
 } = await import('../src/controllers/adminController.js');
 const { resolveCircleReport } = await import('../src/controllers/circleCommunityController.js');
-
+const { getAccountModerationHistory } = await import('../src/controllers/moderationHistoryController.js');
 const mockRes = () => ({
   statusCode: 200,
   body: null,
@@ -414,8 +481,61 @@ const run = async () => {
     assert.ok(dismissedOnly.body.reports.every((r) => r.status === 'dismissed'));
     assert.equal(dismissedOnly.body.total, 2);
   }
+    // 11. Staff can access account moderation history
+  {
+    const res = mockRes();
 
-  console.log('All 10 behavioral admin & moderation tests passed.');
+    await getAccountModerationHistory(
+      { user: adminUser, params: { userId: MEMBER_ID } },
+      res,
+      nextErr
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.userId, MEMBER_ID);
+    assert.equal(res.body.events.length, 3);
+assert.equal(res.body.events[0].eventType, 'report_submitted');
+assert.equal(res.body.events[0].reporterId, ADMIN_ID);
+assert.equal(res.body.events[0].contentAuthorId, MEMBER_ID);
+assert.equal(
+  res.body.events.some((event) => event.reporterId === MEMBER_ID),
+  false
+);
+assert.equal(res.body.events[1].eventType, 'post_removed');
+assert.equal(res.body.events[1].staffActorId, MOD_ID);
+assert.equal(res.body.events[1].contentAuthorId, MEMBER_ID);
+assert.equal(res.body.events[2].eventType, 'appeal_accepted');
+assert.equal(res.body.events[2].outcome, 'accepted');
+assert.equal(res.body.events[2].contentAuthorId, MEMBER_ID);
+  }
+
+  // 12. Members cannot access account moderation history
+  {
+    const res = mockRes();
+
+    await getAccountModerationHistory(
+      { user: memberUser, params: { userId: MEMBER_ID } },
+      res,
+      nextErr
+    );
+
+    assert.equal(res.statusCode, 403);
+  }
+
+  // 13. Invalid account IDs are rejected
+  {
+    const res = mockRes();
+
+    await getAccountModerationHistory(
+      { user: adminUser, params: { userId: 'invalid-id' } },
+      res,
+      nextErr
+    );
+
+    assert.equal(res.statusCode, 404);
+  }
+
+  console.log('All 13 behavioral admin & moderation tests passed.');
 };
 
 run();
