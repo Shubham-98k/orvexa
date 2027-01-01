@@ -726,6 +726,21 @@ export const getSubmittedReports = async (req, res, next) => {
         error: 'Invalid receipt cursor',
       });
     }
+    // Validate that the cursor belongs to the current member.
+    if (after !== undefined) {
+      const { rows: cursorRows } = await query(
+        `SELECT 1
+         FROM reports
+         WHERE id = $1 AND reporter_id = $2`,
+        [after, req.user.id]
+      );
+
+      if (cursorRows.length === 0) {
+        return res.status(400).json({
+          error: 'Invalid receipt cursor',
+        });
+      }
+    }
 
     const { rows } = await query(
       `SELECT id,
