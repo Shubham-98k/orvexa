@@ -3,23 +3,11 @@ import { Link } from 'react-router-dom';
 import { MessageCircle, RotateCcw, Send, X } from 'lucide-react';
 import { apiPost } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
-import { createReaderChatState, readerChatReducer } from './readerChatState';
-
-const MAX_CONTEXT_MESSAGES = 4;
-const MAX_CONTEXT_MESSAGE_CHARS = 1000;
-
-const getRecentConversation = (messages) => messages
-  .filter((message) => (
-    message
-    && ['user', 'assistant'].includes(message.role)
-    && typeof message.content === 'string'
-    && message.content.trim()
-  ))
-  .slice(-MAX_CONTEXT_MESSAGES)
-  .map(({ role, content }) => ({
-    role,
-    content: content.trim().slice(0, MAX_CONTEXT_MESSAGE_CHARS),
-  }));
+import {
+  createReaderChatState,
+  getRecentReaderConversation,
+  readerChatReducer,
+} from './readerChatState';
 
 const isValidResponse = (response) => (
   response
@@ -94,7 +82,7 @@ export default function KnowledgeReaderChatWidget() {
     try {
       const response = await apiPost('/ai/knowledge/reader', {
         question: submittedQuestion,
-        conversation: getRecentConversation(chat.messages),
+        conversation: getRecentReaderConversation(chat.messages),
       });
       if (generation !== requestGenerationRef.current) return;
       if (!isValidResponse(response)) {
