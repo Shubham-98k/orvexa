@@ -14,6 +14,7 @@ import * as notifCtrl from '../controllers/notificationController.js';
 import * as libCtrl from '../controllers/libraryController.js';
 import * as searchCtrl from '../controllers/searchController.js';
 import * as adminCtrl from '../controllers/adminController.js';
+import * as moderationHistoryCtrl from '../controllers/moderationHistoryController.js';
 import * as aiCtrl from '../controllers/aiController.js';
 import * as userCtrl from '../controllers/userController.js';
 import * as publicCtrl from '../controllers/publicController.js';
@@ -219,6 +220,7 @@ router.delete('/admin/knowledge/:articleId', requireAuth, adminCtrl.moderateDele
 router.get('/admin/overview', requireAuth, adminCtrl.getAdminOverview);
 router.get('/admin/users', requireAuth, adminCtrl.getAdminUsers);
 router.get('/admin/users/:userId/content', requireAuth, adminCtrl.getAdminUserContent);
+router.get('/admin/users/:userId/moderation-history', requireAuth, moderationHistoryCtrl.getAccountModerationHistory);
 router.patch('/admin/users/:userId/role', requireAuth, adminCtrl.updateUserRole);
 router.patch('/admin/users/:userId/status', requireAuth, adminCtrl.updateUserStatus);
 router.get('/admin/reports', requireAuth, adminCtrl.getAdminReports);
