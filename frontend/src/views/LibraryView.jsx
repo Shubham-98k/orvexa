@@ -1,3 +1,4 @@
+import MediaImage from '../components/common/MediaImage';
 import { useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
@@ -222,30 +223,31 @@ export default function LibraryView() {
         <ArrowLeft className="w-3.5 h-3.5" /> Back to home
       </button>
 
-      <header className="flex items-start justify-between gap-4 mb-8">
+      <header
+        className="flex items-start justify-between gap-4 mb-6 rounded-2xl border p-5 sm:p-6"
+        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
         <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[#eef1ff] text-[#5369ce] flex items-center justify-center">
+          <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
             <Bookmark className="w-7 h-7" />
           </div>
           <div>
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#17213f] dark:text-white">My Library</h1>
-            <p className="text-sm text-[#737b8d] dark:text-slate-400 mt-1">Your saved content, collections and reading list.</p>
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight" style={{ color: 'var(--ink)' }}>My Library</h1>
+            <p className="text-sm mt-1" style={{ color: 'var(--muted)' }}>Your saved content, collections and reading list.</p>
           </div>
         </div>
-        <button type="button" onClick={() => setCreateCollectionOpen(true)} className="hidden sm:flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#5369ce] hover:bg-[#465dc1] text-white text-xs font-bold shadow-sm">
+        <button type="button" onClick={() => setCreateCollectionOpen(true)} className="hidden sm:flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#5369ce] hover:bg-[#465dc1] text-white text-xs font-bold shadow-sm cursor-pointer">
           <span className="text-lg leading-none">+</span> Create Collection
         </button>
       </header>
 
-      <nav className="flex gap-8 border-b border-[#e9e9ed] dark:border-slate-800 overflow-x-auto mb-5" aria-label="Library sections">
+      <nav className="dashboard-tabs mb-5" aria-label="Library sections">
         {tabs.map(([value, label]) => (
           <button
             key={value}
             type="button"
             onClick={() => { setActiveTab(value); if (value !== 'collections') setActiveCollection(null); }}
-            className={`pb-3 px-1 text-xs font-bold whitespace-nowrap border-b-2 -mb-px ${
-              activeTab === value ? 'border-[#5369ce] text-[#5369ce]' : 'border-transparent text-[#737b8d] dark:text-slate-400'
-            }`}
+            className={`dashboard-tab ${activeTab === value ? 'is-active' : ''}`}
           >
             {label}
           </button>
@@ -283,20 +285,11 @@ export default function LibraryView() {
                 {collections.map((collection, index) => {
                   const Icon = collectionIcons[index % collectionIcons.length];
                   return (
-                    <button
-                      key={collection.id}
-                      type="button"
-                      onClick={() => selectCollection(collection)}
-                      className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-[#f7f8fc] dark:hover:bg-slate-800 text-left"
-                    >
+                    <button key={collection.id} type="button" onClick={() => selectCollection(collection)} className="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl hover:bg-[#f7f8fc] dark:hover:bg-slate-800 text-left">
                       <Icon className="w-5 h-5 text-[#5369ce] shrink-0" />
                       <span className="min-w-0">
-                        <span className="block text-xs font-bold text-[#17213f] dark:text-white truncate">
-                          {collection.name}
-                        </span>
-                        <span className="block text-[11px] text-[#737b8d]">
-                          {collection.itemCount} items
-                        </span>
+                        <span className="block text-xs font-bold text-[#17213f] dark:text-white truncate">{collection.name}</span>
+                        <span className="block text-[11px] text-[#737b8d]">{collection.itemCount} items</span>
                       </span>
                       <MoreVertical className="w-4 h-4 ml-auto text-[#737b8d]" />
                     </button>
@@ -351,7 +344,7 @@ export default function LibraryView() {
                   return (
                     <article key={item.id} className="border border-[#e7e8ed] dark:border-slate-800 rounded-xl p-3 sm:p-4 bg-white dark:bg-slate-900 flex gap-3 sm:gap-4">
                       {image ? (
-                        <img src={image} alt="" className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
+                        <MediaImage src={image} alt="" className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
                       ) : (
                         <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg shrink-0 bg-gradient-to-br from-[#eef1ff] to-[#d9dcff] flex items-center justify-center">
                           <Library className="w-8 h-8 text-[#5369ce]" />

@@ -38,7 +38,9 @@ export default function ProfileView() {
   const requestRunnerRef = useRef(createLatestRequestRunner());
   const followRunnerRef = useRef(createLatestRequestRunner());
   const activeUsernameRef = useRef(effectiveUsername);
-  activeUsernameRef.current = effectiveUsername;
+  useEffect(() => {
+    activeUsernameRef.current = effectiveUsername;
+  }, [effectiveUsername]);
 
   const loading = Boolean(effectiveUsername) && loadedUsername !== effectiveUsername;
 

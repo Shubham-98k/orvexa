@@ -4,7 +4,13 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const config = dotenv.parse(readFileSync(new URL('../.env', import.meta.url)));
+let config;
+try {
+  config = dotenv.parse(readFileSync(new URL('../.env', import.meta.url)));
+} catch {
+  console.error('Could not read backend/.env. Copy backend/.env.example to backend/.env and configure local development first.');
+  process.exit(1);
+}
 let direct;
 try {
   direct = new URL(config.DIRECT_URL);

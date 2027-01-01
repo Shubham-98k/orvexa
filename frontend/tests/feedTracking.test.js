@@ -119,10 +119,9 @@ test('failed save can retry and records one successful save', async () => {
 test('disabled or failing tracking leaves feed order and controls alone', async () => {
   const h = harness();
   const feed = ['a', 'b', 'c'];
-  let control = false;
+  const control = true;
   h.send('open', false, () => { throw new Error('must not call'); });
   h.send('open', true, () => Promise.reject(new Error('offline')));
-  control = true;
   await Promise.resolve();
   assert.deepEqual(feed, ['a', 'b', 'c']);
   assert.equal(control, true);

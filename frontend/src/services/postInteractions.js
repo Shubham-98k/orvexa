@@ -38,8 +38,14 @@ export function createPostActionRunner() {
       const value = action === 'like' ? (result.hasLiked ?? result.isLiked) : result.saved;
       if (typeof value !== 'boolean') throw new Error('Missing confirmation');
       onSuccess(result, value, value && !confirmed);
-    } catch {
-      onError(`Could not ${label.toLowerCase()}. Please try again.`);
+    } catch (err) {
+      const fallback = `Could not ${label.toLowerCase()}. Please try again.`;
+      const message = err?.status === 401
+        ? 'Please log in to continue.'
+        : err?.status && err?.message
+          ? err.message
+          : fallback;
+      onError(message);
     } finally {
       pending.delete(action);
       onPending(false);

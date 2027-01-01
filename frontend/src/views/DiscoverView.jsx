@@ -19,7 +19,6 @@ const SORT_OPTIONS = [
 ];
 
 export default function DiscoverView() {
-  const [trackingSession] = useState(createFeedTrackingSession);
   const outletCtx = useOutletContext?.() || {};
   const {
     searchQuery = '',
@@ -30,6 +29,7 @@ export default function DiscoverView() {
   } = outletCtx;
 
   const { user } = useAuth();
+  const trackingSession = useMemo(createFeedTrackingSession, [user?.id]);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -478,10 +478,10 @@ export default function DiscoverView() {
                 className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
               >
-                <h3 className="text-base font-semibold">
+                <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
                   No matches in currently loaded results
                 </h3>
-                <p className="text-sm">
+                <p className="text-sm" style={{ color: 'var(--muted)' }}>
                   Load more to find additional matching items.
                 </p>
               </div>
@@ -490,10 +490,10 @@ export default function DiscoverView() {
                 className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
               >
-                <h3 className="text-base font-semibold">
+                <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
                   No items found
                 </h3>
-                <p className="text-sm">
+                <p className="text-sm" style={{ color: 'var(--muted)' }}>
                   Share a post or start a discussion to kick things off!
                 </p>
               </div>

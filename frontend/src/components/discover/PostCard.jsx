@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useContext } from 'react';
+import { useState, useCallback, useRef, useContext, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import LanternFeedItem from './LanternFeedItem';
@@ -21,23 +21,20 @@ export default function PostCard({
   const { feedLayout } = useContext(FeedLayoutContext);
   const editPresentation = postEditPresentation(layout || feedLayout);
   const latestPost = useRef(post);
-  const lastProp = useRef(post);
-  if (lastProp.current !== post) {
-    lastProp.current = post;
+  useEffect(() => {
     latestPost.current = post;
-  }
-  const notifyPostUpdated = (patch) => {
+  }, [post]);
+  const notifyPostUpdated = useCallback((patch) => {
     latestPost.current = mergePostResponse(latestPost.current, patch);
     onPostUpdated?.(latestPost.current);
-  };
+  }, [onPostUpdated]);
   const { cardRef, trackOpen, track } = useFeedImpression({
     postId: post.id, session: trackingSession, authenticated: Boolean(user),
   });
   const navigate = useNavigate();
 
   const [override, setOverride] = useState(null);
-  const runner = useRef(null);
-  if (!runner.current) runner.current = createPostActionRunner();
+  const [runAction] = useState(createPostActionRunner);
   const [interactionState, setInteractionState] = useState({
     like: { pending: false, error: null },
     save: { pending: false, error: null },
@@ -81,21 +78,31 @@ export default function PostCard({
       const res = await apiGet(`/posts/${post.id}`);
       const fetchedReplies = res?.replies || [];
       setReplies(fetchedReplies);
+      if (res?.post) {
+        const refreshed = res.post;
+        const patch = {
+          id: post.id,
+          ...(refreshed.likeCount != null && { likes: refreshed.likeCount }),
+          ...((refreshed.hasLiked ?? refreshed.isLiked) != null && { liked: refreshed.hasLiked ?? refreshed.isLiked }),
+          ...((refreshed.saved ?? refreshed.isSaved) != null && { saved: refreshed.saved ?? refreshed.isSaved }),
+          ...(refreshed.commentCount != null && { commentCount: refreshed.commentCount }),
+        };
+        setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), ...patch }));
+        notifyPostUpdated(refreshed);
+      }
     } catch {
       setReplies((prev) => prev || []);
     } finally {
       setLoadingReplies(false);
     }
-  }, [post.id]);
+  }, [post.id, notifyPostUpdated]);
 
   const handleToggleComments = () => {
     const nextOpen = !commentsOpen;
     setCommentsOpen(nextOpen);
     if (nextOpen) {
       setFocusTrigger((n) => n + 1);
-      if (replies === null) {
-        loadReplies();
-      }
+      loadReplies();
       window.requestAnimationFrame(() => {
         window.setTimeout(() => {
           const el = commentsContainerRef.current;
@@ -111,7 +118,7 @@ export default function PostCard({
     }
   };
 
-  const runInteraction = (action) => runner.current(action, {
+  const runInteraction = (action) => runAction(action, {
     confirmed: action === 'like' ? liked : saved,
     request: () => apiPost(`/posts/${post.id}/${action}`, {}),
     onPending: (pending) => updateInteraction(action, { pending }),
@@ -119,7 +126,7 @@ export default function PostCard({
     onSuccess: (res, value, added) => {
       const patch = action === 'like'
         ? { liked: value, ...(res.likeCount != null && { likes: res.likeCount }) }
-        : { saved: value };
+        : { saved: value, ...(res.saveCount != null && { saveCount: res.saveCount }), ...(res.savesCount != null && { savesCount: res.savesCount }) };
       setOverride((previous) => ({
         ...(previous?.id === post.id ? previous : {}),
         id: post.id,
@@ -127,7 +134,7 @@ export default function PostCard({
       }));
       const postPatch = action === 'like'
         ? { hasLiked: value, isLiked: value, ...(res.likeCount != null && { likeCount: res.likeCount }) }
-        : { saved: value, isSaved: value };
+        : { saved: value, isSaved: value, ...(res.saveCount != null && { saveCount: res.saveCount }), ...(res.savesCount != null && { savesCount: res.savesCount }) };
       notifyPostUpdated({ id: post.id, ...postPatch });
       if (added) track(action);
     },

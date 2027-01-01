@@ -118,17 +118,14 @@ function PostModal({
   }, [post.id]);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
+    if (!isOpen) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [isOpen]);
 
-      if (replies === null) {
-        loadReplies();
-      }
-    }
-
-    return () => {
-      document.body.style.overflow = '';
-    };
+  useEffect(() => {
+    if (isOpen && replies === null) loadReplies();
   }, [isOpen, loadReplies, replies]);
 
   const handleLike = () => onLike?.();
@@ -963,7 +960,7 @@ export default function LanternFeedItem({
               e.stopPropagation();
               onLike?.();
             }}
-              disabled={interactionState?.like?.pending}
+            disabled={interactionState?.like?.pending}
             className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
             aria-label={`${likeCount} likes`}
           >
@@ -1003,7 +1000,7 @@ export default function LanternFeedItem({
               e.stopPropagation();
               onSave?.();
             }}
-              disabled={interactionState?.save?.pending}
+            disabled={interactionState?.save?.pending}
             className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
             aria-label="Save to library"
             title={isSaved ? 'Saved to library' : 'Save to library'}
