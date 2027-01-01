@@ -10,6 +10,7 @@ import {
   Layers,
   Pin,
   PinOff,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { getDashboardLabels } from '../../utils/dashboardLabels';
@@ -19,8 +20,7 @@ const noop = () => {};
 
 export default function LeftSidebar({
   onOpenCreate,
-  mobileOpen = false,
-  onCloseMobile = () => {},
+  drawerRef,
   onPinnedChange = noop,
   onMouseEnter = () => {},
   onMouseLeave = () => {},
@@ -32,6 +32,16 @@ export default function LeftSidebar({
   const [pinned, setPinned] = useState(
     () => window.sessionStorage.getItem(LEFT_SIDEBAR_PINNED_KEY) === 'true'
   );
+
+  const onCloseMobile = () => drawerRef.current?.close();
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(width > 900px)');
+    const drawer = drawerRef.current;
+    const close = () => drawer.close();
+    desktop.addEventListener('change', close);
+    return () => desktop.removeEventListener('change', close);
+  }, [drawerRef]);
 
   const isExpanded = hovered || pinned;
   const isDiscoverActive =
@@ -198,21 +208,24 @@ export default function LeftSidebar({
         </aside>
       </div>
 
-      {/* Mobile Drawer Overlay */}
-      {mobileOpen && (
-        <div
-          onClick={onCloseMobile}
-          className="fixed inset-0 bg-black/45 backdrop-blur-xs z-50 md:hidden transition-opacity"
-        />
-      )}
-      <aside
-        className={`fixed top-0 left-0 bottom-0 z-50 w-[264px] p-5 flex flex-col justify-between overflow-y-auto md:hidden transition-transform duration-300 ${
-          mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-        }`}
-        style={{ backgroundColor: 'var(--bg)', borderRight: '1px solid var(--border)' }}
+      <dialog
+        ref={drawerRef}
+        aria-label="Navigation"
+        className="mobile-drawer"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onCloseMobile();
+        }}
       >
-        {sidebarContent(true)}
-      </aside>
+        <div className="min-h-full p-4">
+          <div className="flex items-center justify-between pl-3 font-bold">
+            Navigation
+            <button type="button" aria-label="Close navigation" onClick={onCloseMobile} className="p-3">
+              <X size={20} />
+            </button>
+          </div>
+          {sidebarContent(true)}
+        </div>
+      </dialog>
     </>
   );
 }

@@ -616,7 +616,7 @@ export default function KnowledgeStudioView() {
   return (
     <div className="space-y-5 font-sans">
       {/* Top Studio Control Bar */}
-      <div className="sticky top-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-10 pb-3 pt-2 px-3 rounded-2xl border border-[#f0f0f2] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="min-[901px]:sticky top-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md z-10 pb-3 pt-2 px-3 rounded-2xl border border-[#f0f0f2] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -953,7 +953,7 @@ export default function KnowledgeStudioView() {
 
         {/* Side Pane: Sources & Outline */}
         {sidePaneOpen && (
-          <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-6 sticky top-20 max-h-[85vh] overflow-y-auto">
+          <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-[#e9e9ed] dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-6 min-[901px]:sticky top-20 min-[901px]:max-h-[85vh] min-[901px]:overflow-y-auto">
             <div className="grid grid-cols-3 gap-1 border-b border-[#e9e9ed] dark:border-slate-800 pb-2">
               {[
                 ['outline', 'Outline'],

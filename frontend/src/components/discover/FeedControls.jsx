@@ -13,8 +13,8 @@ export default function FeedControls({ activeTab, setActiveTab, counts, centerIn
   ];
 
   return (
-    <div className={centered ? 'grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2' : 'flex items-center justify-between gap-2'}>
-      <div className={`dashboard-tabs flex-wrap ${centered ? 'col-start-2 justify-center' : 'justify-start'}`}>
+    <div className={centered ? 'grid grid-cols-[38px_minmax(0,1fr)_38px] items-center gap-2' : 'feed-controls flex items-center justify-between gap-2'}>
+      <div className={`dashboard-tabs min-w-0 flex-wrap ${centered ? 'col-start-2 justify-center' : 'justify-start'}`}>
         {tabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}

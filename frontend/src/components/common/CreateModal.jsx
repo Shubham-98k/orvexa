@@ -383,16 +383,16 @@ export default function CreateModal({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="create-modal-backdrop fixed inset-0 bg-[#17213f]/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-200 font-sans"
     >
-      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl p-5 sm:p-7 w-full max-w-2xl shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-y-contain">
+      <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-3xl p-3 sm:p-7 w-full max-w-2xl shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-4 max-h-[92dvh] overflow-y-auto overscroll-y-contain">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#f0f0f2] dark:border-slate-800">
+        <div className="flex flex-wrap gap-y-2 items-center justify-between pb-3 border-b border-[#f0f0f2] dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#e66c68]" />
             <h2 className="text-base font-bold text-[#17213f] dark:text-white">
               {isEditing ? 'Editing on Orvexa' : 'Create on Orvexa'}
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:flex-1 max-sm:justify-end">
             {/* Edit / Preview toggle (for Post & Discussion content authoring only) */}
             {contentType !== 'Circle' && (
               <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
@@ -425,7 +425,8 @@ export default function CreateModal({
 
             <button
               onClick={onClose}
-              className="text-[#8b92a1] hover:text-[#17213f] dark:hover:text-white p-1 rounded-lg cursor-pointer"
+              aria-label="Close editor"
+              className="max-sm:p-3 text-[#8b92a1] hover:text-[#17213f] dark:hover:text-white p-1 rounded-lg cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -454,7 +455,7 @@ export default function CreateModal({
             <label className="block text-xs font-bold text-[#17213f] dark:text-slate-200 mb-1.5">
               Content Type
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {[
                 { type: 'Post', label: 'Post', sub: 'Everyday update' },
                 { type: 'Discussion', label: 'Discussion', sub: 'Collaborative thread' },
@@ -467,14 +468,14 @@ export default function CreateModal({
                     setContentType(opt.type);
                     setCategory(opt.type === 'Circle' ? 'Other' : 'Culture');
                   }}
-                  className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                  className={`max-sm:px-0 max-sm:text-center p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
                     contentType === opt.type
                       ? 'bg-[#3f5ce8]/10 dark:bg-[#3f5ce8]/20 border-[#3f5ce8] text-[#3f5ce8] dark:text-indigo-400 font-bold shadow-2xs'
                       : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300'
                   }`}
                 >
                   <div className="text-xs font-bold">{opt.label}</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">{opt.sub}</div>
+                  <div className="hidden sm:block text-[10px] text-slate-500 dark:text-slate-400">{opt.sub}</div>
                 </button>
               ))}
             </div>
@@ -499,7 +500,7 @@ export default function CreateModal({
                   ? 'e.g. Design Thinkers'
                   : 'Give it a clear, compelling title...'
               }
-              className="block resize-y min-h-[42px] w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8]"
+              className="block resize-y max-sm:min-h-16 min-h-[42px] w-full px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs sm:text-sm font-semibold text-[#17213f] dark:text-white placeholder-[#8b92a1] focus:outline-none focus:border-[#3f5ce8]"
             />
           </div>
 
@@ -534,7 +535,7 @@ export default function CreateModal({
                         <span className="capitalize">{block.type}</span>
                       </div>
 
-                      <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100 max-sm:[&>button]:p-2 transition-opacity">
                         <button
                           type="button"
                           onClick={() => moveBlock(index, -1)}

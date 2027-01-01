@@ -123,7 +123,7 @@ export default function CirclesView() {
             </button>
           ))}
         </div>
-        <div className="flex gap-2 w-full @3xl:w-auto">
+        <div className="flex max-[400px]:flex-col gap-2 w-full @3xl:w-auto">
           <label className="relative flex-1 min-w-0 @3xl:w-64">
             <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-(--muted)" />
             <input type="search" aria-label="Search Circles by name, topic, or tag"
@@ -131,9 +131,9 @@ export default function CirclesView() {
               placeholder="Search Circles"
               className="w-full h-10 pl-9 pr-3 rounded-xl border border-(--border) bg-(--surface) text-[13px]" />
           </label>
-          <label className="relative max-w-[48%]">
+          <label className="relative min-[400px]:max-w-[48%]">
             <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)}
-              className="appearance-none max-w-full pl-3 pr-8 h-10 rounded-xl border border-(--border) bg-(--surface) text-[13px] cursor-pointer">
+              className="appearance-none max-[400px]:w-full max-w-full pl-3 pr-8 h-10 rounded-xl border border-(--border) bg-(--surface) text-[13px] cursor-pointer">
               <option value="All">All categories</option>
               {categories.map(item => <option key={item} value={item}>{item}</option>)}
             </select>

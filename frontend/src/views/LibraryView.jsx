@@ -1,6 +1,6 @@
 import { usePageState } from '../hooks/usePageHistory';
 import MediaImage from '../components/common/MediaImage';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   Bookmark,
@@ -60,7 +60,7 @@ export default function LibraryView() {
   const [renameCollectionOpen, setRenameCollectionOpen] = useState(null);
   const [renameName, setRenameName] = useState('');
 
-  const loadLibrary = async () => {
+  const loadLibrary = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -76,12 +76,12 @@ export default function LibraryView() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, sort, status]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadLibrary, 250);
     return () => window.clearTimeout(timer);
-  }, [search, sort, status]);
+  }, [loadLibrary]);
 
   const selectCollection = async (collection) => {
     setActiveCollection(collection);
@@ -245,6 +245,13 @@ export default function LibraryView() {
 
       {collectionsView ? (
         <section className="space-y-4">
+          <button
+            type="button"
+            onClick={() => setCreateCollectionOpen(true)}
+            className="sm:hidden flex w-full justify-center items-center gap-2 py-3 rounded-lg bg-[#5369ce] text-white text-xs font-bold"
+          >
+            <FolderPlus size={16} /> Create Collection
+          </button>
           {collections.length ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {collections.map((collection, index) => {

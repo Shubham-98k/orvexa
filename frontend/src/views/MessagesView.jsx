@@ -2,7 +2,7 @@ import { uploadOriginal, objectMediaEnabled } from '../utils/imageUpload';
 import MediaImage from '../components/common/MediaImage';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import { ImagePlus, Send, MessageSquare, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Send, MessageSquare, Search, X } from 'lucide-react';
 import { io } from 'socket.io-client';
 import Avatar from '../components/common/Avatar';
 import { apiDelete, apiGet, apiPatch, apiPost, getSocketUrl } from '../api/client';
@@ -22,7 +22,8 @@ export default function MessagesView() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [sendingPhoto, setSendingPhoto] = useState(false);
-  const [chatInput, setChatInput] = useState('');
+  const [drafts, setDrafts] = useState({});
+  const chatInput = drafts[activeConv?.id] || '';
   const [loading, setLoading] = useState(true);
   const [editWindowTime, setEditWindowTime] = useState(() => Date.now());
   const [previewImage, setPreviewImage] = useState('');
@@ -117,7 +118,7 @@ export default function MessagesView() {
           }
         }
 
-        if (convs.length > 0) {
+        if (convs.length > 0 && window.matchMedia('(min-width: 48rem)').matches) {
           setActiveConv(convs[0]);
         }
       })
@@ -324,8 +325,12 @@ export default function MessagesView() {
         body: chatInput.trim(),
       });
       if (res?.message) {
-        setMessages((prev) => prev.some((item) => item.id === res.message.id) ? prev : [...prev, res.message]);
-        setChatInput('');
+        if (activeConversationIdRef.current === activeConv.id) {
+          setMessages((prev) => prev.some((item) => item.id === res.message.id) ? prev : [...prev, res.message]);
+        }
+        setDrafts((previous) => previous[activeConv.id] === chatInput
+          ? { ...previous, [activeConv.id]: '' }
+          : previous);
         setConversations((prev) =>
           prev.map((c) =>
             c.id === activeConv.id
@@ -415,10 +420,10 @@ export default function MessagesView() {
   };
 
   return (
-    <div className="h-full min-h-[420px] flex flex-col">
+    <div className="h-full min-[901px]:min-h-[420px] flex flex-col">
       <div className="w-full flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)] border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900 shadow-sm">
         {/* Left Inbox */}
-        <div className="border-r border-[#e9e9ed] dark:border-slate-800 p-3 space-y-1 bg-[#fafafb] dark:bg-slate-950/50 flex flex-col min-h-0">
+        <div className={`${activeConv ? 'hidden md:flex' : 'flex'} border-r border-[#e9e9ed] dark:border-slate-800 p-3 space-y-1 bg-[#fafafb] dark:bg-slate-950/50 flex-col min-h-0`}>
           <div className="flex items-center justify-between p-2">
             <span className="text-[10px] font-extrabold uppercase text-[#9298a7] dark:text-slate-500">Conversations</span>
             <button
@@ -462,10 +467,11 @@ export default function MessagesView() {
                 const title = isGroup ? c.circleId?.name || 'Circle conversation' : other.displayName || 'Orvexa Member';
                 const isSelected = activeConv?.id === c.id;
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={c.id}
                     onClick={() => setActiveConv(c)}
-                    className={`flex items-center gap-2.5 p-2.5 rounded-2xl cursor-pointer transition-colors ${
+                    className={`flex w-full items-center gap-2.5 p-2.5 rounded-2xl cursor-pointer transition-colors ${
                       isSelected ? 'bg-white dark:bg-slate-800 shadow-2xs border border-[#e9e9ed] dark:border-slate-700' : 'hover:bg-white/60 dark:hover:bg-slate-800/60'
                     }`}
                   >
@@ -480,7 +486,7 @@ export default function MessagesView() {
                       <div className="text-[10px] text-[#737b8d] dark:text-slate-400 truncate">{isGroup ? 'Circle group' : 'Direct message'} · {c.lastMessage || 'Started chat'}</div>
                     </div>
                     {c.unreadCount > 0 && <span className="rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">{c.unreadCount}</span>}
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -488,7 +494,7 @@ export default function MessagesView() {
         </div>
 
         {/* Right Active Chat */}
-        <div className="flex flex-col justify-between p-5 bg-white dark:bg-slate-900 min-h-0">
+        <div className={`${activeConv ? 'flex' : 'hidden md:flex'} flex-col justify-between p-3 md:p-5 bg-white dark:bg-slate-900 min-h-0 min-w-0`}>
           {activeConv ? (
             <>
               {(() => {
@@ -496,15 +502,26 @@ export default function MessagesView() {
                 const chatTitle = isGroup ? activeConv.circleId?.name || 'Circle group' : otherParticipant.displayName;
                 return (
               <div className="border-b border-[#f0f0f2] dark:border-slate-800 pb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-1 md:gap-2.5">
+                  <button
+                    type="button"
+                    className="md:hidden p-3 -ml-2"
+                    aria-label="Back to conversations"
+                    onClick={() => {
+                      setActiveConv(null);
+                      setMessages([]);
+                    }}
+                  >
+                    <ArrowLeft size={20} />
+                  </button>
                   <Avatar
                     initials={isGroup ? 'C' : otherParticipant.initials}
                     color={isGroup ? 'violet' : otherParticipant.avatarColor}
                     src={isGroup ? activeConv.circleId?.avatar : otherParticipant.avatar}
                     size="w-9 h-9 text-xs"
                   />
-                  <div>
-                    <div className="text-xs font-bold text-[#17213f] dark:text-white">{chatTitle}</div>
+                  <div className="min-w-0">
+                    <div className="max-md:truncate text-xs font-bold text-[#17213f] dark:text-white">{chatTitle}</div>
                     <div className="text-[10px] text-[#5aa789] font-semibold">● {isGroup ? 'Circle group conversation' : 'Direct conversation'}</div>
                     {isGroup && activeCircleInfo && <Link to={`/circles/${activeCircleInfo.slug || activeCircleInfo.id}`} className="mt-1 inline-block text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{activeCircleInfo.membersCount || 0} members · View Circle</Link>}
                   </div>
@@ -549,7 +566,7 @@ export default function MessagesView() {
                       <div key={msg.id} className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
                         {activeConv.type === 'circle_group' && !isMine && <span className="mb-1 px-1 text-[9px] font-semibold text-slate-500 dark:text-slate-400">{msg.senderId?.displayName || msg.senderName || 'Circle member'}</span>}
                         <div
-                          className={`max-w-[78%] rounded-2xl text-xs leading-relaxed ${
+                          className={`max-w-[78%] wrap-anywhere rounded-2xl text-xs leading-relaxed ${
                             imageOnly
                               ? 'p-0 bg-transparent'
                               : isMine
@@ -615,13 +632,17 @@ export default function MessagesView() {
                   required
                   maxLength={5000}
                   value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setDrafts((previous) => ({ ...previous, [activeConv.id]: value }));
+                  }}
                   placeholder={`Message ${activeConv.type === 'circle_group' ? activeConv.circleId?.name || 'Circle' : otherParticipant.displayName}...`}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#17213f] dark:text-white placeholder:text-slate-400 text-xs focus:outline-none focus:border-[#3f5ce8]"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#17213f] dark:text-white placeholder:text-slate-400 text-xs focus:outline-none focus:border-[#3f5ce8]"
                 />
                 <button
                   type="submit"
-                  className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white p-2.5 rounded-xl transition-colors cursor-pointer"
+                  aria-label="Send message"
+                  className="max-md:p-3 bg-[#3f5ce8] hover:bg-[#324ecc] text-white p-2.5 rounded-xl transition-colors cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -643,7 +664,7 @@ export default function MessagesView() {
           onClick={(e) => e.target === e.currentTarget && setNewChatModalOpen(false)}
           className="fixed inset-0 bg-[#17213f]/40 dark:bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200"
         >
-          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-3xl p-6 sm:p-7 w-full max-w-md shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-4">
+          <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-3xl max-h-[90dvh] overflow-y-auto p-4 sm:p-7 w-full max-w-md shadow-2xl border border-[#e9e9ed] dark:border-slate-800 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-[#f0f0f2] dark:border-slate-800">
               <h3 className="text-base font-bold text-[#17213f] dark:text-white">New Direct Message</h3>
               <button
