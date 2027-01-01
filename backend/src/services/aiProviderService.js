@@ -205,6 +205,34 @@ const validateReview = (value, allowedBlockIds) => {
   };
 };
 
+const validateKnowledgeAnswer = (value) => {
+  if (!Array.isArray(value?.sourceLabels) || value.sourceLabels.length > 10) {
+    throw new AIServiceError('Gemini returned an invalid Knowledge Reader response. Please retry.', {
+      code: 'AI_INVALID_RESPONSE',
+    });
+  }
+  const answer = requiredString(value.answer, 'Knowledge Reader answer', 4000);
+  if (
+    /(?:https?:\/\/|www\.)\S+/i.test(answer)
+    || /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i.test(answer)
+  ) {
+    throw new AIServiceError('Gemini returned an unsupported URL or article ID. Please retry.', {
+      code: 'AI_INVALID_RESPONSE',
+    });
+  }
+  return {
+    answer,
+    sourceLabels: value.sourceLabels.map((label) => {
+      if (typeof label !== 'string' || !label.trim() || label.length > 20) {
+        throw new AIServiceError('Gemini returned an invalid Knowledge Reader source label. Please retry.', {
+          code: 'AI_INVALID_RESPONSE',
+        });
+      }
+      return label.trim();
+    }),
+  };
+};
+
 const validateByOperation = (operation, result, context) => {
   if (operation === 'outline') return validateOutline(result);
   if (operation === 'draft') return validateDraft(result);
@@ -222,6 +250,7 @@ const validateByOperation = (operation, result, context) => {
       })),
     };
   }
+  if (operation === 'knowledgeAnswer') return validateKnowledgeAnswer(result);
   if (operation === 'review') return validateReview(result, context.allowedBlockIds);
   throw new AIServiceError('Unsupported AI operation.', { code: 'AI_OPERATION_UNSUPPORTED', status: 400 });
 };
@@ -301,10 +330,19 @@ const recordUsage = async ({
 };
 
 async function runGemini({
-  userId, draftId, operation, systemPrompt, userPrompt, context = {},
+  userId, draftId, operation, ledgerOperation = operation, systemPrompt, userPrompt, context = {},
 }) {
   const availability = await checkAIAvailability(userId);
   if (!availability.available) {
+    if (
+      operation === 'knowledgeAnswer'
+      && ['AI_PROVIDER_DISABLED', 'AI_PROVIDER_UNSUPPORTED', 'AI_API_KEY_MISSING'].includes(availability.code)
+    ) {
+      throw new AIServiceError('The Knowledge Reader is temporarily unavailable. Please try again later.', {
+        code: 'AI_PROVIDER_UNAVAILABLE',
+        status: 503,
+      });
+    }
     throw new AIServiceError(availability.reason, { code: availability.code, status: 403 });
   }
 
@@ -324,8 +362,8 @@ async function runGemini({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
           generationConfig: {
-            temperature: 0.35,
-            maxOutputTokens: operation === 'draft' ? 6000 : 3000,
+            temperature: operation === 'knowledgeAnswer' ? 0.25 : 0.35,
+            maxOutputTokens: operation === 'draft' ? 6000 : operation === 'knowledgeAnswer' ? 1000 : 3000,
             responseMimeType: 'application/json',
           },
         }),
@@ -351,7 +389,7 @@ async function runGemini({
   await recordUsage({
     userId,
     draftId,
-    operation,
+    operation: ledgerOperation,
     provider: config.provider,
     model: config.model,
     usage,
@@ -369,6 +407,11 @@ export const aiDraftSection = (options) => runGemini({ ...options, operation: 's
 export const aiRewriteSelection = (options) => runGemini({ ...options, operation: 'rewrite' });
 export const aiAssist = (options) => runGemini({ ...options, operation: 'assistant' });
 export const aiReviewDraft = (options) => runGemini({ ...options, operation: 'review' });
+export const aiAnswerKnowledgeQuestion = (options) => runGemini({
+  ...options,
+  operation: 'knowledgeAnswer',
+  ledgerOperation: 'assistant',
+});
 
 export async function getPostgresAISpendingStats() {
   const config = getConfig();

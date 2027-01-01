@@ -3,6 +3,159 @@ import { accessibleContentSql } from './contentAccess.js';
 import { searchUsers } from './userRepo.js';
 
 const containsTerm = (column) => `position(lower($1) IN lower(COALESCE(${column}, ''))) > 0`;
+const MAX_KNOWLEDGE_RESULTS = 3;
+const MAX_ARTICLE_CONTEXT_CHARS = 2400;
+const MAX_TOTAL_CONTEXT_CHARS = 6000;
+const TEXT_BLOCK_TYPES = new Set(['paragraph', 'callout', 'quote', 'code', 'sourceCitation']);
+const HEADING_BLOCK_TYPES = new Set(['heading1', 'heading2', 'heading3']);
+const QUESTION_STOP_WORDS = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'did',
+  'do', 'does', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'of', 'on',
+  'or', 'that', 'the', 'this', 'to', 'was', 'we', 'what', 'when', 'where',
+  'which', 'who', 'why', 'with', 'would', 'you',
+]);
+
+const getQuestionKeywords = (question) => new Set(
+  (question.toLowerCase().match(/[a-z0-9]+/g) || [])
+    .filter((word) => !QUESTION_STOP_WORDS.has(word))
+);
+
+const prioritizeTextSections = (sections, question) => {
+  const keywords = getQuestionKeywords(question);
+  return sections
+    .map((section, index) => {
+      const sectionKeywords = (`${section.heading || ''} ${section.text}`.toLowerCase().match(/[a-z0-9]+/g) || []);
+      const relevance = new Set(sectionKeywords.filter((word) => keywords.has(word))).size;
+      return { ...section, index, relevance };
+    })
+    .sort((left, right) => right.relevance - left.relevance || left.index - right.index);
+};
+
+const getStructuredArticleText = (body, question) => {
+  let blocks = body;
+  if (typeof blocks === 'string') {
+    try {
+      blocks = JSON.parse(blocks);
+    } catch {
+      blocks = null;
+    }
+  }
+  if (!Array.isArray(blocks)) return '';
+
+  let heading = '';
+  const sections = [];
+  for (const block of blocks) {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) continue;
+    const text = typeof block.content === 'string' ? block.content.trim() : '';
+    if (!text) continue;
+    if (HEADING_BLOCK_TYPES.has(block.type)) {
+      heading = text;
+    } else if (TEXT_BLOCK_TYPES.has(block.type)) {
+      sections.push({ heading, text });
+    }
+  }
+  return prioritizeTextSections(sections, question)
+    .map(({ heading: sectionHeading, text }) => (
+      sectionHeading ? `${sectionHeading}\n${text}` : text
+    ))
+    .join('\n\n');
+};
+
+const getArticleContext = (article, availableChars, question) => {
+  const structuredText = getStructuredArticleText(article.body, question);
+  const fallbackText = typeof article.content === 'string' ? article.content.trim() : '';
+  const prioritizedFallback = prioritizeTextSections(
+    fallbackText
+      .split(/\n\s*\n/)
+      .map((text) => text.trim())
+      .filter(Boolean)
+      .map((text) => ({ heading: '', text })),
+    question
+  )
+    .map(({ text }) => text)
+    .join('\n\n');
+  const articleText = structuredText || prioritizedFallback;
+  if (!articleText || availableChars <= 0) return '';
+
+  const contextLimit = Math.min(MAX_ARTICLE_CONTEXT_CHARS, availableChars);
+  const title = typeof article.title === 'string' ? article.title.trim() : '';
+  const fullContext = title ? `${title}\n\n${articleText}` : articleText;
+  return fullContext.slice(0, contextLimit).trim();
+};
+
+export async function retrievePublicKnowledgeArticles(question) {
+  if (typeof question !== 'string' || !question.trim()) return [];
+
+  const ranked = await query(
+    `WITH search_terms AS (
+       SELECT websearch_to_tsquery('english', $1) AS query
+     ),
+     ranked_articles AS (
+       SELECT k.id,
+              k.published_at,
+              ts_rank(
+                to_tsvector(
+                  'english',
+                  COALESCE(k.title, '') || ' ' || COALESCE(k.subtitle, '') || ' '
+                    || COALESCE(k.summary, '') || ' ' || COALESCE(k.content, '')
+                ),
+                search_terms.query
+              ) AS relevance
+       FROM knowledge_articles k
+       CROSS JOIN search_terms
+       WHERE k.status = 'published'
+         AND k.visibility = 'public'
+         AND to_tsvector(
+           'english',
+           COALESCE(k.title, '') || ' ' || COALESCE(k.subtitle, '') || ' '
+             || COALESCE(k.summary, '') || ' ' || COALESCE(k.content, '')
+         ) @@ search_terms.query
+     )
+     SELECT id::text AS "id", relevance
+     FROM ranked_articles
+     ORDER BY relevance DESC, published_at DESC
+     LIMIT ${MAX_KNOWLEDGE_RESULTS}`,
+    [question.trim()]
+  );
+  const rankedIds = ranked.rows.map((article) => article.id);
+  if (!rankedIds.length) return [];
+
+  const verified = await query(
+    `SELECT k.id::text AS "id", k.title, k.subtitle, k.summary, k.content, k.body,
+            COALESCE(k.author_name, u.display_name) AS "authorName"
+     FROM knowledge_articles k
+     JOIN users u ON u.id = k.author_id
+     WHERE k.id = ANY($1::uuid[])
+       AND k.status = 'published'
+       AND k.visibility = 'public'`,
+    [rankedIds]
+  );
+  const verifiedById = new Map(verified.rows.map((article) => [article.id, article]));
+
+  const results = [];
+  let totalContextChars = 0;
+  for (const { id } of ranked.rows) {
+    const article = verifiedById.get(id);
+    if (!article || results.length >= MAX_KNOWLEDGE_RESULTS) continue;
+    const context = getArticleContext(
+      article,
+      MAX_TOTAL_CONTEXT_CHARS - totalContextChars,
+      question
+    );
+    if (!context) continue;
+
+    results.push({
+      id: article.id,
+      title: article.title,
+      authorName: article.authorName,
+      sourceUrl: `/knowledge/${encodeURIComponent(article.id)}`,
+      context,
+    });
+    totalContextChars += context.length;
+    if (totalContextChars >= MAX_TOTAL_CONTEXT_CHARS) break;
+  }
+  return results;
+}
 
 export const globalSearch = async (term, viewerId) => {
   const [posts, discussions, knowledge, circles, users] = await Promise.all([

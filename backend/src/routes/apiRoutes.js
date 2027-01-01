@@ -245,6 +245,7 @@ router.post('/ai/knowledge/draft', requireAuth, aiGenerationRateLimiter, aiCtrl.
 router.post('/ai/knowledge/draft-section', requireAuth, aiGenerationRateLimiter, aiCtrl.draftSection);
 router.post('/ai/knowledge/rewrite', requireAuth, aiGenerationRateLimiter, aiCtrl.rewriteSelection);
 router.post('/ai/knowledge/assistant', requireAuth, aiGenerationRateLimiter, aiCtrl.assistantMessage);
+router.post('/ai/knowledge/reader', requireAuth, aiGenerationRateLimiter, aiCtrl.answerKnowledgeQuestion);
 router.post('/ai/knowledge/review', requireAuth, aiGenerationRateLimiter, aiCtrl.reviewDraft);
 router.get('/admin/ai/usage', requireAuth, aiCtrl.getAIAdminStats);
 
