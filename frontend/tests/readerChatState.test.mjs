@@ -106,6 +106,64 @@ test('failed requests remove the submitted user message without adding an assist
   assert.deepEqual(state.messages, []);
 });
 
+test('a pending request resolves to one assistant message and clears loading state', () => {
+  let state = createReaderChatState('user-1');
+  state = readerChatReducer(state, {
+    type: 'appendMessage',
+    message: userMessage('message-1', 'What is the summary?'),
+  });
+  state = readerChatReducer(state, { type: 'requestStarted' });
+
+  assert.equal(state.pending, true);
+  assert.equal(state.error, '');
+
+  state = readerChatReducer(state, {
+    type: 'requestSucceeded',
+    message: { id: 'message-2', role: 'assistant', content: 'Here is the summary.' },
+  });
+
+  assert.equal(state.pending, false);
+  assert.deepEqual(state.messages, [
+    userMessage('message-1', 'What is the summary?'),
+    { id: 'message-2', role: 'assistant', content: 'Here is the summary.' },
+  ]);
+});
+
+test('a failed question can be retried and adds only the successful answer', () => {
+  let state = createReaderChatState('user-1');
+  state = readerChatReducer(state, {
+    type: 'appendMessage',
+    message: userMessage('message-1', 'What is the summary?'),
+  });
+  state = readerChatReducer(state, { type: 'requestStarted' });
+  state = readerChatReducer(state, {
+    type: 'requestFailed',
+    messageId: 'message-1',
+    error: 'Please retry.',
+  });
+
+  assert.deepEqual(state.messages, []);
+  assert.equal(state.pending, false);
+  assert.equal(state.error, 'Please retry.');
+
+  state = readerChatReducer(state, {
+    type: 'appendMessage',
+    message: userMessage('message-3', 'What is the summary?'),
+  });
+  state = readerChatReducer(state, { type: 'requestStarted' });
+  state = readerChatReducer(state, {
+    type: 'requestSucceeded',
+    message: { id: 'message-4', role: 'assistant', content: 'Here is the summary.' },
+  });
+
+  assert.equal(state.pending, false);
+  assert.equal(state.error, '');
+  assert.deepEqual(state.messages, [
+    userMessage('message-3', 'What is the summary?'),
+    { id: 'message-4', role: 'assistant', content: 'Here is the summary.' },
+  ]);
+});
+
 test('recent context includes at most four valid messages and caps each at 1000 characters', () => {
   const recent = getRecentReaderConversation([
     userMessage('message-1', 'First question'),
