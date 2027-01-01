@@ -20,6 +20,7 @@ import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
 import CreateModal from '../common/CreateModal';
 import GuestGateModal from '../auth/GuestGateModal';
+import KnowledgeReaderChatWidget from '../knowledge/KnowledgeReaderChatWidget';
 import Avatar from '../common/Avatar';
 import { apiGet, setOnGuestPreviewExpired } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
@@ -582,6 +583,8 @@ export default function AppLayout() {
         isOpen={guestGateOpen}
         onClose={() => setGuestGateOpen(false)}
       />
+
+      {user?.id && <KnowledgeReaderChatWidget key={user.id} />}
 
       {/* Floating Toast Notification */}
       {toastMessage && (
