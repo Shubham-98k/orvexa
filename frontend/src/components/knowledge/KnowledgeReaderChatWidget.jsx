@@ -111,12 +111,46 @@ export default function KnowledgeReaderChatWidget() {
   );
   const [question, setQuestion] = useState('');
   const [failedQuestion, setFailedQuestion] = useState('');
+  const [mobileViewport, setMobileViewport] = useState(null);
   const launcherRef = useRef(null);
   const questionInputRef = useRef(null);
   const messagesRef = useRef(null);
   const messageIdRef = useRef(0);
   const requestGenerationRef = useRef(0);
   const requestInFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (!chat.isOpen) {
+      setMobileViewport(null);
+      return undefined;
+    }
+
+    const visualViewport = window.visualViewport;
+    const syncMobileViewport = () => {
+      if (!visualViewport || window.innerWidth >= 768) {
+        setMobileViewport(null);
+        return;
+      }
+
+      setMobileViewport({
+        height: visualViewport.height,
+        bottomInset: Math.max(
+          0,
+          window.innerHeight - visualViewport.offsetTop - visualViewport.height
+        ),
+      });
+    };
+
+    syncMobileViewport();
+    window.addEventListener('resize', syncMobileViewport);
+    visualViewport?.addEventListener('resize', syncMobileViewport);
+    visualViewport?.addEventListener('scroll', syncMobileViewport);
+    return () => {
+      window.removeEventListener('resize', syncMobileViewport);
+      visualViewport?.removeEventListener('resize', syncMobileViewport);
+      visualViewport?.removeEventListener('scroll', syncMobileViewport);
+    };
+  }, [chat.isOpen]);
 
   useEffect(() => {
     if (chat.isOpen) {
@@ -246,6 +280,10 @@ export default function KnowledgeReaderChatWidget() {
           id="knowledge-reader-panel"
           role="dialog"
           aria-labelledby="knowledge-reader-title"
+          style={mobileViewport ? {
+            bottom: `${mobileViewport.bottomInset + 8}px`,
+            height: `${Math.min(672, Math.max(192, mobileViewport.height - 16))}px`,
+          } : undefined}
           className="fixed bottom-2 left-2 right-2 z-50 flex h-[min(42rem,calc(100dvh-1rem))] min-h-0 flex-col overflow-hidden rounded-2xl border border-[#e9e9ed] bg-white shadow-2xl dark:border-slate-700 dark:bg-[#1b1726] md:bottom-6 md:left-auto md:right-6 md:h-[min(36rem,calc(100dvh-3rem))] md:w-[min(24rem,calc(100vw-3rem))]"
         >
           <header className="flex items-center justify-between border-b border-[#e9e9ed] px-4 py-3 dark:border-slate-700">
