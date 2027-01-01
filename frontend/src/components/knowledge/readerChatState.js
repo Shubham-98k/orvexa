@@ -6,6 +6,22 @@ export const createReaderChatState = (accountId = null) => ({
   error: '',
 });
 
+export const getRecentReaderConversation = (messages) => {
+  if (!Array.isArray(messages)) return [];
+  return messages
+    .filter((message) => (
+      message
+      && ['user', 'assistant'].includes(message.role)
+      && typeof message.content === 'string'
+      && message.content.trim()
+    ))
+    .slice(-4)
+    .map(({ role, content }) => ({
+      role,
+      content: content.trim().slice(0, 1000),
+    }));
+};
+
 const isValidMessage = (message) => (
   message
   && typeof message.id === 'string'
