@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, RotateCcw, Send, X } from 'lucide-react';
 import { apiPost } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
+import { createReaderChatState, readerChatReducer } from './readerChatState';
 
 const MAX_CONTEXT_MESSAGES = 4;
 const MAX_CONTEXT_MESSAGE_CHARS = 1000;
@@ -39,51 +40,61 @@ const isValidResponse = (response) => (
 
 export default function KnowledgeReaderChatWidget() {
   const { user } = useAuth();
-  const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState([]);
+  const [chat, dispatch] = useReducer(
+    readerChatReducer,
+    user?.id || null,
+    createReaderChatState
+  );
   const [question, setQuestion] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
   const messagesRef = useRef(null);
   const messageIdRef = useRef(0);
   const requestGenerationRef = useRef(0);
+  const requestInFlightRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen && messagesRef.current) {
+    if (chat.isOpen && messagesRef.current) {
       messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
     }
-  }, [isOpen, messages, pending]);
+  }, [chat.isOpen, chat.messages, chat.pending]);
+
+  useEffect(() => {
+    dispatch({ type: 'accountChanged', accountId: user?.id || null });
+  }, [dispatch, user?.id]);
 
   if (!user) return null;
 
   const startNewChat = () => {
     requestGenerationRef.current += 1;
-    setMessages([]);
+    requestInFlightRef.current = false;
+    dispatch({ type: 'newChat' });
     setQuestion('');
-    setError('');
-    setPending(false);
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     const submittedQuestion = question.trim();
-    if (!submittedQuestion || pending) return;
+    if (
+      !submittedQuestion
+      || chat.pending
+      || requestInFlightRef.current
+      || chat.accountId !== user.id
+    ) return;
 
     const generation = requestGenerationRef.current;
+    requestInFlightRef.current = true;
     messageIdRef.current += 1;
     const submittedMessageId = `reader-user-${messageIdRef.current}`;
-    setMessages((current) => [
-      ...current,
-      { id: submittedMessageId, role: 'user', content: submittedQuestion },
-    ]);
+    dispatch({
+      type: 'appendMessage',
+      message: { id: submittedMessageId, role: 'user', content: submittedQuestion },
+    });
     setQuestion('');
-    setError('');
-    setPending(true);
+    dispatch({ type: 'requestStarted' });
 
     try {
       const response = await apiPost('/ai/knowledge/reader', {
         question: submittedQuestion,
-        conversation: getRecentConversation(messages),
+        conversation: getRecentConversation(chat.messages),
       });
       if (generation !== requestGenerationRef.current) return;
       if (!isValidResponse(response)) {
@@ -91,31 +102,34 @@ export default function KnowledgeReaderChatWidget() {
       }
 
       messageIdRef.current += 1;
-      setMessages((current) => [
-        ...current,
-        {
+      dispatch({
+        type: 'requestSucceeded',
+        message: {
           id: `reader-assistant-${messageIdRef.current}`,
           role: 'assistant',
           content: response.answer.trim(),
           sources: response.sources,
         },
-      ]);
+      });
     } catch (requestError) {
       if (generation !== requestGenerationRef.current) return;
-      setMessages((current) => current.filter((message) => message.id !== submittedMessageId));
+      dispatch({
+        type: 'requestFailed',
+        messageId: submittedMessageId,
+        error: requestError.message || 'The Knowledge Reader could not answer. Please try again.',
+      });
       setQuestion(submittedQuestion);
-      setError(requestError.message || 'The Knowledge Reader could not answer. Please try again.');
     } finally {
-      if (generation === requestGenerationRef.current) setPending(false);
+      if (generation === requestGenerationRef.current) requestInFlightRef.current = false;
     }
   };
 
   return (
     <>
-      {!isOpen ? (
+      {!chat.isOpen ? (
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={() => dispatch({ type: 'open' })}
           className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-full bg-[#3f5ce8] px-4 py-3 text-sm font-bold text-white shadow-xl transition hover:bg-[#324ecc] md:bottom-6 md:right-6"
           aria-label="Open Knowledge Reader"
         >
@@ -146,7 +160,7 @@ export default function KnowledgeReaderChatWidget() {
               </button>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={() => dispatch({ type: 'close' })}
                 className="rounded-lg p-2 text-[#737b8d] hover:bg-[#f7f7f8] dark:text-slate-300 dark:hover:bg-slate-800"
                 aria-label="Close Knowledge Reader"
               >
@@ -165,12 +179,12 @@ export default function KnowledgeReaderChatWidget() {
             aria-live="polite"
             aria-relevant="additions"
           >
-            {messages.length === 0 && (
+            {chat.messages.length === 0 && (
               <p className="py-8 text-center text-xs text-[#737b8d] dark:text-slate-400">
                 Ask a question about public Knowledge articles.
               </p>
             )}
-            {messages.map((message) => (
+            {chat.messages.map((message) => (
               <article
                 key={message.id}
                 className={`rounded-xl p-3 text-xs ${
@@ -201,16 +215,16 @@ export default function KnowledgeReaderChatWidget() {
                 )}
               </article>
             ))}
-            {pending && (
+            {chat.pending && (
               <p className="mr-4 rounded-xl border border-[#e9e9ed] bg-[#fafafc] p-3 text-xs text-[#737b8d] dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
                 Looking through public Knowledge articles…
               </p>
             )}
           </div>
 
-          {error && (
+          {chat.error && (
             <p role="alert" className="px-4 pb-2 text-xs text-red-600 dark:text-red-300">
-              {error}
+              {chat.error}
             </p>
           )}
 
@@ -224,17 +238,17 @@ export default function KnowledgeReaderChatWidget() {
               onChange={(event) => setQuestion(event.target.value)}
               maxLength={2000}
               rows={2}
-              disabled={pending}
+              disabled={chat.pending}
               placeholder="Ask a question..."
               className="w-full resize-none rounded-xl border border-[#e9e9ed] bg-white p-3 text-xs text-[#17213f] placeholder:text-slate-400 focus:border-[#3f5ce8] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
             <button
               type="submit"
-              disabled={pending || !question.trim()}
+              disabled={chat.pending || !question.trim() || chat.accountId !== user.id}
               className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#3f5ce8] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#324ecc] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              {pending ? 'Searching...' : 'Ask'}
+              {chat.pending ? 'Searching...' : 'Ask'}
             </button>
           </form>
         </section>
