@@ -82,6 +82,28 @@ test('mobile navigation, search, editor and inbox remain usable across breakpoin
     ['/profile', '/dashboard', '/admin', '/settings']);
   await account.getByText('User Dashboard').tap();
   await page.waitForURL(origin + 'dashboard');
+  // Transparent tabs on a single panel looked joined even with a grid gap.
+  for (const name of ['User Dashboard', 'Admin Dashboard']) {
+    if (name === 'Admin Dashboard') {
+      await button('Open account menu').tap();
+      await account.getByText(name).tap();
+      await page.waitForURL(origin + 'admin');
+    }
+    const tabs = page.locator('.dashboard-navigation [role="tab"]');
+    await tabs.first().waitFor();
+    const [first, second, third] = await tabs.evaluateAll(elements => elements.map(tab => {
+      const { top, bottom, left, right, height } = tab.getBoundingClientRect();
+      const { backgroundColor, borderColor } = getComputedStyle(tab);
+      return { top, bottom, left, right, height, backgroundColor, borderColor };
+    }));
+    assert.ok(second.left - first.right >= 8 && third.top - first.bottom >= 8, name);
+    assert.ok(first.height >= 44, name);
+    assert.notEqual(second.backgroundColor, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(second.borderColor, 'rgba(0, 0, 0, 0)');
+    await tabs.nth(1).tap();
+    assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true');
+    if (name === 'User Dashboard') await button('Switch to light mode').tap();
+  }
   await nav.getByText('Library').tap();
   const open = button('Open');
   await open.waitFor();

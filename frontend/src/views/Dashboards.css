@@ -463,25 +463,28 @@
 .dashboard-group-label { display: none; }
 .dashboard-workspace .dashboard-navigation {
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 5px;
-  background: var(--surface-2);
-  border-radius: 15px;
+  margin: 0;
+  padding: 0;
+  gap: 8px;
 }
 .dashboard-navigation .dashboard-tab {
   flex: 1 0 auto;
   justify-content: center;
   padding-inline: 9px;
-  background: transparent;
-  border-color: transparent;
-  border-radius: 10px;
+  border-color: var(--border-strong);
 }
 .dashboard-navigation .dashboard-tab:hover { color: var(--dashboard-accent); }
 .dashboard-navigation .dashboard-tab.is-active {
   color: var(--dashboard-accent);
-  background: var(--surface);
-  border-color: var(--border);
-  box-shadow: 0 2px 5px #191c3812;
+  background: var(--dashboard-accent-soft);
+  border-color: var(--dashboard-accent);
+}
+
+@container dashboard (width < 1050px) {
+  .dashboard-workspace .dashboard-navigation { overflow: visible; }
+  .dashboard-navigation .dashboard-tab { min-width: 0; min-height: 44px; line-height: 1.25; }
+  .dashboard-navigation .dashboard-tab svg { flex-shrink: 0; }
+  .dashboard-tools button { min-width: 44px; min-height: 44px; justify-content: center; }
 }
 
 @container dashboard (min-width: 1050px) {
@@ -506,7 +509,13 @@
     letter-spacing: .08em;
     font-weight: 700;
   }
-  .dashboard-navigation .dashboard-tab { justify-content: start; text-align: left; min-height: 42px; }
+  .dashboard-navigation .dashboard-tab {
+    justify-content: start;
+    text-align: left;
+    min-height: 42px;
+    background: transparent;
+    border-color: transparent;
+  }
   .dashboard-navigation .dashboard-tab.is-active {
     background: var(--dashboard-accent-soft);
     border-color: transparent;
@@ -649,7 +658,7 @@
   .dashboard-tools button span { display: none; }
   .dashboard-tools button { padding: 10px; }
   .dashboard-workspace .dashboard-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-navigation .dashboard-tab { padding: 6px 4px; font-size: 11px; gap: 4px; }
+  .dashboard-navigation .dashboard-tab { padding: 6px; font-size: 12px; gap: 5px; }
   .dashboard-navigation .dashboard-nav-group:last-child .dashboard-tab:last-child { grid-column: 1 / -1; }
   .dashboard-stats { gap: 8px; }
   .dashboard-stats > :is(button, div) { padding: 12px; gap: 7px; font-size: 12px; }
