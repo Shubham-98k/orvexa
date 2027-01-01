@@ -116,16 +116,15 @@ test('failed save can retry and records one successful save', async () => {
   assert.deepEqual(h.events, ['save']);
 });
 
-test('disabled or failing tracking leaves feed order and controls alone', async () => {
+test('disabled tracking is skipped and failed tracking can retry', async () => {
   const h = harness();
-  const feed = ['a', 'b', 'c'];
-  const control = true;
-  h.send('open', false, () => { throw new Error('must not call'); });
-  h.send('open', true, () => Promise.reject(new Error('offline')));
+  let calls = 0;
+  h.send('open', false, () => { calls++; });
+  assert.equal(calls, 0);
+  h.send('open', true, () => { calls++; return Promise.reject(new Error('offline')); });
   await Promise.resolve();
-  assert.deepEqual(feed, ['a', 'b', 'c']);
-  assert.equal(control, true);
-  h.send('open');
+  h.send('open', true, () => { calls++; h.events.push('open'); });
+  assert.equal(calls, 2);
   assert.deepEqual(h.events, ['open']);
 });
 
