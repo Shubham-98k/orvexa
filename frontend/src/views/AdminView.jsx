@@ -1,3 +1,7 @@
+import './Dashboards.css';
+import DashboardEmpty from '../components/common/DashboardEmpty';
+import DashboardFrame from '../components/dashboard/DashboardFrame';
+import WeeklyActivity from '../components/dashboard/WeeklyActivity';
 import MediaUsagePanel from '../components/common/MediaUsagePanel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -22,6 +26,8 @@ import {
   Trash2,
   X,
   ExternalLink,
+  Bell,
+  ArrowUpRight,
   MessageSquare,
   Activity,
   ArrowRight,
@@ -48,6 +54,16 @@ const formatAuditDescription = (log) => {
     return `Changed ${handle}'s role from ${ROLE_SHORT_NAMES[prevRole] || prevRole} to ${ROLE_SHORT_NAMES[nextRole] || nextRole}.`;
   }
   return log?.reason || log?.action || '';
+};
+
+const TAB_DESCRIPTIONS = {
+  overview: 'Review community activity, moderation and platform health.',
+  analytics: 'Compare membership growth and publishing activity over the last 30 days.',
+  reports: 'Filter reports by status and review flagged content.',
+  appeals: 'Review requests to reconsider content decisions.',
+  users: 'Find members by name, username or email and inspect their content.',
+  roles: 'Compare permissions across platform and circle roles.',
+  audit: 'Review recent staff actions and the reasons behind them.',
 };
 
 const TAB_TITLES = {
@@ -547,54 +563,33 @@ export default function AdminView() {
   );
   const overviewRecentReports = overview?.recentReports || [];
 
+  const openQueue = (status) => {
+    setReportFilter(status);
+    setReportPage(1);
+    setActiveTab('reports');
+  };
+
   return (
     <div className="admin-dashboard dashboard-shell is-staff-user w-full space-y-5 pb-20">
-      <header className="dashboard-heading">
-        <div>
-          <h1 style={{ color: 'var(--ink)' }}>{labels.title}</h1>
-          <p style={{ color: 'var(--muted)' }}>
-            Review community activity, moderation, and platform health.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRefresh}
-            title={`Refresh ${TAB_TITLES[activeTab] || 'dashboard'}`}
-            aria-label={`Refresh ${TAB_TITLES[activeTab] || 'dashboard'}`}
-            className="dashboard-tab !px-2.5"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
-
-      <div className="dashboard-tabs justify-center flex-wrap" role="tablist" aria-label="Admin dashboard sections">
-        {navGroups.flatMap((group) => group.items).map(({ id, label, icon: Icon, badge }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === id}
-            onClick={() => setActiveTab(id)}
-            className={`dashboard-tab ${activeTab === id ? 'is-active' : ''}`}
-          >
-            <Icon className="h-4 w-4" />
-            <span>{label}</span>
-            {typeof badge === 'number' && badge > 0 && (
-              <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                {badge}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* Main Column */}
-      <div className="w-full min-w-0">
-        {/* Main Content Area */}
-        <main className="flex-1 sm:p-6">
-          <div className="mx-auto max-w-6xl space-y-6">
+      <DashboardFrame
+        title={activeTab === 'overview' ? labels.title : TAB_TITLES[activeTab]}
+        description={TAB_DESCRIPTIONS[activeTab]}
+        navigationLabel={`${labels.title} sections`}
+        groups={navGroups}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        actions={
+          <>
+            <button type="button" onClick={() => setCmdOpen(true)} aria-label="Jump to dashboard section" title="Jump to section (Ctrl or Command + K)" aria-keyshortcuts="Control+k Meta+k">
+              <Search />
+            </button>
+            <button type="button" onClick={handleRefresh} aria-label={`Refresh ${TAB_TITLES[activeTab]}`} title={`Refresh ${TAB_TITLES[activeTab]}`}>
+              <RefreshCw /> <span>Refresh</span>
+            </button>
+          </>
+        }
+      >
+          <div className="space-y-4">
             {error && (
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
                 <span>{error}</span>
@@ -610,192 +605,57 @@ export default function AdminView() {
 
             {/* OVERVIEW TAB */}
             {activeTab === 'overview' && (
-              <div className="space-y-6">
+              <div className="dashboard-overview">
                 {loading ? (
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    {[1, 2, 3, 4].map((n) => (
-                      <div
-                        key={n}
-                        className="h-28 animate-pulse rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#11161c]"
-                      />
-                    ))}
-                  </div>
-                ) : (
+                  <div className="lantern-skeleton h-64 rounded-xl" />
+                ) : overview && (
                   <>
-                    {/* 4 KPI StatCards */}
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                      {[
-                        {
-                          title: 'Total Users',
-                          value: overview?.stats?.users ?? 0,
-                          sub: 'Registered community members',
-                          icon: Users,
-                        },
-                        {
-                          title: 'Published Content',
-                          value: totalContentCount,
-                          sub: `${overview?.stats?.posts ?? 0} posts • ${overview?.stats?.discussions ?? 0} discussions`,
-                          icon: MessageSquare,
-                        },
-                        {
-                          title: 'Pending Reports',
-                          value: pendingCount,
-                          sub: pendingCount > 0 ? 'Requires moderation review' : 'Queue is clear',
-                          icon: Flag,
-                          highlight: pendingCount > 0,
-                        },
-                        {
-                          title: 'Active Circles',
-                          value: overview?.stats?.circles ?? 0,
-                          sub: `${overview?.stats?.knowledge ?? 0} knowledge guides`,
-                          icon: Activity,
-                        },
-                      ].map((card) => {
-                        const Icon = card.icon;
-                        return (
-                          <div
-                            key={card.title}
-                            className={`rounded-2xl border p-5 transition ${
-                              card.highlight
-                                ? 'border-rose-300 bg-rose-50/70 dark:border-rose-500/40 dark:bg-rose-500/10'
-                                : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-[#11161c]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between">
-                              <p
-                                className={`text-xs font-medium uppercase tracking-wider ${
-                                  card.highlight
-                                    ? 'text-rose-700 dark:text-rose-300'
-                                    : 'text-slate-500 dark:text-slate-400'
-                                }`}
-                              >
-                                {card.title}
-                              </p>
-                              <span
-                                className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                                  card.highlight
-                                    ? 'bg-rose-100 text-rose-600 dark:bg-rose-500/20 dark:text-rose-400'
-                                    : 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400'
-                                }`}
-                              >
-                                <Icon className="h-4.5 w-4.5" />
-                              </span>
-                            </div>
-                            <p
-                              className={`mt-3 text-3xl font-bold ${
-                                card.highlight
-                                  ? 'text-rose-900 dark:text-rose-200'
-                                  : 'text-slate-900 dark:text-white'
-                              }`}
-                            >
-                              {card.value}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                              {card.sub}
-                            </p>
-                          </div>
-                        );
-                      })}
+                    <div className="dashboard-stats">
+                      <button type="button" onClick={() => setActiveTab('users')}>
+                        <Users className="stat-users" /> Total users
+                        <strong>{(overview.stats?.users ?? 0).toLocaleString()}</strong>
+                        <ArrowUpRight />
+                      </button>
+                      <button type="button" onClick={() => setActiveTab('analytics')}>
+                        <MessageSquare /> Published content
+                        <strong>{totalContentCount.toLocaleString()}</strong>
+                        <ArrowUpRight />
+                      </button>
+                      <button type="button" className={pendingCount ? 'needs-review' : ''} onClick={() => openQueue(pendingCount ? 'pending' : 'all')}>
+                        <Flag /> Pending reports
+                        <strong>{pendingCount.toLocaleString()}</strong>
+                        <ArrowUpRight />
+                      </button>
+                      <div>
+                        <Activity className="stat-circles" /> Circles
+                        <strong>{(overview.stats?.circles ?? 0).toLocaleString()}</strong>
+                      </div>
                     </div>
 
-                    {/* Weekly Engagement Chart + Needs Attention */}
-                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                      <section className="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2 dark:border-slate-800 dark:bg-[#11161c]">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                              Weekly Community Engagement
-                            </h2>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                              Posts, discussions & knowledge contributions over the last 7 days
-                            </p>
-                          </div>
-                          <span className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
-                            Last 7 Days
-                          </span>
-                        </div>
-
-                        {last7Days.length === 0 || last7Days.every((d) => (d.total || 0) === 0) ? (
-                          <div className="mt-6 flex h-48 items-center justify-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400 dark:border-slate-800">
-                            No platform content activity recorded in the last 7 days.
-                          </div>
-                        ) : (
-                          <div className="mt-6 flex h-48 items-end gap-1 sm:gap-3 sm:px-2">
-                            {last7Days.map((day) => {
-                              const count = day.total || 0;
-                              const heightPct = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 0;
-                              const dayLabel = new Date(`${day.date}T00:00:00`).toLocaleDateString(undefined, {
-                                weekday: 'short',
-                              });
-                              return (
-                                <div key={day.date} className="flex flex-1 flex-col items-center gap-2">
-                                  <div className="flex h-36 w-full flex-col items-center justify-end">
-                                    <span className="mb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                      {count}
-                                    </span>
-                                    <div
-                                      style={{ height: `${heightPct}%` }}
-                                      title={`${day.date}: ${count} items`}
-                                      className="w-full max-w-10 rounded-t-lg bg-gradient-to-t from-[var(--accent-hover)] to-[var(--accent)] transition-all"
-                                    />
-                                  </div>
-                                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                    {dayLabel}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </section>
-
-                      <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
-                        <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                          Needs Your Attention
-                        </h2>
-                        <div className="mt-4 space-y-3">
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('reports')}
-                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-teal-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-teal-500/50 cursor-pointer"
-                          >
-                            <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                              {pendingCount} Pending Reports
-                            </p>
-                            <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
-                              Review flagged content →
-                            </p>
+                    <div className="admin-insights">
+                      <WeeklyActivity days={last7Days} stats={overview.stats} onAnalytics={() => setActiveTab('analytics')} />
+                      <section>
+                        <span className="dashboard-kicker"><Bell /> Moderation</span>
+                        <h2>Quick access</h2>
+                        <div className="dashboard-shortcuts">
+                          <button type="button" onClick={() => openQueue(pendingCount ? 'pending' : 'all')}>
+                            {pendingCount ? `${pendingCount} pending ${pendingCount === 1 ? 'report' : 'reports'}` : 'Queue is clear'}
+                            <span>Review flagged content →</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('users')}
-                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-teal-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-teal-500/50 cursor-pointer"
-                          >
-                            <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                              {overview?.stats?.users ?? 0} Registered Members
-                            </p>
-                            <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
-                              Inspect user content & roles →
-                            </p>
+                          <button type="button" onClick={() => setActiveTab('users')}>
+                            {(overview.stats?.users ?? 0).toLocaleString()} registered members
+                            <span>Inspect user content &amp; roles →</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('audit')}
-                            className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-teal-400 dark:border-slate-800 dark:bg-[#161b22] dark:hover:border-teal-500/50 cursor-pointer"
-                          >
-                            <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                              Audit Trail
-                            </p>
-                            <p className="mt-0.5 text-xs text-teal-600 dark:text-teal-400">
-                              View recent staff activity →
-                            </p>
+                          <button type="button" onClick={() => setActiveTab('audit')}>
+                            Audit trail
+                            <span>View recent staff activity →</span>
                           </button>
                         </div>
                       </section>
                     </div>
 
                     {/* 2-Column Bottom Preview: Recent Flagged & Recent Audit Trail */}
-                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                    <div className="dashboard-secondary-grid">
                       <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
                           <h2 className="text-base font-semibold text-slate-900 dark:text-white">
@@ -803,7 +663,7 @@ export default function AdminView() {
                           </h2>
                           <button
                             type="button"
-                            onClick={() => setActiveTab('reports')}
+                            onClick={() => openQueue('all')}
                             className="inline-flex items-center gap-1 text-xs font-medium text-teal-600 hover:text-teal-700 dark:text-teal-400 cursor-pointer"
                           >
                             View queue <ArrowRight className="h-3.5 w-3.5" />
@@ -821,15 +681,15 @@ export default function AdminView() {
                                     {r.targetType} • Reported by {r.reporterName || 'Member'}
                                   </p>
                                 </div>
-                                <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold capitalize text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
-                                  {r.status}
+                                <span className="admin-report-status" data-status={r.status}>
+                                  {r.status?.replaceAll('_', ' ')}
                                 </span>
                               </li>
                             ))}
                           </ul>
                         ) : (
                           <p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                            No flagged content in queue.
+                            No recent reports to display.
                           </p>
                         )}
                       </section>
@@ -890,7 +750,7 @@ export default function AdminView() {
             {activeTab === 'analytics' && (
               <div className="space-y-6">
                 {/* Last 30 days summary */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="analytics-summary">
                   {[
                     { label: 'New Members (30d)', val: totals30d.users },
                     { label: 'Posts (30d)', val: totals30d.posts },
@@ -912,7 +772,7 @@ export default function AdminView() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <div className="dashboard-secondary-grid">
                   {/* New Member Growth (30d) */}
                   <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#11161c]">
                     <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -949,12 +809,12 @@ export default function AdminView() {
                         No content published in the last 7 days.
                       </div>
                     ) : (
-                      <div className="mt-4 flex h-40 items-end gap-3">
+                      <div className="mt-4 flex h-40 items-end gap-1">
                         {last7Days.map((day) => {
                           const count = day.total || 0;
                           const h = count > 0 ? Math.max(8, Math.round((count / max7DayTotal) * 100)) : 0;
                           return (
-                            <div key={day.date} className="flex flex-1 flex-col items-center gap-1.5">
+                            <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
                               <div className="flex h-32 w-full flex-col items-center justify-end">
                                 <span className="mb-1 text-[10px] text-slate-500">{count}</span>
                                 <div
@@ -962,7 +822,7 @@ export default function AdminView() {
                                   className="w-full max-w-8 rounded-t bg-teal-500"
                                 />
                               </div>
-                              <span className="text-[11px] text-slate-500">{day.date.slice(5)}</span>
+                              <span className="whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">{day.date.slice(5)}</span>
                             </div>
                           );
                         })}
@@ -1021,7 +881,7 @@ export default function AdminView() {
             {/* USERS & CONTENT INSPECTION TAB (Server-side Search, Role/Status Filtering & Pagination) */}
             {activeTab === 'users' && (
               <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="admin-toolbar">
                   <div className="relative flex-1">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -1088,17 +948,13 @@ export default function AdminView() {
                     ))}
                   </div>
                 ) : adminUsers.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                    No users found matching your search or filter.
-                  </div>
+                  <DashboardEmpty icon={Search} title="No members match your search or filter" />
                 ) : (
                   <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
                     {adminUsers.map((u) => (
-                      <div
-                        key={u.id}
-                        className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-0.5">
+                      <div key={u.id} className="admin-member">
+                        <span className="member-initial" aria-hidden="true">{(u.displayName || u.username || '?').slice(0, 1).toUpperCase()}</span>
+                        <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-slate-900 dark:text-white">
                               {u.displayName}
@@ -1216,7 +1072,7 @@ export default function AdminView() {
             {/* MODERATION REPORTS TAB */}
             {activeTab === 'reports' && (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="admin-toolbar">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {[
                       { key: 'all', label: 'All Reports' },
@@ -1312,9 +1168,7 @@ export default function AdminView() {
                     ))}
                   </div>
                 ) : reports.length === 0 ? (
-                  <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                    ✓ All clear! No moderation reports in this view.
-                  </div>
+                  <DashboardEmpty icon={CheckCircle} title="No reports in this view" />
                 ) : (
                   <div className="space-y-3">
                     {reports.map((report) => (
@@ -1382,9 +1236,7 @@ export default function AdminView() {
                     ))}
                   </div>
                 ) : appeals.length === 0 ? (
-                  <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-[#11161c] border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                    ✓ No pending content appeals.
-                  </div>
+                  <DashboardEmpty icon={Scale} title="No pending content appeals" />
                 ) : (
                   <div className="space-y-3">
                     {appeals.map((appeal) => {
@@ -1398,7 +1250,7 @@ export default function AdminView() {
                       return (
                         <div
                           key={appeal.id}
-                          className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#11161c]"
+                          className="admin-appeal rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#11161c]"
                         >
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                             <div className="min-w-0 space-y-1.5">
@@ -1554,7 +1406,7 @@ export default function AdminView() {
               <div className="space-y-4">
                 <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs text-left">
+                    <table className="permissions-table min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs text-left">
                       <thead className="bg-slate-50 dark:bg-[#0d1117] text-slate-500 dark:text-slate-400 uppercase font-bold">
                         <tr>
                           <th className="px-4 py-3">Capability</th>
@@ -1579,9 +1431,9 @@ export default function AdminView() {
                             {[pAdmin, pMod, cAdmin, cMod].map((allowed, idx) => (
                               <td key={idx} className="px-4 py-3 text-center">
                                 {allowed ? (
-                                  <CheckCircle className="w-4 h-4 text-emerald-500 inline-block" />
+                                  <CheckCircle aria-label="Allowed" className="w-4 h-4 text-emerald-500 inline-block" />
                                 ) : (
-                                  <XCircle className="w-4 h-4 text-slate-300 dark:text-slate-600 inline-block" />
+                                  <XCircle aria-label="Not allowed" className="w-4 h-4 text-slate-300 dark:text-slate-600 inline-block" />
                                 )}
                               </td>
                             ))}
@@ -1600,7 +1452,7 @@ export default function AdminView() {
                 <div className="bg-white dark:bg-[#11161c] border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                   {overview?.recentAudit?.length > 0 ? (
                     overview.recentAudit.map((log) => (
-                      <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-2 text-xs">
+                      <div key={log.id} className="audit-entry">
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-slate-900 dark:text-white">
@@ -1627,16 +1479,13 @@ export default function AdminView() {
                       </div>
                     ))
                   ) : (
-                    <div className="p-12 text-center text-xs text-slate-400">
-                      No audit logs recorded yet.
-                    </div>
+                    <DashboardEmpty icon={History} title="No audit logs recorded yet" />
                   )}
                 </div>
               </div>
             )}
           </div>
-        </main>
-      </div>
+      </DashboardFrame>
 
       {/* Quick Command Palette (Ctrl+K) */}
       {cmdOpen && (
