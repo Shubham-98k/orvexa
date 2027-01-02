@@ -21,6 +21,7 @@ test('simulated failed refresh after unfollow keeps headline/bio hidden until re
     username: 'alice',
     headline: 'Followers-only headline',
     bio: 'Followers-only bio',
+    interests: ['React'],
     isFollowing: true,
   };
   let refreshError = null;
@@ -51,6 +52,7 @@ test('simulated failed refresh after unfollow keeps headline/bio hidden until re
 
   assert.equal(profile.headline, null);
   assert.equal(profile.bio, null);
+  assert.equal(profile.interests, null);
   assert.equal(refreshError, 'Unable to refresh profile privacy details.');
 
   // Retry succeeds
@@ -59,6 +61,7 @@ test('simulated failed refresh after unfollow keeps headline/bio hidden until re
     username: 'alice',
     headline: null,
     bio: null,
+    interests: null,
     isFollowing: false,
   }));
   assert.equal(refreshError, null);

@@ -58,6 +58,7 @@ const assertProfileVisibility = async ({
   ownerUsername,
   secretHeadline,
   secretBio,
+  secretInterests,
   createdPostId,
   createdReplyId,
   roles,
@@ -79,6 +80,11 @@ const assertProfileVisibility = async ({
       userRes.body.user.bio,
       expectVisible ? secretBio : null,
       `${label} /api/users/:username (${role}) bio`
+    );
+    assert.deepEqual(
+      userRes.body.user.interests,
+      expectVisible ? secretInterests : null,
+      `${label} /api/users/:username (${role}) interests`
     );
 
     const publicRes = createRes();
@@ -173,6 +179,7 @@ const run = async () => {
   const nonFollowerUsername = `privother_${suffix}`;
   const secretHeadline = `SecretHeadline_${suffix}`;
   const secretBio = `SecretBio_${suffix}`;
+  const secretInterests = ['System Design'];
   const ownerEmail = `${ownerUsername}@example.com`;
   const createdUserIds = [];
   let createdPostId = null;
@@ -182,11 +189,11 @@ const run = async () => {
     const ownerInsert = await query(
       `INSERT INTO users (
          username, email, password_hash, display_name, initials, avatar_color,
-         headline, bio, privacy_profile_visibility
+         headline, bio, interests, privacy_profile_visibility
        )
-       VALUES ($1, $2, 'hash', 'Owner User', 'OU', 'blue', $3, $4, 'private')
+       VALUES ($1, $2, 'hash', 'Owner User', 'OU', 'blue', $3, $4, $5::text[], 'private')
        RETURNING id::text AS id`,
-      [ownerUsername, ownerEmail, secretHeadline, secretBio]
+      [ownerUsername, ownerEmail, secretHeadline, secretBio, secretInterests]
     );
     const ownerId = ownerInsert.rows[0].id;
     createdUserIds.push(ownerId);
@@ -243,6 +250,7 @@ const run = async () => {
       ownerUsername,
       secretHeadline,
       secretBio,
+      secretInterests,
       createdPostId,
       createdReplyId,
       label: 'private',
@@ -261,6 +269,7 @@ const run = async () => {
       ownerUsername,
       secretHeadline,
       secretBio,
+      secretInterests,
       createdPostId,
       createdReplyId,
       label: 'followers',
@@ -281,6 +290,7 @@ const run = async () => {
       ownerUsername,
       secretHeadline,
       secretBio,
+      secretInterests,
       createdPostId,
       createdReplyId,
       label: 'followers-after-unfollow',
@@ -299,6 +309,7 @@ const run = async () => {
       ownerUsername,
       secretHeadline,
       secretBio,
+      secretInterests,
       createdPostId,
       createdReplyId,
       label: 'public',

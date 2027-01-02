@@ -7,6 +7,7 @@ import DiscussionCard from '../components/discover/DiscussionCard';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
 import FeedControls from '../components/discover/FeedControls';
 import { ResponsiveFeedSkeleton } from '../components/discover/FeedSkeleton';
+import ProfileInterestsEditor from '../components/profile/ProfileInterestsEditor';
 import { apiGet, apiPatch, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
@@ -41,6 +42,10 @@ export default function ProfileView() {
   const [editing, setEditing] = useState(false);
   const [headline, setHeadline] = useState('');
   const [bio, setBio] = useState('');
+  const [savedInterests, setSavedInterests] = useState([]);
+  const [interests, setInterests] = useState([]);
+  const [interestsLoaded, setInterestsLoaded] = useState(false);
+  const [interestsError, setInterestsError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [startingChat, setStartingChat] = useState(false);
 
@@ -55,6 +60,36 @@ export default function ProfileView() {
   }, [effectiveUsername]);
 
   const loading = Boolean(effectiveUsername) && loadedUsername !== effectiveUsername;
+
+  // Fetch the authenticated user's saved interests separately so /users/:username cannot overwrite them.
+  useEffect(() => {
+    setSavedInterests([]);
+    setInterests([]);
+    setInterestsLoaded(false);
+    setInterestsError(null);
+    if (!isViewingSelf || !currentUser?.id) return undefined;
+    let active = true;
+
+    const loadInterests = async () => {
+      try {
+        const user = await apiGet('/users/me');
+        if (!active) return;
+        const loaded = Array.isArray(user?.interests) ? user.interests : [];
+        setSavedInterests(loaded);
+        setInterests(loaded);
+        setInterestsLoaded(true);
+      } catch {
+        if (!active) return;
+        setInterestsLoaded(false);
+        setInterestsError('Could not load your saved interests. Refresh to try again.');
+      }
+    };
+
+    loadInterests();
+    return () => {
+      active = false;
+    };
+  }, [isViewingSelf, currentUser?.id]);
 
   const handleDirectMessage = async () => {
     if (!currentUser) {
@@ -172,8 +207,19 @@ export default function ProfileView() {
   const handleSaveProfile = async () => {
     setSaving(true);
     try {
-      const updated = await apiPatch('/users/me', { headline, bio });
-      setProfileData((prev) => ({ ...prev, headline: updated.headline, bio: updated.bio }));
+      const payload = { headline, bio };
+      if (interestsLoaded) payload.interests = interests;
+      const updated = await apiPatch('/users/me', payload);
+      setProfileData((prev) => ({
+        ...prev,
+        headline: updated.headline,
+        bio: updated.bio,
+        ...(Array.isArray(updated.interests) ? { interests: updated.interests } : {}),
+      }));
+      if (Array.isArray(updated.interests)) {
+        setSavedInterests(updated.interests);
+        setInterests(updated.interests);
+      }
       setEditing(false);
     } catch (err) {
       alert(err.message || 'Failed to update profile');
@@ -262,6 +308,10 @@ export default function ProfileView() {
       </div>
     );
   }
+
+  const displayedInterests = isViewingSelf && interestsLoaded
+    ? savedInterests
+    : (Array.isArray(profileData.interests) ? profileData.interests : []);
 
   const groups = [
     { id: 'posts', label: 'Posts', items: posts },
@@ -397,6 +447,18 @@ export default function ProfileView() {
                 <p className="text-xs text-[#737b8d] dark:text-slate-400 leading-relaxed max-w-xl">
                   {profileData.bio || 'Exploring ideas, connecting perspectives and learning from the community.'}
                 </p>
+                {displayedInterests.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    {displayedInterests.map((interest) => (
+                      <span
+                        key={interest.toLowerCase()}
+                        className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {interest}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {refreshError && (
                   <div className="mt-2 flex items-center gap-2 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl px-3 py-1.5">
                     <span>{refreshError}</span>
@@ -426,6 +488,16 @@ export default function ProfileView() {
                   placeholder="Tell people what you explore..."
                   className="w-full px-3 py-2 text-xs rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-[#f7f7f8] dark:bg-slate-800 text-[#17213f] dark:text-white"
                 />
+                <ProfileInterestsEditor
+                  interests={interests}
+                  onChange={setInterests}
+                  disabled={saving || !interestsLoaded}
+                />
+                {interestsError && (
+                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400" role="alert">
+                    {interestsError}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -438,7 +510,12 @@ export default function ProfileView() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditing(false)}
+                    onClick={() => {
+                      setHeadline(profileData?.headline || '');
+                      setBio(profileData?.bio || '');
+                      setInterests(savedInterests);
+                      setEditing(false);
+                    }}
                     className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold cursor-pointer"
                   >
                     Cancel

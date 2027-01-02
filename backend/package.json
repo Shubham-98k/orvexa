@@ -16,7 +16,7 @@
     "db:migrate": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema --migration-lock migrate",
     "db:status": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema status",
     "db:new": "dbmate --migrations-dir migrations new",
-    "test:suite": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/search.test.js && node tests/adminReportsAndPermissions.test.js && node --test tests/commentInteractions.test.js tests/localSeed.test.js tests/localAccounts.test.js",
+    "test:suite": "node --test tests/media.test.js && node --experimental-test-module-mocks tests/pr42.test.js && node --experimental-test-module-mocks tests/profileInterests.test.js && node tests/userRepo.test.js && node tests/verifyFixes.test.js && node tests/knowledgeAndConversion.test.js && node tests/circlesAndMessages.test.js && node tests/privacyAndPeople.test.js && node tests/search.test.js && node tests/adminReportsAndPermissions.test.js && node --test tests/commentInteractions.test.js tests/localSeed.test.js tests/localAccounts.test.js",
     "test:auth": "node --test tests/authSecurity.test.js tests/googleFlow.test.js"
   },
   "keywords": [],
