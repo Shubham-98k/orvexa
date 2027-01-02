@@ -1,6 +1,8 @@
+
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { sendEmail } from '../services/emailService.js';
+import { origins } from '../config/cors.js';
 import {
   consumePasswordReset,
   createRegisteredUser,
@@ -31,6 +33,14 @@ const authUserResponse = (user) => ({
   emailVerified: Boolean(user.emailVerifiedAt),
 });
 
+// Use the first configured frontend origin for authentication links.
+const buildClientEmailUrl = (path, token) => {
+  const clientOrigin = origins[0] || 'http://localhost:5173';
+  const url = new URL(path, clientOrigin);
+  url.searchParams.set('token', token);
+  return url.toString();
+};
+
 export const register = async (req, res, next) => {
   try {
     const { username, email, password, displayName } = req.body;
@@ -42,7 +52,6 @@ export const register = async (req, res, next) => {
     const cleanUsername = username.trim().toLowerCase();
     const cleanEmail = email.trim().toLowerCase();
 
-    // Validation
     const usernameRegex = /^[a-zA-Z0-9_]{3,30}$/;
     if (!usernameRegex.test(cleanUsername)) {
       return res.status(400).json({ error: 'Username must be 3-30 characters and alphanumeric or underscore only.' });
@@ -59,13 +68,11 @@ export const register = async (req, res, next) => {
 
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Initial avatar color and initials
     const words = displayName.trim().split(/\s+/);
     const initials = (words[0][0] + (words[1] ? words[1][0] : '')).toUpperCase().slice(0, 2);
     const colors = ['purple', 'blue', 'pink', 'green', 'gold'];
     const avatarColor = colors[Math.floor(Math.random() * colors.length)];
 
-    // Email verification token
     const verificationToken = crypto.randomBytes(24).toString('hex');
 
     const user = await createRegisteredUser({
@@ -77,21 +84,19 @@ export const register = async (req, res, next) => {
       avatarColor,
       emailVerificationToken: verificationToken,
     });
-    const verificationUrl = new URL(
-      '/verify-email',
-      process.env.CLIENT_URL || 'http://localhost:5173'
-    );
-    verificationUrl.searchParams.set('token', verificationToken);
 
     try {
+      const verificationUrl = buildClientEmailUrl('/verify-email', verificationToken);
+
       await sendEmail({
         to: cleanEmail,
         subject: 'Verify your Orvexa email address',
-        text: `Hello ${user.displayName},\n\nPlease verify your email address using this link:\n${verificationUrl.toString()}\n\nIf you did not create this account, you can ignore this email.`,
+        text: `Hello ${user.displayName},\n\nPlease verify your email address using this link:\n${verificationUrl}\n\nIf you did not create this account, you can ignore this email.`,
       });
     } catch {
       // Do not expose verification tokens or interrupt registration.
     }
+
     await issueSession(res, user.id);
 
     res.status(201).json({
@@ -211,30 +216,27 @@ export const forgotPassword = async (req, res, next) => {
 
     const cleanEmail = email.trim().toLowerCase();
     const user = await findUserByEmail(cleanEmail);
+
     if (user) {
       const resetToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
       await savePasswordReset(cleanEmail, tokenHash);
-      const resetUrl = new URL(
-        '/reset-password',
-        process.env.CLIENT_URL || 'http://localhost:5173'
-      );
-      resetUrl.searchParams.set('token', resetToken);
 
       try {
+        const resetUrl = buildClientEmailUrl('/reset-password', resetToken);
+
         await sendEmail({
           to: cleanEmail,
           subject: 'Reset your Orvexa password',
-          text: `A password reset was requested for your account.\n\nUse this link to reset your password:\n${resetUrl.toString()}\n\nIf you did not request this, you can ignore this email.`,
+          text: `A password reset was requested for your account.\n\nUse this link to reset your password:\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
         });
       } catch {
         // Keep the public response generic and do not log reset tokens.
       }
     }
 
-    // Always return safe generic confirmation to prevent user enumeration
     res.json({
-      message: 'If an account exists with that email address, a password reset request has been recorded. Email delivery is not enabled yet.',
+      message: 'If an account exists with that email address, a password reset link will be sent.',
     });
   } catch (err) {
     next(err);

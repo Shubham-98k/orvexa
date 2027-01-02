@@ -1,5 +1,7 @@
+
 import { mkdir, appendFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { createEmailSender } from './email/brevo.js';
 
 // Local email testing is permitted only in development.
 const isLocalDevelopment =
@@ -16,7 +18,7 @@ const mailboxPath = resolve(
  * Save an email to the local test mailbox.
  * No real email provider or external network is used.
  */
-export const sendEmail = async ({ to, subject, text }) => {
+const sendLocalEmail = async ({ to, subject, text }) => {
   if (!isLocalDevelopment) {
     return { sent: false, reason: 'Local email testing is disabled.' };
   }
@@ -52,3 +54,5 @@ export const sendEmail = async ({ to, subject, text }) => {
 
   return { sent: true };
 };
+
+export const sendEmail = createEmailSender(sendLocalEmail);
