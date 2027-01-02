@@ -186,6 +186,8 @@ const updateColumns = new Map([
   ['headline', 'headline'],
   ['bio', 'bio'],
   ['avatar', 'avatar'],
+  // Allow the profile update function to save interests.
+  ['interests', 'interests'],
 ]);
 
 export const updateUserProfile = async (userId, updates) => {
@@ -390,6 +392,7 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
        u.display_name AS "displayName",
        CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.headline ELSE NULL END AS headline,
        CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.bio ELSE NULL END AS bio,
+       CASE WHEN ${canViewProfileDetailsSql('u', 2)} THEN u.interests ELSE NULL END AS interests,
        u.initials,
        u.avatar_color AS "avatarColor",
        u.avatar,
