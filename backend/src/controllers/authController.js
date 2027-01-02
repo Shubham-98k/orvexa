@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import { sendEmail } from '../services/emailService.js';
 import {
   consumePasswordReset,
   createRegisteredUser,
@@ -76,7 +77,21 @@ export const register = async (req, res, next) => {
       avatarColor,
       emailVerificationToken: verificationToken,
     });
+    const verificationUrl = new URL(
+      '/verify-email',
+      process.env.CLIENT_URL || 'http://localhost:5173'
+    );
+    verificationUrl.searchParams.set('token', verificationToken);
 
+    try {
+      await sendEmail({
+        to: cleanEmail,
+        subject: 'Verify your Orvexa email address',
+        text: `Hello ${user.displayName},\n\nPlease verify your email address using this link:\n${verificationUrl.toString()}\n\nIf you did not create this account, you can ignore this email.`,
+      });
+    } catch {
+      // Do not expose verification tokens or interrupt registration.
+    }
     await issueSession(res, user.id);
 
     res.status(201).json({
@@ -200,6 +215,21 @@ export const forgotPassword = async (req, res, next) => {
       const resetToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
       await savePasswordReset(cleanEmail, tokenHash);
+      const resetUrl = new URL(
+        '/reset-password',
+        process.env.CLIENT_URL || 'http://localhost:5173'
+      );
+      resetUrl.searchParams.set('token', resetToken);
+
+      try {
+        await sendEmail({
+          to: cleanEmail,
+          subject: 'Reset your Orvexa password',
+          text: `A password reset was requested for your account.\n\nUse this link to reset your password:\n${resetUrl.toString()}\n\nIf you did not request this, you can ignore this email.`,
+        });
+      } catch {
+        // Keep the public response generic and do not log reset tokens.
+      }
     }
 
     // Always return safe generic confirmation to prevent user enumeration

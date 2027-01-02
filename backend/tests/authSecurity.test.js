@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile, mkdir, writeFile, unlink, rm } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { query, closePool } from '../src/db/client.js';
 import { io } from 'socket.io-client';
 
 const origin = 'http://localhost:5173';
-const db = 'postgres://dev:dev@localhost:5432/orvexa_auth_staging_test';
+const db = process.env.TEST_DATABASE_URL ?? 'postgres://dev:dev@localhost:5432/orvexa_auth_staging_test';
+const mailboxPath = process.env.EMAIL_TEST_MAILBOX_PATH ??
+  '.local-mailbox/test-emails.jsonl';
 const secret = randomBytes(32).toString('hex');
 const env = { ...process.env, NODE_ENV:'development', APP_ENV:'development', CLIENT_URL:origin,
   DATABASE_URL:db, JWT_SECRET:secret, PORT:'15987', PUBLIC_API_RATE_LIMIT_MAX_REQUESTS:'2',
@@ -26,6 +29,8 @@ test('missing signing key prevents startup outside development', () => {
 
 test('cookie sessions, sockets, recovery, limits and identity binding', {timeout:30000}, async t => {
   const suffix = randomBytes(6).toString('hex');
+  await mkdir('.local-mailbox', { recursive: true });
+  await writeFile(mailboxPath, '', 'utf8');
   const email = suffix + '@example.test';
   const credentials = {emailOrUsername:email,password:randomUUID()};
   let child, logs = '';
@@ -57,6 +62,48 @@ test('cookie sessions, sockets, recovery, limits and identity binding', {timeout
   const registration = await call('auth/register',{email,username:'u'+suffix,displayName:'Test',password:credentials.password});
   assert.equal(registration.status,201);
   const {user} = await registration.json();
+  const mailbox = (await readFile(mailboxPath, 'utf8'))
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line));
+
+  assert.ok(
+    mailbox.some(message =>
+      message.to === email &&
+      message.subject === 'Verify your Orvexa email address'
+    ),
+    'Expected a verification email in the local mailbox'
+  );
+
+  // Task 6: email verification API tests
+  const tokenResult = await query(
+    'SELECT email_verification_token FROM users WHERE id=$1',
+    [user.id]
+  );
+  const verificationToken = tokenResult.rows[0].email_verification_token;
+
+  assert.ok(verificationToken);
+
+  const verification = await call('auth/verify-email', {
+    token: verificationToken
+  });
+  assert.equal(verification.status, 200);
+
+  const verifiedUser = await query(
+    'SELECT email_verified_at, email_verification_token FROM users WHERE id=$1',
+    [user.id]
+  );
+  assert.ok(verifiedUser.rows[0].email_verified_at);
+  assert.equal(verifiedUser.rows[0].email_verification_token, null);
+
+  const reusedToken = await call('auth/verify-email', {
+    token: verificationToken
+  });
+  assert.equal(reusedToken.status, 400);
+
+  const missingToken = await call('auth/verify-email', {});
+  assert.equal(missingToken.status, 400);
+
   async function login() {
     const res = await call('auth/login',credentials);
     assert.equal(res.status,200);
@@ -92,6 +139,44 @@ test('cookie sessions, sockets, recovery, limits and identity binding', {timeout
   await start();
   const recovery = async email => (await call('auth/forgot-password',{email})).json();
   assert.deepEqual(await recovery(email),await recovery('missing@example.test'));
+  const recoveryMailbox = (await readFile(mailboxPath, 'utf8'))
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line));
+
+  assert.equal(
+    recoveryMailbox.filter(message =>
+      message.to === email &&
+      message.subject === 'Reset your Orvexa password'
+    ).length,
+    1,
+    'Expected one password-reset email for the registered account'
+  );
+
+  assert.equal(
+    recoveryMailbox.some(message => message.to === 'missing@example.test'),
+    false,
+    'Unknown accounts must not generate emails'
+  );
+  // A failed local email delivery must not reveal account existence.
+  await stop();
+  await unlink(mailboxPath);
+  await mkdir(mailboxPath);
+  await start();
+
+  try {
+    const failedDeliveryResponse = await recovery(email);
+    const unknownAfterFailure = await recovery('missing@example.test');
+
+    assert.deepEqual(
+      failedDeliveryResponse,
+      unknownAfterFailure,
+      'Email delivery failure must not change the generic public response'
+    );
+  } finally {
+    await rm(mailboxPath, { recursive: true, force: true });
+    await writeFile(mailboxPath, '', 'utf8');
+  }
   assert.equal((await call('auth/reset-password',{})).status,429);
   for (const path of ['public/discover','search?q=test']) {
     for (let i=0;i<2;i++) assert.equal((await call(path)).status,200);
