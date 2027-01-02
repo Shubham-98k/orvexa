@@ -7,9 +7,11 @@ import { useAuth } from '../../hooks/useAuth';
 
 export default function PostCard({
   post,
+  circleActions,
   onPostUpdated,
   onPostDeleted,
   initialCommentsOpen = false,
+  initialReplies = null,
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -18,10 +20,12 @@ export default function PostCard({
   const activeOverride = override?.id === post.id ? override : null;
 
   const [commentsOpen, setCommentsOpen] = useState(initialCommentsOpen);
-  const [replies, setReplies] = useState(null);
+  const [replies, setReplies] = useState(initialReplies);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
+  const likeInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
 
   // Inline owner actions (Edit, Delete, Convert to Discussion)
   const [panelMode, setPanelMode] = useState(null); // null | 'edit' | 'delete' | 'convert'
@@ -30,6 +34,8 @@ export default function PostCard({
   const [convertTitle, setConvertTitle] = useState(post.title || '');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [likeError, setLikeError] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const likes = activeOverride?.likes ?? (post.likeCount || 0);
   const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
@@ -89,36 +95,65 @@ export default function PostCard({
   };
 
   const handleLike = async () => {
+    if (likeInFlightRef.current) return;
+    likeInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/like`, {});
       const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onPostUpdated?.({ ...post, likeCount: res.likeCount, hasLiked: nextLiked, isLiked: nextLiked });
-    } catch {
-      setOverride({
+      setOverride((prev) => ({
+        ...(prev?.id === post.id ? prev : {}),
         id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
+        likes: res.likeCount ?? (prev?.id === post.id ? prev.likes : likes),
+        liked: nextLiked,
+      }));
+      onPostUpdated?.({
+        id: post.id,
+        likeCount: res.likeCount,
+        hasLiked: nextLiked,
+        isLiked: nextLiked,
       });
+      setLikeError('');
+    } catch (err) {
+      setLikeError(err?.message || 'Like action failed.');
+    } finally {
+      likeInFlightRef.current = false;
     }
   };
 
   const handleSave = async () => {
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     try {
       const res = await apiPost(`/posts/${post.id}/save`, {});
       const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onPostUpdated?.({ ...post, saved: nextSaved, isSaved: nextSaved });
-    } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
+      setOverride((prev) => {
+        const current = prev?.id === post.id ? prev : {};
+        const next = { ...current, id: post.id, saved: nextSaved };
+        if (res.saveCount != null) next.saveCount = res.saveCount;
+        if (res.savesCount != null) next.savesCount = res.savesCount;
+        return next;
+      });
+      onPostUpdated?.({
+        id: post.id,
+        saved: nextSaved,
+        isSaved: nextSaved,
+        ...(res.saveCount != null ? { saveCount: res.saveCount } : {}),
+        ...(res.savesCount != null ? { savesCount: res.savesCount } : {}),
+      });
+      setSaveError('');
+    } catch (err) {
+      setSaveError(err?.message || 'Save action failed.');
+    } finally {
+      saveInFlightRef.current = false;
     }
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
-    if (!editBody.trim()) return;
+    if (!editBody.trim()) {
+      setActionError('Post content cannot be blank.');
+      return;
+    }
     setActionError('');
     try {
       setActionBusy(true);
@@ -175,21 +210,6 @@ export default function PostCard({
     }
   };
 
-  const handleSynthesizeKnowledge = async () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    try {
-      const res = await apiPost(`/posts/${post.id}/knowledge-drafts`, {});
-      if (res?.draft?.id) {
-        navigate(`/knowledge/studio/${res.draft.id}`);
-      }
-    } catch (err) {
-      setActionError(err.message || 'Could not start Knowledge draft.');
-    }
-  };
-
   const inlinePanel =
     panelMode === 'edit' ? (
       <form
@@ -213,7 +233,6 @@ export default function PostCard({
           value={editBody}
           onChange={(e) => setEditBody(e.target.value)}
           rows={4}
-          required
           className="w-full rounded-xl border px-3 py-2 text-[14px] focus:outline-none"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--ink)' }}
         />
@@ -306,11 +325,30 @@ export default function PostCard({
       </form>
     ) : null;
 
+  const handleReplyAdded = (newReply, newCount) => {
+    setReplies(prev => prev === null ? null : [...prev, newReply]);
+    const updatedCount = newCount ?? commentCount + 1;
+    setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
+    onPostUpdated?.({
+      ...post,
+      commentCount: updatedCount,
+      commentsCount: updatedCount,
+    });
+  };
+
   return (
-    <LanternFeedItem
+    <>
+      {likeError && <p className="mb-2 text-xs text-red-600" role="alert">{likeError}</p>}
+      {saveError && <p className="mb-2 text-xs text-red-600" role="alert">{saveError}</p>}
+      {actionError && panelMode !== 'edit' && (
+        <p className="mb-2 text-xs text-red-600" role="alert">{actionError}</p>
+      )}
+      <LanternFeedItem
+      circleActions={circleActions}
       itemId={post.id}
       targetType="post"
       circleId={post.circleId}
+      convertedToDiscussionId={post.convertedToDiscussionId}
       authorName={post.authorName || post.author?.displayName || 'Orvexa Member'}
       authorInitials={post.authorInitials || post.authorName?.slice(0, 2).toUpperCase() || 'OP'}
       authorColor={post.authorColor || 'purple'}
@@ -329,7 +367,7 @@ export default function PostCard({
       isOwner={isOwner}
       isConverted={Boolean(post.convertedToDiscussionId)}
       onOpenDetail={handleToggleComments}
-      onComment={handleToggleComments}
+      onReplyAdded={handleReplyAdded}
       onLike={handleLike}
       onSave={handleSave}
       onStartEdit={() => {
@@ -347,7 +385,6 @@ export default function PostCard({
         setActionError('');
         setPanelMode((m) => (m === 'convert' ? null : 'convert'));
       }}
-      onSynthesizeKnowledge={handleSynthesizeKnowledge}
       inlinePanel={inlinePanel}
       inlineComments={
         commentsOpen ? (
@@ -357,21 +394,13 @@ export default function PostCard({
               replies={replies || []}
               loading={loadingReplies}
               autoFocusTrigger={focusTrigger}
-              onReplyAdded={(newReply, newCount) => {
-                setReplies((prev) => [...(prev || []), newReply]);
-                const updatedCount = newCount ?? (replies?.length || 0) + 1;
-                setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
-                onPostUpdated?.({
-                  ...post,
-                  commentCount: updatedCount,
-                  commentsCount: updatedCount,
-                });
-              }}
+              onReplyAdded={handleReplyAdded}
             />
           </div>
         ) : null
       }
       authorId={post.authorId}
-    />
+      />
+    </>
   );
 }

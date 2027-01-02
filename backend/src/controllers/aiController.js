@@ -88,16 +88,17 @@ async function loadSourceContext(draft, userId) {
   if (!snapshot) return null;
 
   const isDiscussion = snapshot.sourceType === 'discussion';
-  const alias = isDiscussion ? 'd' : 'p';
-  const table = isDiscussion ? 'discussions' : 'posts';
+  const isKnowledge = snapshot.sourceType === 'knowledge';
+  const alias = isDiscussion ? 'd' : isKnowledge ? 'k' : 'p';
+  const table = isDiscussion ? 'discussions' : isKnowledge ? 'knowledge_articles' : 'posts';
   const rootStatus = isDiscussion
     ? `d.status NOT IN ('removed', 'closed')`
-    : `p.status = 'published'`;
+    : `${alias}.status = 'published'`;
   const rootResult = await query(
     `SELECT ${alias}.id::text AS id, ${alias}.title
-     FROM ${table} ${alias}
+     FROM ${table} ${alias} JOIN users u ON u.id = ${alias}.author_id
      WHERE ${alias}.id = $1 AND ${rootStatus}
-       AND ${accessibleContentSql(alias, 2)}`,
+       AND ${accessibleContentSql(alias, 2)} AND (u.allow_knowledge_reuse OR u.id = $2)`,
     [snapshot.sourceId, userId]
   );
   const root = rootResult.rows[0];
@@ -126,6 +127,7 @@ async function loadSourceContext(draft, userId) {
       `SELECT dc.id::text AS id
        FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id
        WHERE dc.id = ANY($1::uuid[]) AND dc.discussion_id = $2
+         AND EXISTS (SELECT 1 FROM users u WHERE u.id = dc.author_id AND (u.allow_knowledge_reuse OR u.id = $3))
          AND dc.status = 'active' AND ${accessibleContentSql('d', 3)}`,
       [sourceIds, snapshot.sourceId, userId]
     );
@@ -133,8 +135,9 @@ async function loadSourceContext(draft, userId) {
   } else if (sourceIds.length) {
     const active = await query(
       `SELECT pr.id::text AS id
-       FROM post_replies pr JOIN posts p ON p.id = pr.post_id
+       FROM visible_post_replies pr JOIN posts p ON p.id = pr.post_id
        WHERE pr.id = ANY($1::uuid[]) AND pr.post_id = $2
+         AND EXISTS (SELECT 1 FROM users u WHERE u.id = pr.author_id AND (u.allow_knowledge_reuse OR u.id = $3))
          AND p.status = 'published' AND ${accessibleContentSql('p', 3)}`,
       [sourceIds, snapshot.sourceId, userId]
     );

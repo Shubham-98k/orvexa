@@ -1,3 +1,4 @@
+import { enabled, saveImage } from '../services/mediaStorage.js';
 import {
   createDirectConversation,
   createMessage,
@@ -86,10 +87,17 @@ export const sendMessage = async (req, res, next) => {
       { forSend: true }
     );
     if (!access) return;
+    const attachments = [];
+    if (req.is('image/*')) {
+      if (!enabled()) return res.sendStatus(404);
+      const url = await saveImage('chat', access.conversation.id, req.body, req.get('Content-Type'), { user: req.user.id });
+      attachments.push({ type: 'image', url });
+    }
     const message = await createMessage({
+      attachments,
       conversation: access.conversation,
       user: req.user,
-      body: req.body.body,
+      body: attachments.length ? '' : req.body.body,
     });
     await emitConversationEvent(req.app.get('io'), access.conversation, 'new_message', message);
     res.status(201).json({ message });

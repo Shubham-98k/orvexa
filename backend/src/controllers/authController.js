@@ -7,10 +7,11 @@ import {
   findUserForLogin,
   savePasswordReset,
   updateLastActive,
+  updatePasswordHash,
   UserConflictError,
   verifyEmailToken,
 } from '../repositories/userRepo.js';
-import { generateToken } from '../middleware/auth.js';
+import { issueSession, revokeSession } from '../middleware/auth.js';
 
 const authUserResponse = (user) => ({
   id: user.id,
@@ -76,10 +77,9 @@ export const register = async (req, res, next) => {
       emailVerificationToken: verificationToken,
     });
 
-    const token = generateToken(user.id);
+    await issueSession(res, user.id);
 
     res.status(201).json({
-      token,
       user: authUserResponse(user),
       message: 'Account registered successfully.',
     });
@@ -95,7 +95,7 @@ export const register = async (req, res, next) => {
   }
 };
 
-export const login = async (req, res, next) => {
+export const login = async (req, res, next, expectedId = null) => {
   try {
     const { emailOrUsername, password } = req.body;
 
@@ -107,7 +107,7 @@ export const login = async (req, res, next) => {
 
     const user = await findUserForLogin(identifier);
 
-    if (!user) {
+    if (!user || (expectedId && (user.id !== expectedId || user.accountStatus !== 'active'))) {
       return res.status(401).json({ error: 'Invalid email/username or password.' });
     }
 
@@ -122,12 +122,37 @@ export const login = async (req, res, next) => {
 
     await updateLastActive(user.id);
 
-    const token = generateToken(user.id);
+    await issueSession(res, user.id);
 
     res.json({
-      token,
       user: authUserResponse(user),
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const changePassword = async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ error: 'Current and new passwords are required.' });
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'New password must be between 8 and 128 characters.' });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ error: 'Choose a new password different from your current one.' });
+    }
+
+    const account = await findUserForLogin(req.user.email.toLowerCase());
+    if (!account || !await bcrypt.compare(currentPassword, account.passwordHash)) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const updated = await updatePasswordHash(req.user.id, passwordHash);
+    if (!updated) return res.status(404).json({ error: 'User account not found.' });
+    res.json({ success: true, message: 'Password updated successfully.' });
   } catch (err) {
     next(err);
   }
@@ -162,9 +187,7 @@ export const getMe = async (req, res, next) => {
   }
 };
 
-export const logout = async (req, res) => {
-  res.json({ success: true, message: 'Logged out successfully.' });
-};
+export const logout = revokeSession;
 
 export const forgotPassword = async (req, res, next) => {
   try {
@@ -177,14 +200,11 @@ export const forgotPassword = async (req, res, next) => {
       const resetToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
       await savePasswordReset(cleanEmail, tokenHash);
-
-      // Development notice / log capture
-      console.log(`[Auth] Password reset token for ${cleanEmail}: ${resetToken}`);
     }
 
     // Always return safe generic confirmation to prevent user enumeration
     res.json({
-      message: 'If an account exists with that email address, password reset instructions have been sent.',
+      message: 'If an account exists with that email address, a password reset request has been recorded. Email delivery is not enabled yet.',
     });
   } catch (err) {
     next(err);
@@ -206,6 +226,7 @@ export const resetPassword = async (req, res, next) => {
     const updated = await consumePasswordReset(hashedToken, passwordHash);
     if (!updated) return res.status(400).json({ error: 'Invalid or expired password reset token.' });
 
+    req.app.get('io')?.in('user:' + updated).disconnectSockets(true);
     res.json({ message: 'Password has been reset successfully. Please log in with your new password.' });
   } catch (err) {
     next(err);

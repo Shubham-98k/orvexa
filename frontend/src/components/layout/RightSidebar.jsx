@@ -1,152 +1,333 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Sparkles,
   MessageSquare,
-  BookOpen,
-  CheckCircle2,
-  Plus,
-  Users,
-  Layers,
+  Search,
+  Send,
+  ArrowLeft,
+  SquarePen,
+  MoreHorizontal,
+  SlidersHorizontal,
   Pin,
   PinOff,
+  X,
+  ImagePlus,
+  ExternalLink,
 } from 'lucide-react';
-import { apiGet, apiPost } from '../../api/client';
+import { io } from 'socket.io-client';
+import Avatar from '../common/Avatar';
+import MediaImage from '../common/MediaImage';
+import { uploadOriginal, objectMediaEnabled } from '../../utils/imageUpload';
+import { apiGet, apiPost, getSocketUrl } from '../../api/client';
 import { useAuth } from '../../hooks/useAuth';
 
 const RIGHT_SIDEBAR_PINNED_KEY = 'orvexa_right_sidebar_pinned';
 const noop = () => {};
 
-const DEFAULT_PEOPLE = [
-  {
-    id: 'u-jamie',
-    username: 'jamie',
-    displayName: 'Jamie Scott',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-alicia',
-    username: 'alicia',
-    displayName: 'Alicia Lee',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-devon',
-    username: 'devon',
-    displayName: 'Devon Martinez',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-sarah',
-    username: 'sarah',
-    displayName: 'Sarah Rodriguez',
-    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'u-chloe',
-    username: 'chloe',
-    displayName: 'Chloe Patel',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-  },
-];
+function formatShortTime(dateInput) {
+  if (!dateInput) return '';
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
-const FALLBACK_CIRCLES = [
-  {
-    name: 'Tech Enthusiasts',
-    avatar: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=200&q=80',
-    slug: 'tech-enthusiasts',
-  },
-  {
-    name: 'Design Lovers',
-    avatar: 'https://images.unsplash.com/photo-1513542789411-b6a5d4f31634?auto=format&fit=crop&w=200&q=80',
-    slug: 'design-lovers',
-  },
-  {
-    name: 'AI & Future',
-    avatar: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=200&q=80',
-    slug: 'ai-and-future',
-  },
-];
+function getConversationMeta(conv, currentUserId) {
+  const isGroup = conv?.type === 'circle_group';
+  const other = conv?.participants?.find((p) => p.id?.toString() !== currentUserId) || {};
+  const title = isGroup
+    ? conv?.circleId?.name || 'Circle chat'
+    : other.displayName || other.username || 'Orvexa Member';
+  const avatar = isGroup ? conv?.circleId?.avatar : other.avatar;
+  const initials = isGroup ? 'C' : other.initials || title.slice(0, 2).toUpperCase() || 'OM';
+  const color = isGroup ? 'violet' : other.avatarColor || 'blue';
+  return { isGroup, other, title, avatar, initials, color };
+}
 
 export default function RightSidebar({
-  onOpenCreateIdea,
-  onOpenCreateCircle,
   onPinnedChange = noop,
   onMouseEnter = () => {},
   onMouseLeave = () => {},
 }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const userKey = user?.id || 'guest';
-  const [people, setPeople] = useState(DEFAULT_PEOPLE);
-  const [circles, setCircles] = useState(FALLBACK_CIRCLES);
-  const [loadedUserKey, setLoadedUserKey] = useState(null);
-  const [followingMap, setFollowingMap] = useState({});
+  const currentUserId = user?.id?.toString();
+
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(
     () => window.sessionStorage.getItem(RIGHT_SIDEBAR_PINNED_KEY) === 'true'
   );
+  const [filePickerOpen, setFilePickerOpen] = useState(false);
 
-  const isExpanded = hovered || pinned;
-  const loadingPeople = loadedUserKey !== userKey;
+  const [activeTab, setActiveTab] = useState('focused'); // 'focused' (DMs) | 'other' (Circles)
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [conversations, setConversations] = useState([]);
+  const [loadingConvs, setLoadingConvs] = useState(false);
+  const [activeConv, setActiveConv] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendingPhoto, setSendingPhoto] = useState(false);
+
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [userQuery, setUserQuery] = useState('');
+  const [userResults, setUserResults] = useState([]);
+  const [previewImage, setPreviewImage] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const isExpanded = hovered || pinned || filePickerOpen || sendingPhoto || Boolean(previewImage) || menuOpen;
+
+  const messagesListRef = useRef(null);
+  const menuRef = useRef(null);
+  const activeConvId = activeConv?.id;
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [menuOpen]);
 
   useEffect(() => {
     window.sessionStorage.setItem(RIGHT_SIDEBAR_PINNED_KEY, String(pinned));
     onPinnedChange(pinned);
   }, [pinned, onPinnedChange]);
 
-  const togglePinned = () => {
-    setPinned((prev) => !prev);
-  };
+  const togglePinned = () => setPinned((prev) => !prev);
 
+  // Load conversations for signed-in users
   useEffect(() => {
+    if (!user) {
+      setConversations([]);
+      setActiveConv(null);
+      return undefined;
+    }
     let active = true;
-    Promise.all([
-      apiGet('/users?limit=6').catch(() => null),
-      apiGet('/circles').catch(() => null),
-    ])
-      .then(([usersRes, circlesRes]) => {
-        if (!active) return;
-        if (usersRes?.users && usersRes.users.length > 0) {
-          const eligible = usersRes.users
-            .filter((u) => u.id !== user?.id && u.username !== user?.username)
-            .slice(0, 5);
-          if (eligible.length > 0) {
-            setPeople(eligible);
-          }
-        }
-        const rawCircles = circlesRes?.circles || circlesRes?.discoverCircles || [];
-        if (rawCircles.length > 0) {
-          setCircles(rawCircles.slice(0, 3));
-        }
+    setLoadingConvs(true);
+    apiGet('/conversations')
+      .then((res) => {
+        if (active) setConversations(res?.conversations || []);
+      })
+      .catch(() => {
+        if (active) setConversations([]);
       })
       .finally(() => {
-        if (active) setLoadedUserKey(userKey);
+        if (active) setLoadingConvs(false);
       });
     return () => {
       active = false;
     };
-  }, [user, userKey]);
+  }, [user]);
 
-  const handleToggleFollow = async (person) => {
-    if (!user) {
-      navigate('/login');
-      return;
+  // Load messages when a conversation is opened
+  useEffect(() => {
+    if (!activeConvId) {
+      setMessages([]);
+      return undefined;
     }
-    const isCurrentlyFollowing = Boolean(followingMap[person.id]);
-    setFollowingMap((prev) => ({
-      ...prev,
-      [person.id]: !isCurrentlyFollowing,
-    }));
+    let active = true;
+    setLoadingMessages(true);
+    apiGet(`/conversations/${activeConvId}/messages`)
+      .then((res) => {
+        if (active) setMessages(res?.messages || []);
+      })
+      .catch(() => {
+        if (active) setMessages([]);
+      })
+      .finally(() => {
+        if (active) setLoadingMessages(false);
+      });
+
+    apiPost(`/conversations/${activeConvId}/read`, {})
+      .then(() => {
+        if (active) {
+          setConversations((prev) =>
+            prev.map((c) => (c.id === activeConvId ? { ...c, unreadCount: 0 } : c))
+          );
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [activeConvId]);
+
+  // Scroll to bottom on new messages without scrolling the outer page
+  useEffect(() => {
+    const list = messagesListRef.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [messages]);
+
+  // Real-time Socket.IO subscription for active conversation
+  useEffect(() => {
+    if (!activeConvId) return undefined;
+    const socket = io(getSocketUrl(), { withCredentials: true });
+    const joinRoom = () => socket.emit('join_conversation', activeConvId);
+
+    socket.on('connect', joinRoom);
+    socket.on('new_message', (message) => {
+      if (message.conversationId?.toString() !== activeConvId) return;
+      setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvId
+            ? { ...c, lastMessage: message.body, lastMessageAt: message.createdAt }
+            : c
+        )
+      );
+    });
+    socket.on('message_updated', (message) => {
+      if (message.conversationId?.toString() !== activeConvId) return;
+      setMessages((prev) => prev.map((m) => (m.id === message.id ? message : m)));
+    });
+    socket.on('message_removed', (message) => {
+      if (message.conversationId?.toString() !== activeConvId) return;
+      setMessages((prev) => prev.filter((m) => m.id !== message.id));
+    });
+
+    if (socket.connected) joinRoom();
+    return () => {
+      socket.emit('leave_conversation', activeConvId);
+      socket.disconnect();
+    };
+  }, [activeConvId]);
+
+  // Search users for new DM picker
+  useEffect(() => {
+    if (!composeOpen || !user) return undefined;
+    let active = true;
+    apiGet(`/users?limit=8${userQuery ? `&q=${encodeURIComponent(userQuery)}` : ''}`)
+      .then((res) => {
+        if (!active) return;
+        setUserResults((res?.users || []).filter((u) => u.id?.toString() !== currentUserId));
+      })
+      .catch(() => {
+        if (active) setUserResults([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [composeOpen, userQuery, user, currentUserId]);
+
+  const handleStartChat = async (targetUser) => {
     try {
-      await apiPost(`/users/${person.id}/follow`, {});
+      const res = await apiPost('/conversations', { recipientId: targetUser.id });
+      if (res?.conversation) {
+        setConversations((prev) =>
+          prev.some((c) => c.id === res.conversation.id) ? prev : [res.conversation, ...prev]
+        );
+        setActiveTab(res.conversation.type === 'circle_group' ? 'other' : 'focused');
+        setActiveConv(res.conversation);
+        setComposeOpen(false);
+        setUserQuery('');
+      }
     } catch {
-      setFollowingMap((prev) => ({
-        ...prev,
-        [person.id]: isCurrentlyFollowing,
-      }));
+      // Ignore start-chat error in sidebar quick picker
     }
   };
+
+  const handleSendMessage = async (e) => {
+    e.preventDefault();
+    const trimmed = chatInput.trim();
+    if (!trimmed || !activeConvId || sending) return;
+    setSending(true);
+    try {
+      const res = await apiPost(`/conversations/${activeConvId}/messages`, { body: trimmed });
+      if (res?.message) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+        );
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === activeConvId
+              ? { ...c, lastMessage: res.message.body, lastMessageAt: res.message.createdAt }
+              : c
+          )
+        );
+        setChatInput('');
+      }
+    } catch {
+      // Keep input on failure
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleOpenFilePicker = () => {
+    setFilePickerOpen(true);
+    const handleWindowFocus = () => {
+      setTimeout(() => setFilePickerOpen(false), 300);
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+    window.addEventListener('focus', handleWindowFocus);
+  };
+
+  const handlePhoto = async (event) => {
+    setFilePickerOpen(false);
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !activeConvId || sendingPhoto || !window.confirm('Send this photo to this conversation?')) return;
+    setSendingPhoto(true);
+    try {
+      const { message } = await uploadOriginal(file, `/conversations/${activeConvId}/messages`);
+      if (message) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === message.id) ? prev : [...prev, message]
+        );
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === activeConvId
+              ? { ...c, lastMessage: message.body, lastMessageAt: message.createdAt }
+              : c
+          )
+        );
+      }
+    } catch {
+      // Ignore photo upload error in sidebar quick chat
+    } finally {
+      setSendingPhoto(false);
+    }
+  };
+
+  const filteredConversations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return conversations.filter((conv) => {
+      const isGroup = conv.type === 'circle_group';
+      if (activeTab === 'focused' && isGroup) return false;
+      if (activeTab === 'other' && !isGroup) return false;
+      if (unreadOnly && !(conv.unreadCount > 0)) return false;
+      if (!q) return true;
+      const meta = getConversationMeta(conv, currentUserId);
+      return (
+        meta.title.toLowerCase().includes(q) ||
+        String(conv.lastMessage || '').toLowerCase().includes(q)
+      );
+    });
+  }, [conversations, activeTab, unreadOnly, searchQuery, currentUserId]);
+
+  const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+
+  const pinButton = (
+    <button
+      type="button"
+      onClick={togglePinned}
+      className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+      style={{ color: pinned ? 'var(--accent)' : 'var(--ink-2)' }}
+      aria-pressed={pinned}
+      title={pinned ? 'Unpin Messaging' : 'Pin Messaging'}
+      aria-label={pinned ? 'Unpin Messaging' : 'Pin Messaging'}
+    >
+      {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+    </button>
+  );
 
   return (
     <div
@@ -160,333 +341,570 @@ export default function RightSidebar({
         onMouseLeave();
       }}
     >
-      <aside className="lantern-right-panel no-scrollbar" aria-label="Community Highlights">
-        <div className="flex items-center justify-start gap-2.5 px-2.5 py-1">
-          <button
-            type="button"
-            onClick={togglePinned}
-            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-            style={{ color: pinned ? 'var(--accent)' : 'var(--muted)' }}
-            title={pinned ? 'Unpin sidebar' : 'Pin sidebar open'}
-            aria-label={pinned ? 'Unpin right sidebar' : 'Pin right sidebar'}
-          >
-            {pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
-          </button>
-          <span
-            className="lantern-nav-label text-[11px] font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--muted)' }}
-          >
-            SUGGESTIONS
-          </span>
-        </div>
-
-        {/* 1. People to follow */}
-        <section
-          className="rounded-2xl transition-all duration-300"
-          style={{
-            backgroundColor: isExpanded ? 'var(--surface)' : 'transparent',
-            border: isExpanded ? '1px solid var(--border)' : '1px solid transparent',
-            padding: isExpanded ? '14px' : '4px 0',
-            boxShadow: isExpanded ? 'var(--shadow-sm)' : 'none',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-            <div className="flex items-center gap-3 min-w-0">
-              <Users className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} strokeWidth={1.9} />
-              <h3
-                className="lantern-nav-label text-[13.5px] font-bold m-0"
-                style={{ color: 'var(--ink)' }}
-              >
-                People to follow
-              </h3>
-            </div>
-            <Link
-              to="/people"
-              className="lantern-nav-label text-[12px] font-semibold hover:underline shrink-0"
-              style={{ color: 'var(--accent-ink)' }}
+      <aside className="lantern-right-panel no-scrollbar" aria-label="Messaging">
+        {/* Collapsed Strip View */}
+        {!isExpanded ? (
+          <div className="flex flex-col items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={togglePinned}
+              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              style={{ color: pinned ? 'var(--accent)' : 'var(--muted)' }}
+              title="Pin sidebar open"
+              aria-label="Pin right sidebar"
             >
-              See all →
-            </Link>
-          </div>
+              <Pin className="w-4 h-4" />
+            </button>
 
-          <div className="space-y-2.5 mt-2">
-            {loadingPeople ? (
-              [0, 1, 2, 3].map((idx) => (
-                <div key={idx} className="flex items-center gap-2.5 px-1.5 py-0.5">
-                  <div className="w-8 h-8 rounded-full lantern-skeleton shrink-0" />
-                  <div className="lantern-nav-label flex-1 min-w-0">
-                    <div className="h-3 w-24 rounded lantern-skeleton mb-1.5" />
-                    <div className="h-2.5 w-16 rounded lantern-skeleton" />
-                  </div>
-                </div>
-              ))
-            ) : (
-              people.map((person) => {
-                const isFollowing = Boolean(followingMap[person.id]);
-                return (
-                  <div
-                    key={person.id || person.username}
-                    className="flex items-center justify-between gap-2 px-1.5"
+            <button
+              type="button"
+              onClick={() => setPinned(true)}
+              className="relative w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer transition-colors"
+              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+              title="Open Messaging"
+              aria-label="Open Messaging"
+            >
+              <MessageSquare className="w-4 h-4" />
+              {totalUnread > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  {totalUnread}
+                </span>
+              )}
+            </button>
+
+            {conversations.slice(0, 6).map((conv) => {
+              const meta = getConversationMeta(conv, currentUserId);
+              return (
+                <button
+                  key={conv.id}
+                  type="button"
+                  onClick={() => {
+                    setPinned(true);
+                    setActiveConv(conv);
+                  }}
+                  title={meta.title}
+                  className="relative cursor-pointer transition-transform hover:scale-105"
+                >
+                  <Avatar
+                    src={meta.avatar}
+                    initials={meta.initials}
+                    color={meta.color}
+                    size="w-8 h-8 text-[11px]"
+                  />
+                  {conv.unreadCount > 0 && (
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--surface)]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : !user ? (
+          <div
+            className="lantern-right-card rounded-2xl overflow-hidden"
+            style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+          >
+            <div className="flex items-center gap-2 px-3 py-2.5 border-b" style={{ borderColor: 'var(--border)' }}>
+              <MessageSquare className="w-4 h-4" style={{ color: 'var(--accent-ink)' }} />
+              <h2 className="flex-1 text-sm font-bold" style={{ color: 'var(--ink)' }}>Messaging</h2>
+              {pinButton}
+            </div>
+            <div className="p-4 text-center space-y-3">
+              <p className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>
+                Sign in to message members and in circles
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                className="w-full py-2 rounded-lg text-xs font-bold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            className="lantern-right-card flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden"
+            style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)' }}
+          >
+            {/* LinkedIn-style Card Header */}
+            <div
+              className="flex items-center justify-between gap-2 px-3 py-2.5 border-b shrink-0"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Avatar
+                  src={user.avatar}
+                  initials={user.initials || user.displayName?.slice(0, 2).toUpperCase() || 'OM'}
+                  color={user.avatarColor || 'purple'}
+                  size="w-7 h-7 text-[10px]"
+                />
+                <span
+                  className="text-[14px] font-bold truncate"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  Messaging
+                </span>
+              </div>
+
+              <div className="flex items-center gap-0.5 shrink-0">
+                <div className="relative" ref={menuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen((prev) => !prev)}
+                    className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                    style={{ color: 'var(--ink-2)' }}
+                    title="Messaging options"
+                    aria-label="Messaging options"
+                    aria-expanded={menuOpen}
                   >
-                    <Link
-                      to={`/profile/${person.username}`}
-                      className="flex items-center gap-2.5 min-w-0 flex-1 group"
-                      title={person.displayName}
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+
+                  {menuOpen && (
+                    <div
+                      className="absolute right-0 top-full mt-1.5 w-44 rounded-xl border p-1.5 z-40"
+                      style={{
+                        backgroundColor: 'var(--surface)',
+                        borderColor: 'var(--border)',
+                        boxShadow: 'var(--shadow-md)',
+                      }}
                     >
-                      <img
-                        src={
-                          person.avatar ||
-                          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'
-                        }
-                        alt={person.displayName}
-                        className="w-8 h-8 rounded-full object-cover shrink-0 border transition-transform group-hover:scale-105"
-                        style={{ borderColor: 'var(--border)' }}
-                        onError={(e) => {
-                          e.target.src =
-                            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80';
-                        }}
+                      <Link
+                        to={activeConvId ? `/messages?conversation=${encodeURIComponent(activeConvId)}` : '/messages'}
+                        onClick={() => setMenuOpen(false)}
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+                        style={{ color: 'var(--ink)' }}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" style={{ color: 'var(--accent-ink)' }} />
+                        <span>Open full Messages</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComposeOpen((prev) => !prev);
+                    setActiveConv(null);
+                  }}
+                  className="w-7 h-7 rounded-full flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                  style={{ color: composeOpen ? 'var(--accent)' : 'var(--ink-2)' }}
+                  title="New message"
+                  aria-label="New message"
+                >
+                  {composeOpen ? <X className="w-4 h-4" /> : <SquarePen className="w-4 h-4" />}
+                </button>
+                {pinButton}
+              </div>
+            </div>
+
+            {/* Search bar */}
+            {!activeConv && !composeOpen && (
+              <div className="px-3 pt-2.5 pb-1.5 shrink-0">
+                <div
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-md border"
+                  style={{ backgroundColor: 'var(--surface-2)', borderColor: 'transparent' }}
+                >
+                  <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted)' }} />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search messages"
+                    className="w-full bg-transparent text-[12.5px] outline-none"
+                    style={{ color: 'var(--ink)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setUnreadOnly((prev) => !prev)}
+                    title={unreadOnly ? 'Show all messages' : 'Filter unread'}
+                    aria-label="Filter unread messages"
+                    className="shrink-0 cursor-pointer"
+                    style={{ color: unreadOnly ? '#057642' : 'var(--muted)' }}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* DMs / Circles Tabs */}
+            <div className="grid grid-cols-2 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
+              {[
+                { id: 'focused', label: 'DMs' },
+                { id: 'other', label: 'Circles' },
+              ].map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setActiveConv(null);
+                      setComposeOpen(false);
+                    }}
+                    className="py-2 text-[12.5px] font-bold border-b-2 transition-colors cursor-pointer"
+                    style={{
+                      borderColor: isActive ? '#057642' : 'transparent',
+                      color: isActive ? '#057642' : 'var(--muted)',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* New Chat User Picker */}
+            {composeOpen ? (
+              <div className="flex-1 min-h-0 flex flex-col p-2.5 gap-2">
+                <div
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border"
+                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
+                >
+                  <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--muted)' }} />
+                  <input
+                    type="text"
+                    value={userQuery}
+                    onChange={(e) => setUserQuery(e.target.value)}
+                    placeholder="Search people..."
+                    className="w-full bg-transparent text-xs outline-none"
+                    style={{ color: 'var(--ink)' }}
+                    autoFocus
+                  />
+                </div>
+                <div className="flex-1 overflow-y-auto space-y-1">
+                  {userResults.map((person) => (
+                    <button
+                      key={person.id}
+                      type="button"
+                      onClick={() => handleStartChat(person)}
+                      className="w-full flex items-center gap-2.5 p-2 rounded-xl text-left hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                    >
+                      <Avatar
+                        src={person.avatar}
+                        initials={person.initials || person.displayName?.slice(0, 2).toUpperCase() || 'OM'}
+                        color={person.avatarColor || 'blue'}
+                        size="w-8 h-8 text-[11px]"
                       />
-                      <div className="lantern-nav-label min-w-0">
-                        <div
-                          className="text-[13px] font-semibold truncate leading-tight group-hover:underline"
-                          style={{ color: 'var(--ink)' }}
-                        >
-                          {person.displayName}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold truncate" style={{ color: 'var(--ink)' }}>
+                          {person.displayName || person.username}
                         </div>
                         <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
                           @{person.username}
                         </div>
                       </div>
-                    </Link>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFollow(person)}
-                      className="lantern-nav-label px-3 py-1 rounded-lg text-[11.5px] font-semibold transition-all cursor-pointer shrink-0"
-                      style={{
-                        backgroundColor: isFollowing ? 'var(--surface-2)' : 'var(--accent-soft)',
-                        color: isFollowing ? 'var(--ink-2)' : 'var(--accent-ink)',
-                      }}
-                    >
-                      {isFollowing ? 'Following' : 'Follow'}
                     </button>
+                  ))}
+                </div>
+              </div>
+            ) : activeConv ? (
+              /* Inline Chat View */
+              (() => {
+                const meta = getConversationMeta(activeConv, currentUserId);
+                return (
+                  <div className="flex-1 min-h-0 flex flex-col">
+                    <div
+                      className="flex items-center gap-2 px-2.5 py-2 border-b shrink-0"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setActiveConv(null)}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
+                        style={{ color: 'var(--ink-2)' }}
+                        aria-label="Back to conversations"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <Avatar
+                        src={meta.avatar}
+                        initials={meta.initials}
+                        color={meta.color}
+                        size="w-7 h-7 text-[10px]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold truncate" style={{ color: 'var(--ink)' }}>
+                          {!meta.isGroup && meta.other.username ? (
+                            <Link
+                              to={`/profile/${encodeURIComponent(meta.other.username)}`}
+                              className="hover:underline focus-visible:underline"
+                              aria-label={`View ${meta.title}'s profile`}
+                            >
+                              {meta.title}
+                            </Link>
+                          ) : meta.title}
+                        </div>
+                        <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                          {meta.isGroup ? 'Circle chat' : 'Direct message'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div ref={messagesListRef} className="flex-1 overflow-y-auto p-2.5 space-y-2">
+                      {loadingMessages ? (
+                        <div className="space-y-2 py-4">
+                          <div className="h-8 w-3/4 rounded-xl lantern-skeleton" />
+                          <div className="h-8 w-2/3 rounded-xl lantern-skeleton ml-auto" />
+                          <div className="h-8 w-3/4 rounded-xl lantern-skeleton" />
+                        </div>
+                      ) : messages.length === 0 ? (
+                        <p className="text-[11px] text-center py-8" style={{ color: 'var(--muted)' }}>
+                          No messages yet. Say hello!
+                        </p>
+                      ) : (
+                        messages.map((msg) => {
+                          const senderId = (msg.senderId?.id || msg.senderId)?.toString();
+                          const isMine = senderId === currentUserId;
+                          const senderName = msg.senderId?.displayName || msg.senderName;
+                          const hasImages =
+                            !msg.deletedAt &&
+                            (!msg.moderationStatus || msg.moderationStatus === 'active') &&
+                            ((Array.isArray(msg.attachments) && msg.attachments.length > 0) || Boolean(msg.imageUrl));
+                          const visibleBody =
+                            msg.moderationStatus === 'removed'
+                              ? 'Message removed'
+                              : msg.body && !(hasImages && msg.body === 'Photo')
+                              ? msg.body
+                              : '';
+                          const imageOnly = hasImages && !visibleBody;
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                            >
+                              {!isMine && meta.isGroup && senderName && (
+                                <span
+                                  className="text-[10px] font-semibold mb-0.5 px-1"
+                                  style={{ color: 'var(--muted)' }}
+                                >
+                                  {senderName}
+                                </span>
+                              )}
+                              <div
+                                className={`max-w-[85%] rounded-2xl text-xs leading-relaxed break-words space-y-1.5 ${
+                                  imageOnly ? 'p-0 bg-transparent' : 'px-3 py-1.5'
+                                }`}
+                                style={
+                                  imageOnly
+                                    ? undefined
+                                    : isMine
+                                    ? { backgroundColor: 'var(--accent)', color: '#ffffff' }
+                                    : { backgroundColor: 'var(--surface-2)', color: 'var(--ink)' }
+                                }
+                              >
+                                {!msg.deletedAt && (!msg.moderationStatus || msg.moderationStatus === 'active') && Array.isArray(msg.attachments) &&
+                                  msg.attachments.map((attachment, idx) => {
+                                    const src = typeof attachment === 'string' ? attachment : attachment?.url;
+                                    return src ? (
+                                      <button
+                                        key={idx}
+                                        type="button"
+                                        onClick={() => setPreviewImage(src)}
+                                        className="block cursor-pointer"
+                                        aria-label="View image"
+                                      >
+                                        <MediaImage
+                                          src={src}
+                                          alt="Attached photo"
+                                          className="max-w-full max-h-48 rounded-xl object-contain"
+                                        />
+                                      </button>
+                                    ) : null;
+                                  })}
+                                {!msg.deletedAt && msg.imageUrl && (!Array.isArray(msg.attachments) || msg.attachments.length === 0) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewImage(msg.imageUrl)}
+                                    className="block cursor-pointer"
+                                    aria-label="View image"
+                                  >
+                                    <MediaImage
+                                      src={msg.imageUrl}
+                                      alt="Attached photo"
+                                      className="max-w-full max-h-48 rounded-xl object-contain"
+                                    />
+                                  </button>
+                                )}
+                                {visibleBody ? <span>{visibleBody}</span> : null}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <form
+                      onSubmit={handleSendMessage}
+                      className="p-2 border-t flex items-center gap-1.5 shrink-0"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      {objectMediaEnabled && (
+                        <label
+                          className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer shrink-0 hover:bg-black/5 dark:hover:bg-white/5"
+                          style={{ color: 'var(--accent-ink)' }}
+                          title="Send a photo"
+                        >
+                          <ImagePlus className="w-4 h-4" />
+                          <input
+                            type="file"
+                            className="sr-only"
+                            aria-label="Send a photo"
+                            disabled={sendingPhoto}
+                            accept="image/jpeg,image/png,image/webp"
+                            onClick={handleOpenFilePicker}
+                            onChange={handlePhoto}
+                          />
+                        </label>
+                      )}
+                      <input
+                        type="text"
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder={`Message ${meta.title}...`}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border bg-transparent text-xs outline-none"
+                        style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chatInput.trim() || sending}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0 disabled:opacity-40 cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                        aria-label="Send message"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
                   </div>
                 );
-              })
+              })()
+            ) : (
+              /* LinkedIn-style Conversation List View */
+              <div className="flex-1 min-h-0 overflow-y-auto divide-y" style={{ borderColor: 'var(--border)' }}>
+                {loadingConvs ? (
+                  <div className="space-y-2 p-3">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="flex items-center gap-2.5 py-1.5">
+                        <div className="w-10 h-10 rounded-full lantern-skeleton shrink-0" />
+                        <div className="flex-1 space-y-1.5">
+                          <div className="h-3 w-24 rounded lantern-skeleton" />
+                          <div className="h-2.5 w-32 rounded lantern-skeleton" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredConversations.length === 0 ? (
+                  <div className="py-10 px-3 text-center space-y-2">
+                    <MessageSquare className="w-6 h-6 mx-auto opacity-40" style={{ color: 'var(--muted)' }} />
+                    <p className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
+                      {unreadOnly
+                        ? 'No unread messages.'
+                        : activeTab === 'other'
+                        ? 'No Circle chats yet.'
+                        : 'No messages yet.'}
+                    </p>
+                    {activeTab === 'focused' && !unreadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setComposeOpen(true)}
+                        className="text-xs font-semibold hover:underline cursor-pointer"
+                        style={{ color: 'var(--accent-ink)' }}
+                      >
+                        Start a conversation →
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  filteredConversations.map((conv) => {
+                    const meta = getConversationMeta(conv, currentUserId);
+                    const timeLabel = formatShortTime(conv.lastMessageAt);
+                    const hasUnread = (conv.unreadCount || 0) > 0;
+                    return (
+                      <button
+                        key={conv.id}
+                        type="button"
+                        onClick={() => setActiveConv(conv)}
+                        className="w-full flex items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                        style={{ borderColor: 'var(--border)' }}
+                      >
+                        <Avatar
+                          src={meta.avatar}
+                          initials={meta.initials}
+                          color={meta.color}
+                          size="w-10 h-10 text-xs"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span
+                              className={`text-[13px] truncate ${hasUnread ? 'font-bold' : 'font-semibold'}`}
+                              style={{ color: 'var(--ink)' }}
+                            >
+                              {meta.title}
+                            </span>
+                            {timeLabel && (
+                              <span
+                                className={`text-[11px] shrink-0 ${hasUnread ? 'font-bold' : ''}`}
+                                style={{ color: hasUnread ? 'var(--ink)' : 'var(--muted)' }}
+                              >
+                                {timeLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-start justify-between gap-2 mt-0.5">
+                            <span
+                              className={`text-[11.5px] leading-snug line-clamp-2 ${hasUnread ? 'font-medium' : ''}`}
+                              style={{ color: hasUnread ? 'var(--ink)' : 'var(--muted)' }}
+                            >
+                              {conv.lastMessage || 'Started chat'}
+                            </span>
+                            {hasUnread && (
+                              <span
+                                className="min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center shrink-0 mt-0.5"
+                                style={{ backgroundColor: 'var(--accent)' }}
+                              >
+                                {conv.unreadCount}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             )}
           </div>
-        </section>
+        )}
+      </aside>
 
-        <div className="h-px mx-2" style={{ backgroundColor: 'var(--border)' }} />
-
-        {/* 2. Idea Trail */}
-        <section
-          className="rounded-2xl transition-all duration-300"
-          style={{
-            backgroundColor: isExpanded ? 'var(--surface)' : 'transparent',
-            border: isExpanded ? '1px solid var(--border)' : '1px solid transparent',
-            padding: isExpanded ? '14px' : '4px 0',
-            boxShadow: isExpanded ? 'var(--shadow-sm)' : 'none',
-          }}
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewImage('')}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Image preview"
         >
           <button
             type="button"
-            onClick={onOpenCreateIdea}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 cursor-pointer text-left"
-            title="Idea trail — Start a discussion"
+            onClick={() => setPreviewImage('')}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 cursor-pointer"
+            aria-label="Close image preview"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <Sparkles className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} strokeWidth={1.9} />
-              <h3
-                className="lantern-nav-label text-[13.5px] font-bold m-0"
-                style={{ color: 'var(--ink)' }}
-              >
-                Idea trail
-              </h3>
-            </div>
-            <span
-              className="lantern-nav-label text-[12px] font-semibold shrink-0"
-              style={{ color: 'var(--accent-ink)' }}
-            >
-              Start →
-            </span>
+            <X className="w-5 h-5" />
           </button>
-
-          <div
-            className="overflow-hidden transition-all duration-300"
-            style={{
-              maxHeight: isExpanded ? '380px' : '0px',
-              opacity: isExpanded ? 1 : 0,
-              transform: isExpanded ? 'translateX(0)' : 'translateX(10px)',
-              marginTop: isExpanded ? '10px' : '0px',
-            }}
-          >
-            <div className="space-y-1.5 text-left">
-              <div
-                onClick={onOpenCreateIdea}
-                className="p-2.5 rounded-xl border border-purple-200/80 dark:border-purple-900/40 bg-[#f5f3ff] dark:bg-purple-950/30 cursor-pointer transition-opacity hover:opacity-90"
-              >
-                <div className="flex items-start gap-2">
-                  <div className="p-1 rounded-lg bg-purple-100 dark:bg-purple-900/50 text-[#7c3aed] dark:text-purple-300 shrink-0 mt-0.5">
-                    <MessageSquare className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <div className="text-[12px] font-bold text-[#581c87] dark:text-purple-200">
-                      Starting discussion
-                    </div>
-                    <div className="text-[11px] leading-snug mt-0.5 text-slate-600 dark:text-slate-300">
-                      How can we make remote work feel less isolating?
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-center py-0.5">
-                <span className="text-xs font-bold" style={{ color: 'var(--muted)' }}>↓</span>
-              </div>
-
-              <div className="p-2.5 rounded-xl border border-amber-200/80 dark:border-amber-900/40 bg-[#fffbeb] dark:bg-amber-950/30">
-                <div className="flex items-start gap-2">
-                  <div className="p-1 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-[#d97706] dark:text-amber-300 shrink-0 mt-0.5">
-                    <BookOpen className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <div className="text-[12px] font-bold text-[#78350f] dark:text-amber-200">
-                      Community insights
-                    </div>
-                    <div className="text-[11px] leading-snug mt-0.5 text-slate-600 dark:text-slate-300">
-                      Sharing tips, experiences and solutions.
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-center py-0.5">
-                <span className="text-xs font-bold" style={{ color: 'var(--muted)' }}>↓</span>
-              </div>
-
-              <Link
-                to="/knowledge"
-                className="p-2.5 rounded-xl border border-emerald-200/80 dark:border-emerald-900/40 bg-[#ecfdf5] dark:bg-emerald-950/30 block transition-opacity hover:opacity-90"
-              >
-                <div className="flex items-start gap-2">
-                  <div className="p-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-[#059669] dark:text-emerald-300 shrink-0 mt-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <div className="text-[12px] font-bold text-[#064e3b] dark:text-emerald-200">
-                      Published Knowledge
-                    </div>
-                    <div className="text-[11px] leading-snug mt-0.5 text-slate-600 dark:text-slate-300">
-                      A complete guide for remote teams.
-                    </div>
-                  </div>
-                </div>
-              </Link>
-            </div>
+          <div onClick={(e) => e.stopPropagation()} className="max-w-5xl max-h-[90vh] flex items-center justify-center">
+            <MediaImage
+              src={previewImage}
+              alt="Full size preview"
+              className="max-w-full max-h-[88vh] rounded-xl object-contain"
+            />
           </div>
-        </section>
-
-        <div className="h-px mx-2" style={{ backgroundColor: 'var(--border)' }} />
-
-        {/* 3. Your Circles (Fixed text overlap + direct circle navigation) */}
-        <section
-          className="rounded-2xl transition-all duration-300"
-          style={{
-            backgroundColor: isExpanded ? 'var(--surface)' : 'transparent',
-            border: isExpanded ? '1px solid var(--border)' : '1px solid transparent',
-            padding: isExpanded ? '14px' : '4px 0',
-            boxShadow: isExpanded ? 'var(--shadow-sm)' : 'none',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-            <Link to="/circles" className="flex items-center gap-3 min-w-0" title="Your Circles">
-              <Layers className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} strokeWidth={1.9} />
-              <h3
-                className="lantern-nav-label text-[13.5px] font-bold m-0"
-                style={{ color: 'var(--ink)' }}
-              >
-                Your Circles
-              </h3>
-            </Link>
-            <Link
-              to="/circles"
-              className="lantern-nav-label text-[12px] font-semibold hover:underline shrink-0"
-              style={{ color: 'var(--accent-ink)' }}
-            >
-              See all →
-            </Link>
-          </div>
-
-          <div
-            className={`mt-2.5 transition-all duration-300 ${
-              isExpanded ? 'grid grid-cols-2 gap-2.5 pt-1' : 'flex flex-col items-center gap-2.5'
-            }`}
-          >
-            {circles.map((circle) => {
-              const target = circle.slug || circle.id;
-              const circleImg =
-                circle.avatar ||
-                circle.coverImage ||
-                circle.image ||
-                'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=200&q=80';
-              return (
-                <Link
-                  key={target || circle.name}
-                  to={target ? `/circles/${encodeURIComponent(target)}` : '/circles'}
-                  title={circle.name}
-                  className={`group cursor-pointer min-w-0 ${
-                    isExpanded
-                      ? 'flex items-center gap-2 p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5'
-                      : 'flex flex-col items-center'
-                  }`}
-                >
-                  <div
-                    className="w-8 h-8 rounded-full overflow-hidden border group-hover:scale-105 transition-transform shrink-0"
-                    style={{ borderColor: 'var(--border)' }}
-                  >
-                    <img src={circleImg} alt={circle.name} className="w-full h-full object-cover" />
-                  </div>
-                  <span
-                    className="lantern-nav-label is-wrap text-[11.5px] font-semibold leading-tight line-clamp-2 min-w-0"
-                    style={{ color: 'var(--ink-2)' }}
-                  >
-                    {circle.name}
-                  </span>
-                </Link>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={onOpenCreateCircle || onOpenCreateIdea}
-              title="Create Circle"
-              className={`group cursor-pointer min-w-0 ${
-                isExpanded
-                  ? 'flex items-center gap-2 p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 text-left'
-                  : 'flex flex-col items-center'
-              }`}
-            >
-              <div
-                className="w-8 h-8 rounded-none border flex items-center justify-center group-hover:scale-105 transition-transform shrink-0"
-                style={{
-                  backgroundColor: 'var(--accent-soft)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--accent-ink)',
-                }}
-              >
-                <Plus className="w-4 h-4 stroke-[2.2]" />
-              </div>
-              <span
-                className="lantern-nav-label is-wrap text-[11.5px] font-semibold leading-tight"
-                style={{ color: 'var(--accent-ink)' }}
-              >
-                Create Circle
-              </span>
-            </button>
-          </div>
-        </section>
-      </aside>
+        </div>
+      )}
     </div>
   );
 }

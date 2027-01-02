@@ -1,3 +1,5 @@
+import { removeReportedComment } from '../repositories/commentModeration.js';
+import { mediaUsage } from '../services/mediaStorage.js';
 import { query, withTransaction } from '../db/client.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -16,6 +18,8 @@ const reportSelect = `
   r.action_taken AS "actionTaken", r.moderator_id::text AS "moderatorId",
   r.created_at AS "createdAt", r.updated_at AS "updatedAt",
   CASE r.target_type
+    WHEN 'post_reply' THEN (SELECT post_id::text FROM post_replies WHERE id = r.target_id)
+    WHEN 'knowledge_comment' THEN (SELECT article_id::text FROM knowledge_comments WHERE id = r.target_id)
     WHEN 'contribution' THEN (SELECT discussion_id::text FROM discussion_contributions WHERE id = r.target_id)
     WHEN 'message' THEN (SELECT conversation_id::text FROM messages WHERE id = r.target_id)
     ELSE NULL
@@ -24,29 +28,21 @@ const reportSelect = `
 const contentRemoval = {
   post: { table: 'posts', status: 'deleted', label: 'post', author: 'author_id' },
   discussion: { table: 'discussions', status: 'removed', label: 'discussion', author: 'author_id' },
-  contribution: { table: 'discussion_contributions', status: 'removed', label: 'discussion contribution', author: 'author_id' },
   knowledge: { table: 'knowledge_articles', status: 'archived', label: 'Knowledge article', author: 'author_id' },
   message: { table: 'messages', status: 'removed', label: 'message', author: 'sender_id' },
 };
 
 const removeGlobalReportedContent = async (client, report, actor, reason) => {
+  if (['post_reply', 'knowledge_comment', 'contribution'].includes(report.targetType)) {
+    return removeReportedComment(client, report, actor, reason, null);
+  }
   const config = contentRemoval[report.targetType];
   if (!config) {
     return { error: `Reported ${report.targetType} content cannot be removed from this queue.`, status: 400 };
   }
   let content;
   let conversationId = null;
-  if (report.targetType === 'contribution') {
-    const result = await client.query(
-      `SELECT dc.author_id::text AS "authorId", dc.status AS "previousStatus",
-              d.circle_id::text AS "circleId"
-       FROM discussion_contributions dc
-       JOIN discussions d ON d.id = dc.discussion_id
-       WHERE dc.id = $1 FOR UPDATE OF dc`,
-      [report.targetId]
-    );
-    content = result.rows[0];
-  } else if (report.targetType === 'message') {
+  if (report.targetType === 'message') {
     const result = await client.query(
       `SELECT m.sender_id::text AS "authorId", m.moderation_status AS "previousStatus",
               c.circle_id::text AS "circleId", c.id::text AS "conversationId",
@@ -139,13 +135,13 @@ const removeGlobalReportedContent = async (client, report, actor, reason) => {
 export const getAdminOverview = async (req, res, next) => {
   try {
     if (!isStaff(req.user)) return res.status(403).json({ error: 'Admin access required' });
-    const [counts, reports, audit] = await Promise.all([
+    const [counts, reports, audit, activity] = await Promise.all([
       query(
         `SELECT
            (SELECT COUNT(*)::int FROM users) AS users,
-           (SELECT COUNT(*)::int FROM posts) AS posts,
-           (SELECT COUNT(*)::int FROM discussions) AS discussions,
-           (SELECT COUNT(*)::int FROM knowledge_articles) AS knowledge,
+           (SELECT COUNT(*)::int FROM posts WHERE status = 'published') AS posts,
+           (SELECT COUNT(*)::int FROM discussions WHERE status = 'open') AS discussions,
+           (SELECT COUNT(*)::int FROM knowledge_articles WHERE status = 'published') AS knowledge,
            (SELECT COUNT(*)::int FROM circles) AS circles,
            (SELECT COUNT(*)::int FROM reports WHERE circle_id IS NULL AND status = 'pending') AS "pendingReports"`
       ),
@@ -162,6 +158,36 @@ export const getAdminOverview = async (req, res, next) => {
                 reason, metadata, created_at AS "createdAt"
          FROM audit_logs ORDER BY created_at DESC LIMIT 10`
       ),
+      query(
+        `WITH days AS (
+           SELECT generate_series(date_trunc('day', NOW()) - INTERVAL '29 days',
+                                  date_trunc('day', NOW()), INTERVAL '1 day') AS day
+         ), user_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM users
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' GROUP BY 1
+         ), post_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM posts
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' AND status = 'published' GROUP BY 1
+         ), discussion_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM discussions
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' AND status = 'open' GROUP BY 1
+         ), knowledge_days AS (
+           SELECT created_at::date AS day, COUNT(*)::int AS count FROM knowledge_articles
+           WHERE created_at >= date_trunc('day', NOW()) - INTERVAL '29 days' AND status = 'published' GROUP BY 1
+         )
+         SELECT days.day::date::text AS date,
+           COALESCE(user_days.count, 0) AS users,
+           COALESCE(post_days.count, 0) AS posts,
+           COALESCE(discussion_days.count, 0) AS discussions,
+           COALESCE(knowledge_days.count, 0) AS knowledge,
+           COALESCE(post_days.count, 0) + COALESCE(discussion_days.count, 0) + COALESCE(knowledge_days.count, 0) AS total
+         FROM days
+         LEFT JOIN user_days ON user_days.day = days.day::date
+         LEFT JOIN post_days ON post_days.day = days.day::date
+         LEFT JOIN discussion_days ON discussion_days.day = days.day::date
+         LEFT JOIN knowledge_days ON knowledge_days.day = days.day::date
+         ORDER BY days.day`
+      ),
     ]);
     const stats = counts.rows[0];
     res.json({
@@ -174,6 +200,46 @@ export const getAdminOverview = async (req, res, next) => {
       reports: stats.pendingReports,
       recentReports: reports.rows,
       recentAudit: audit.rows,
+      analytics: { daily: activity.rows },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getAdminReports = async (req, res, next) => {
+  try {
+    if (!isStaff(req.user)) return res.status(403).json({ error: 'Staff access required' });
+    const page = parsePage(req.query.page, 1, Number.MAX_SAFE_INTEGER);
+    const limit = parsePage(req.query.limit, 10, 100);
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+    const status = rawStatus && rawStatus !== 'all' ? rawStatus : null;
+    if (status && !['pending', 'in_review', 'actioned', 'dismissed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid report status filter' });
+    }
+    const [reports, totalResult] = await Promise.all([
+      query(
+        `SELECT ${reportSelect}
+         FROM reports r JOIN users u ON u.id = r.reporter_id
+         WHERE r.circle_id IS NULL AND ($1::text IS NULL OR r.status = $1)
+         ORDER BY r.created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [status, limit, (page - 1) * limit]
+      ),
+      query(
+        `SELECT COUNT(*)::int AS total
+         FROM reports r
+         WHERE r.circle_id IS NULL AND ($1::text IS NULL OR r.status = $1)`,
+        [status]
+      ),
+    ]);
+    const total = totalResult.rows[0].total;
+    res.json({
+      reports: reports.rows,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
     });
   } catch (err) {
     next(err);
@@ -184,17 +250,22 @@ export const getAdminUsers = async (req, res, next) => {
   try {
     if (!isStaff(req.user)) return res.status(403).json({ error: 'Staff access required' });
     const page = parsePage(req.query.page, 1, Number.MAX_SAFE_INTEGER);
-    const limit = parsePage(req.query.limit, 50, 100);
+    const limit = parsePage(req.query.limit, 20, 100);
     const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     const role = typeof req.query.role === 'string' && req.query.role !== 'all' ? req.query.role : null;
+    const status = typeof req.query.status === 'string' && req.query.status !== 'all' ? req.query.status : null;
     if (role && !['user', 'moderator', 'admin'].includes(role)) {
       return res.status(400).json({ error: 'Invalid platform role' });
     }
-    const params = [search || null, role];
+    if (status && !['active', 'restricted', 'suspended', 'banned'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid account status' });
+    }
+    const params = [search || null, role, status];
     const predicate = `($1::text IS NULL OR position(lower($1) IN lower(username)) > 0
                        OR position(lower($1) IN lower(display_name)) > 0
                        OR position(lower($1) IN lower(email)) > 0)
-                       AND ($2::text IS NULL OR platform_role::text = $2)`;
+                       AND ($2::text IS NULL OR platform_role::text = $2)
+                       AND ($3::text IS NULL OR account_status::text = $3)`;
     const [users, total] = await Promise.all([
       query(
         `SELECT id::text AS "id", username,
@@ -202,15 +273,18 @@ export const getAdminUsers = async (req, res, next) => {
                 account_status AS "accountStatus", followers_count AS "followersCount",
                 following_count AS "followingCount", created_at AS "createdAt"
          FROM users WHERE ${predicate}
-         ORDER BY created_at DESC LIMIT $3 OFFSET $4`,
+         ORDER BY created_at DESC LIMIT $4 OFFSET $5`,
         [...params, limit, (page - 1) * limit]
       ),
       query(`SELECT COUNT(*)::int AS total FROM users WHERE ${predicate}`, params),
     ]);
+    const totalCount = total.rows[0].total;
     res.json({
       users: users.rows.map((user) => ({ ...user, role: user.platformRole })),
-      total: total.rows[0].total,
+      total: totalCount,
       page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(totalCount / limit)),
     });
   } catch (err) {
     next(err);
@@ -376,6 +450,13 @@ export const updateUserRole = async (req, res, next) => {
     }
     if (!UUID.test(userId)) return res.status(404).json({ error: 'User not found' });
     const result = await withTransaction(async (client) => {
+      const existing = await client.query(
+        `SELECT id::text AS id, username, platform_role AS "previousRole"
+         FROM users WHERE id = $1 FOR UPDATE`,
+        [userId]
+      );
+      const prev = existing.rows[0];
+      if (!prev) return null;
       const updated = await client.query(
         `UPDATE users SET platform_role = $2, updated_at = NOW()
          WHERE id = $1
@@ -383,11 +464,31 @@ export const updateUserRole = async (req, res, next) => {
         [userId, role]
       );
       const user = updated.rows[0];
-      if (!user) return null;
+      const roleNames = { user: 'Member', moderator: 'Moderator', admin: 'Admin' };
+      const prevLabel = roleNames[prev.previousRole] || prev.previousRole;
+      const nextLabel = roleNames[role] || role;
+      let auditAction = 'update_user_role';
+      if (role === 'moderator' && prev.previousRole !== 'moderator') {
+        auditAction = 'appoint_moderator';
+      } else if (prev.previousRole === 'moderator' && role === 'user') {
+        auditAction = 'remove_moderator';
+      } else if (role === 'admin' && prev.previousRole !== 'admin') {
+        auditAction = 'appoint_admin';
+      } else if (prev.previousRole === 'admin' && role !== 'admin') {
+        auditAction = 'remove_admin';
+      }
+      const auditReason = `Changed @${prev.username}'s role from ${prevLabel} to ${nextLabel}.`;
       await client.query(
-        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason)
-         VALUES ($1, $2, 'admin', 'update_user_role', 'user', $3, $4)`,
-        [req.user.id, req.user.displayName || req.user.username, userId, `Changed role to ${role}`]
+        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata)
+         VALUES ($1, $2, 'admin', $3, 'user', $4, $5, $6::jsonb)`,
+        [
+          req.user.id,
+          req.user.displayName || req.user.username,
+          auditAction,
+          userId,
+          auditReason,
+          JSON.stringify({ username: prev.username, previousRole: prev.previousRole, newRole: role }),
+        ]
       );
       return user;
     });
@@ -417,10 +518,22 @@ export const updateUserStatus = async (req, res, next) => {
       );
       const user = updated.rows[0];
       if (!user) return null;
+      const statusReason =
+        status === 'active'
+          ? `Reactivated @${user.username}`
+          : status === 'suspended'
+            ? `Suspended @${user.username}`
+            : `Account status for @${user.username} set to ${status}`;
       await client.query(
-        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason)
-         VALUES ($1, $2, 'admin', 'update_account_status', 'user', $3, $4)`,
-        [req.user.id, req.user.displayName || req.user.username, userId, `Account status set to ${status}`]
+        `INSERT INTO audit_logs (actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata)
+         VALUES ($1, $2, 'admin', 'update_account_status', 'user', $3, $4, $5::jsonb)`,
+        [
+          req.user.id,
+          req.user.displayName || req.user.username,
+          userId,
+          statusReason,
+          JSON.stringify({ username: user.username, newStatus: status }),
+        ]
       );
       return user;
     });
@@ -433,7 +546,7 @@ export const updateUserStatus = async (req, res, next) => {
 
 export const updateReport = async (req, res, next) => {
   try {
-    if (!['admin', 'moderator'].includes(req.user?.platformRole)) {
+    if (!isStaff(req.user)) {
       return res.status(403).json({ error: 'Moderation privileges required' });
     }
     const { reportId } = req.params;
@@ -462,6 +575,13 @@ export const updateReport = async (req, res, next) => {
       if (report.circleId) {
         return { error: 'Circle reports must be handled by that Circle’s moderators', statusCode: 403 };
       }
+      if (['actioned', 'dismissed'].includes(report.status)) {
+        return {
+          error: 'Another reviewer already updated this report.',
+          statusCode: 409,
+          code: 'REPORT_ALREADY_DECIDED',
+        };
+      }
       const removal = removeContent
         ? await removeGlobalReportedContent(client, report, req.user, reason)
         : null;
@@ -485,7 +605,9 @@ export const updateReport = async (req, res, next) => {
            actor_id, actor_name, actor_role, action, target_type, target_id, reason, metadata
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
         [
-          req.user.id, req.user.displayName || req.user.username, req.user.platformRole,
+          req.user.id,
+          req.user.displayName || req.user.username,
+          req.user.platformRole || req.user.role || 'moderator',
           removeContent ? 'report_content_removed' : `report_${finalStatus}`,
           report.targetType, report.targetId,
           actionReason || `Report marked as ${finalStatus}`,
@@ -499,7 +621,12 @@ export const updateReport = async (req, res, next) => {
         ...(removal ? { removedStatus: removal.newStatus } : {}),
       };
     });
-    if (result.error) return res.status(result.statusCode).json({ error: result.error });
+    if (result.error) {
+      return res.status(result.statusCode).json({
+        error: result.error,
+        ...(result.code ? { code: result.code } : {}),
+      });
+    }
     res.json({ success: true, ...result });
   } catch (err) {
     next(err);
@@ -509,7 +636,7 @@ export const updateReport = async (req, res, next) => {
 export const submitReport = async (req, res, next) => {
   try {
     const { targetType, targetId, reason, details } = req.body || {};
-    const allowed = ['post', 'discussion', 'contribution', 'knowledge', 'circle', 'user'];
+    const allowed = ['post', 'discussion', 'contribution', 'post_reply', 'knowledge_comment', 'knowledge', 'circle', 'user'];
     if (!allowed.includes(targetType) || !UUID.test(String(targetId || ''))) {
       return res.status(400).json({ error: 'Invalid report target' });
     }
@@ -522,9 +649,13 @@ export const submitReport = async (req, res, next) => {
     const targetSql = {
       post: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM posts WHERE id = $1`,
       discussion: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM discussions WHERE id = $1`,
-      contribution: `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId"
+      post_reply: `SELECT c.author_id::text AS "authorId", p.circle_id::text AS "circleId"
+                 FROM visible_post_replies c JOIN posts p ON p.id = c.post_id WHERE c.id = $1`,
+    knowledge_comment: `SELECT c.author_id::text AS "authorId", COALESCE(a.circle_id, a.origin_circle_id)::text AS "circleId"
+                        FROM visible_knowledge_comments c JOIN knowledge_articles a ON a.id = c.article_id WHERE c.id = $1`,
+    contribution: `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId"
                      FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id
-                     WHERE dc.id = $1`,
+                     WHERE dc.id = $1 AND dc.status = 'active'`,
       knowledge: `SELECT author_id::text AS "authorId",
                          COALESCE(circle_id, origin_circle_id)::text AS "circleId"
                   FROM knowledge_articles WHERE id = $1`,
@@ -534,7 +665,7 @@ export const submitReport = async (req, res, next) => {
     const targetResult = await query(targetSql, [targetId]);
     const target = targetResult.rows[0];
     if (!target) return res.status(404).json({ error: 'Report target not found' });
-    if (['post', 'discussion', 'contribution', 'knowledge'].includes(targetType) && target.authorId === req.user.id) {
+    if (['post', 'discussion', 'contribution', 'post_reply', 'knowledge_comment', 'knowledge'].includes(targetType) && target.authorId === req.user.id) {
       return res.status(400).json({ error: 'You cannot report your own content' });
     }
     if (target.circleId) {
@@ -557,3 +688,10 @@ export const submitReport = async (req, res, next) => {
     next(err);
   }
 };
+
+export async function mediaControls(req, res) {
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Admin access required' });
+  const update = req.method === 'PATCH';
+  if (update && !req.body?.mode) return res.status(400).json({ error: 'Choose a media mode.' });
+  res.set('Cache-Control', 'no-store').json(await mediaUsage(update ? req.body.mode : undefined));
+}

@@ -1,4 +1,4 @@
-import React from 'react';
+import MediaImage from './MediaImage';
 
 const COLOR_MAP = {
   purple: 'bg-[#8a62d5]',
@@ -18,7 +18,7 @@ export default function Avatar({
 }) {
   if (src) {
     return (
-      <img
+      <MediaImage
         src={src}
         alt={initials}
         className={`${size} rounded-full object-cover shrink-0 select-none shadow-2xs ${className}`}

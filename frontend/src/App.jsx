@@ -1,3 +1,5 @@
+import { usePageScroll } from './hooks/usePageHistory'
+import PostReaderView from './views/PostReaderView'
 import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
@@ -17,8 +19,9 @@ import VerifyEmailPage from './views/auth/VerifyEmailPage'
 
 // App views (previewable during 120s guest session or authenticated)
 import DiscoverView from './views/DiscoverView'
-import KnowledgeView from './views/KnowledgeView'
+import StudioDraftsView from './views/StudioDraftsView'
 import KnowledgeStudioView from './views/KnowledgeStudioView'
+import SettingsView from './views/SettingsView'
 import KnowledgeReaderView from './views/KnowledgeReaderView'
 import DiscussionReaderView from './views/DiscussionReaderView'
 import CirclesView from './views/CirclesView'
@@ -31,17 +34,24 @@ import LibraryView from './views/LibraryView'
 import ActivityView from './views/ActivityView'
 import MessagesView from './views/MessagesView'
 import AdminView from './views/AdminView'
+import DashboardView from './views/DashboardView'
+
+function PageScroll() {
+  usePageScroll()
+  return null
+}
 
 export default function App() {
   const dispatch = useDispatch()
 
-  // On mount, attempt to restore session from stored JWT
+  // On mount, attempt to restore session from the HttpOnly session cookie
   useEffect(() => {
     dispatch(checkAuth())
   }, [dispatch])
 
   return (
     <BrowserRouter>
+      <PageScroll />
       <Routes>
         {/* Public landing & auth flows */}
         <Route path="/" element={<LandingPage />} />
@@ -55,10 +65,15 @@ export default function App() {
         <Route element={<AppLayout />}>
           {/* Public Preview & Authenticated Routes */}
           <Route path="/app" element={<DiscoverView />} />
+          <Route path="/posts/:postId" element={<PostReaderView />} />
           <Route path="/discover" element={<DiscoverView />} />
-          <Route path="/knowledge" element={<KnowledgeView />} />
+          <Route path="/knowledge" element={<Navigate to="/app" replace />} />
           <Route path="/knowledge/:articleId" element={<KnowledgeReaderView />} />
           <Route path="/discussions/:discussionId" element={<DiscussionReaderView />} />
+          <Route
+            path="/knowledge/studio/drafts"
+            element={<ProtectedRoute><StudioDraftsView /></ProtectedRoute>}
+          />
           <Route
             path="/knowledge/studio/:draftId"
             element={
@@ -80,6 +95,7 @@ export default function App() {
           <Route path="/people" element={<PeopleView />} />
           <Route path="/people-companies" element={<Navigate to="/people" replace />} />
           <Route path="/profile/:username" element={<ProfileView />} />
+          <Route path="/settings" element={<ProtectedRoute><SettingsView /></ProtectedRoute>} />
           <Route path="/profile" element={<ProfileView />} />
 
           {/* Strictly Protected Routes (Require active user session) */}
@@ -105,6 +121,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <MessagesView />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardView />
               </ProtectedRoute>
             }
           />

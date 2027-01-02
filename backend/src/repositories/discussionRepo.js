@@ -1,3 +1,4 @@
+import { notifyComment, notifyReaction } from './notificationRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, authorizeCircleContentSql } from './contentAccess.js';
 
@@ -37,16 +38,20 @@ const getDiscussionRow = async (discussionId, viewerId, { lock = false, client =
   const execute = client ? client.query.bind(client) : query;
   const result = await execute(
     `SELECT ${discussionColumns},
-            (SELECT COUNT(*)::int FROM discussion_votes dv
+            (SELECT COALESCE(SUM(dv.direction), 0)::int FROM discussion_votes dv
              WHERE dv.discussion_id = d.id) AS votes,
             (SELECT COUNT(*)::int FROM discussion_contributions dc
              WHERE dc.discussion_id = d.id AND dc.status = 'active') AS "commentsCount",
             (SELECT COUNT(DISTINCT dc.author_id)::int FROM discussion_contributions dc
              WHERE dc.discussion_id = d.id AND dc.status = 'active') AS "contributorsCount",
-            EXISTS (
-              SELECT 1 FROM discussion_votes dv
+            COALESCE((
+              SELECT dv.direction FROM discussion_votes dv
               WHERE dv.discussion_id = d.id AND dv.user_id = $2
-            ) AS "viewerVoted"
+            ), 0) AS "viewerVote",
+            EXISTS (
+              SELECT 1 FROM saves s
+              WHERE s.item_type = 'discussion' AND s.item_id = d.id AND s.user_id = $2
+            ) AS "isSaved"
      FROM discussions d
      JOIN users u ON u.id = d.author_id
      LEFT JOIN circles c ON c.id = d.circle_id
@@ -58,16 +63,17 @@ const getDiscussionRow = async (discussionId, viewerId, { lock = false, client =
   return result.rows[0] ?? null;
 };
 
-const loadContributions = async (discussionId, client = null) => {
+const loadContributions = async (discussionId, client = null, viewerId = null) => {
   const execute = client ? client.query.bind(client) : query;
   const result = await execute(
     `SELECT ${contributionColumns}, u.avatar AS "authorAvatar",
-            u.username AS "authorUsername"
+            u.username AS "authorUsername", COALESCE(cv.direction, 0) AS "viewerVote"
      FROM discussion_contributions dc
      JOIN users u ON u.id = dc.author_id
+     LEFT JOIN discussion_contribution_votes cv ON cv.contribution_id = dc.id AND cv.user_id = $2
      WHERE dc.discussion_id = $1 AND dc.status = 'active'
      ORDER BY dc.created_at ASC, dc.id ASC`,
-    [discussionId]
+    [discussionId, viewerId]
   );
   return result.rows;
 };
@@ -104,16 +110,20 @@ export const getDiscussions = async ({
   params.push(limit, offset);
   const result = await query(
     `SELECT ${discussionColumns},
-            (SELECT COUNT(*)::int FROM discussion_votes dv
+            (SELECT COALESCE(SUM(dv.direction), 0)::int FROM discussion_votes dv
              WHERE dv.discussion_id = d.id) AS votes,
             (SELECT COUNT(*)::int FROM discussion_contributions dc
              WHERE dc.discussion_id = d.id AND dc.status = 'active') AS "commentsCount",
             (SELECT COUNT(DISTINCT dc.author_id)::int FROM discussion_contributions dc
              WHERE dc.discussion_id = d.id AND dc.status = 'active') AS "contributorsCount",
-            EXISTS (
-              SELECT 1 FROM discussion_votes dv
+            COALESCE((
+              SELECT dv.direction FROM discussion_votes dv
               WHERE dv.discussion_id = d.id AND dv.user_id = $1
-            ) AS "viewerVoted"
+            ), 0) AS "viewerVote",
+            EXISTS (
+              SELECT 1 FROM saves s
+              WHERE s.item_type = 'discussion' AND s.item_id = d.id AND s.user_id = $1
+            ) AS "isSaved"
      FROM discussions d
      JOIN users u ON u.id = d.author_id
      LEFT JOIN circles c ON c.id = d.circle_id
@@ -127,8 +137,9 @@ export const getDiscussions = async ({
     voteCount: discussion.votes,
     contributionCount: discussion.commentsCount,
     contributorCount: discussion.contributorsCount,
-    viewerVote: discussion.viewerVoted ? 1 : 0,
-    hasUpvoted: Boolean(discussion.viewerVoted),
+    hasUpvoted: discussion.viewerVote === 1,
+    isSaved: Boolean(discussion.isSaved),
+    saved: Boolean(discussion.isSaved),
   }));
 };
 
@@ -136,7 +147,7 @@ export const getDiscussionDetail = async (discussionId, viewerId) => {
   const discussion = await getDiscussionRow(discussionId, viewerId);
   if (!discussion) return null;
   const [contributions, originPostResult] = await Promise.all([
-    loadContributions(discussionId),
+    loadContributions(discussionId, null, viewerId),
     discussion.originPostId
       ? query(
         `SELECT p.id::text AS "id", p.title, p.body,
@@ -156,8 +167,9 @@ export const getDiscussionDetail = async (discussionId, viewerId) => {
       ...discussion,
       contributionCount,
       contributorCount,
-      viewerVote: discussion.viewerVoted ? 1 : 0,
-      hasUpvoted: Boolean(discussion.viewerVoted),
+      hasUpvoted: discussion.viewerVote === 1,
+      isSaved: Boolean(discussion.isSaved),
+      saved: Boolean(discussion.isSaved),
       originPost: originPostResult.rows[0] ?? null,
     },
     contributions,
@@ -213,36 +225,55 @@ export const createDiscussion = async ({
   return { discussion: result.rows[0] };
 };
 
-export const toggleDiscussionVote = async (discussionId, userId) => {
-  if (!await getDiscussionRow(discussionId, userId)) return null;
+export const toggleDiscussionVote = async (discussionId, userId, direction = 1, contributionId = null) => {
+  if (![1, -1].includes(direction) || (contributionId !== null && !isUuid(contributionId))) return null;
   return withTransaction(async (client) => {
-    await client.query('SELECT id FROM discussions WHERE id = $1 FOR UPDATE', [discussionId]);
+    const discussion = await getDiscussionRow(discussionId, userId, { client, lock: true });
+    if (!discussion) return null;
+
+    let recipientId = discussion.authorId;
+    let subject = 'discussion';
+    if (contributionId) {
+      const target = await client.query(
+        `SELECT author_id, parent_contribution_id FROM discussion_contributions
+         WHERE id = $1 AND discussion_id = $2 AND status = 'active' FOR UPDATE`,
+        [contributionId, discussionId]
+      );
+      if (!target.rowCount) return null;
+      recipientId = target.rows[0].author_id;
+      subject = target.rows[0].parent_contribution_id ? 'reply' : 'comment';
+    }
+
+    // Only these fixed identifiers enter the SQL. The locked parent serializes toggles.
+    const [table, key, target] = contributionId
+      ? ['discussion_contribution_votes', 'contribution_id', 'discussion_contributions']
+      : ['discussion_votes', 'discussion_id', 'discussions'];
+    const id = contributionId ?? discussionId;
+    const params = [id, userId, direction];
     const removed = await client.query(
-      'DELETE FROM discussion_votes WHERE discussion_id = $1 AND user_id = $2 RETURNING discussion_id',
-      [discussionId, userId]
+      `DELETE FROM ${table} WHERE ${key} = $1 AND user_id = $2 AND direction = $3`,
+      params
     );
-    const hasUpvoted = removed.rowCount === 0;
-    if (hasUpvoted) {
+    if (!removed.rowCount) {
       await client.query(
-        'INSERT INTO discussion_votes (discussion_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [discussionId, userId]
+        `INSERT INTO ${table} (${key}, user_id, direction) VALUES ($1, $2, $3)
+         ON CONFLICT (${key}, user_id) DO UPDATE SET direction = EXCLUDED.direction`,
+        params
       );
     }
-    const countResult = await client.query(
-      'SELECT COUNT(*)::int AS count FROM discussion_votes WHERE discussion_id = $1',
-      [discussionId]
+    const result = await client.query(
+      `UPDATE ${target}
+       SET votes = (SELECT COALESCE(SUM(direction), 0) FROM ${table} WHERE ${key} = $1)
+       WHERE id = $1 RETURNING votes`,
+      [id]
     );
-    await client.query(
-      'UPDATE discussions SET votes = $2, updated_at = NOW() WHERE id = $1',
-      [discussionId, countResult.rows[0].count]
-    );
-    return {
-      votes: countResult.rows[0].count,
-      voteCount: countResult.rows[0].count,
-      viewerVote: hasUpvoted ? 1 : 0,
-      hasUpvoted,
-      voted: hasUpvoted,
-    };
+    const { votes } = result.rows[0];
+    const viewerVote = removed.rowCount ? 0 : direction;
+    const notifiedUsers = viewerVote === 1 ? await notifyReaction(client, {
+      actorId: userId, recipientId, type: 'upvote', targetType: 'discussion',
+      targetId: discussionId, commentId: contributionId, action: 'upvoted your ' + subject,
+    }) : [];
+    return { notifiedUsers, votes, voteCount: votes, viewerVote, hasUpvoted: viewerVote === 1, voted: viewerVote === 1 };
   });
 };
 
@@ -294,36 +325,10 @@ export const addDiscussionContribution = async ({
     );
     const contributionId = result.rows[0].id;
     const stats = await reconcileDiscussionCountsWithClient(client, discussionId);
-    const recipients = [...new Set([discussion.authorId, parent?.authorId].filter((id) => id && id !== user.id))];
-    if (recipients.length) {
-      await client.query(
-        `INSERT INTO notifications (
-           recipient_id, actor_id, actor_name, actor_initials, actor_color,
-           type, title, target_type, target_id
-         )
-         SELECT recipient.id, $2, $3, $4, $5, 'contribution',
-                CASE WHEN $6::uuid IS NOT NULL AND recipient.id = $6::uuid
-                  THEN 'replied to your contribution on "' || COALESCE(NULLIF($7, ''), 'a discussion') || '"'
-                  WHEN $6::uuid IS NOT NULL
-                  THEN 'replied to a contribution on "' || COALESCE(NULLIF($7, ''), 'a discussion') || '"'
-                  ELSE 'contributed to your discussion "' || COALESCE(NULLIF($7, ''), 'Untitled discussion') || '"'
-                END,
-                'discussion', $8
-         FROM users recipient
-         WHERE recipient.id = ANY($1::uuid[])
-           AND recipient.notification_preferences->>'replies' IS DISTINCT FROM 'false'`,
-        [
-          recipients,
-          user.id,
-          user.displayName,
-          user.initials,
-          user.avatarColor,
-          parent?.authorId ?? null,
-          discussion.title,
-          discussionId,
-        ]
-      );
-    }
+    const notifiedUsers = await notifyComment(client, {
+      actorId: user.id, targetType: 'discussion', targetId: discussionId, commentId: contributionId,
+      rootAuthorId: discussion.authorId, parentAuthorId: parent?.authorId,
+    });
     const contributionResult = await client.query(
       `SELECT ${contributionColumns}, u.avatar AS "authorAvatar",
               u.username AS "authorUsername"
@@ -332,12 +337,13 @@ export const addDiscussionContribution = async ({
       [contributionId]
     );
     return {
+      notifiedUsers,
       contribution: contributionResult.rows[0],
       ...stats,
     };
   });
 
-const reconcileDiscussionCountsWithClient = async (client, discussionId) => {
+export const reconcileDiscussionCountsWithClient = async (client, discussionId) => {
   const result = await client.query(
     `SELECT COUNT(*)::int AS contributions,
             COUNT(DISTINCT author_id)::int AS contributors
@@ -419,10 +425,11 @@ export const updateDiscussionContribution = async ({
   }
   const updated = await query(
     `SELECT ${contributionColumns}, u.avatar AS "authorAvatar",
-            u.username AS "authorUsername"
+            u.username AS "authorUsername", COALESCE(cv.direction, 0) AS "viewerVote"
      FROM discussion_contributions dc JOIN users u ON u.id = dc.author_id
+     LEFT JOIN discussion_contribution_votes cv ON cv.contribution_id = dc.id AND cv.user_id = $2
      WHERE dc.id = $1`,
-    [result.rows[0].id]
+    [result.rows[0].id, userId]
   );
   return { contribution: updated.rows[0] };
 };

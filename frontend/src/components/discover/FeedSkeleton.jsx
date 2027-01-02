@@ -47,13 +47,22 @@ export function FeedPostSkeleton() {
   );
 }
 
-export function FeedSkeleton({ count = 3 }) {
+export function FeedSkeleton({ count = 3, className = '' }) {
   return (
-    <div role="status" aria-label="Loading feed">
+    <div role="status" aria-label="Loading feed" className={className}>
       {Array.from({ length: count }).map((_, idx) => (
         <FeedPostSkeleton key={idx} />
       ))}
     </div>
+  );
+}
+
+export function ResponsiveFeedSkeleton({ grid }) {
+  return (
+    <FeedSkeleton
+      count={grid ? 3 : 1}
+      className={grid ? 'lantern-grid feed-loading-grid' : 'lantern-feed mx-auto'}
+    />
   );
 }
 

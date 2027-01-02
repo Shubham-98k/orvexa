@@ -2,13 +2,23 @@ import { useState } from 'react';
 import { ExternalLink, Flag, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+const routes = { post_reply: 'posts', knowledge_comment: 'knowledge', contribution: 'discussions' };
+
 const getTargetLink = (report) => {
-  const targetId = ['contribution', 'message'].includes(report.targetType)
+  const route = routes[report.targetType];
+  if (route) {
+    if (!report.targetParentId) return null;
+    return {
+      to: `/${route}/${report.targetParentId}#comment-${report.targetId}`,
+      label: 'Open reported comment',
+    };
+  }
+  const targetId = report.targetType === 'message'
     ? report.targetParentId
     : report.targetId;
   if (!targetId) return null;
 
-  if (report.targetType === 'discussion' || report.targetType === 'contribution') {
+  if (report.targetType === 'discussion') {
     return { to: `/discussions/${targetId}`, label: 'Open original discussion' };
   }
   if (report.targetType === 'message') {
@@ -29,7 +39,7 @@ export default function ReportModerationCard({ report, busy = false, onOpenPost,
   const [submitting, setSubmitting] = useState(false);
   const targetLink = getTargetLink(report);
   const canModerate = ['pending', 'in_review'].includes(report.status);
-  const canRemove = ['post', 'discussion', 'contribution', 'knowledge', 'message'].includes(report.targetType);
+  const canRemove = Boolean(routes[report.targetType]) || ['post', 'discussion', 'knowledge', 'message'].includes(report.targetType);
   const actionBusy = busy || submitting;
 
   const confirmAction = async () => {
@@ -56,7 +66,7 @@ export default function ReportModerationCard({ report, busy = false, onOpenPost,
           <div className="flex flex-wrap items-center gap-2">
             <Flag className="h-4 w-4 text-red-500" />
             <span className="text-sm font-bold text-[#17213f] dark:text-white">
-              {report.targetType === 'knowledge' ? 'Knowledge article' : report.targetType} report
+              {report.targetType === 'knowledge' ? 'Knowledge article' : report.targetType.replaceAll('_', ' ')} report
             </span>
             <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
               {report.status.replaceAll('_', ' ')}
@@ -86,6 +96,9 @@ export default function ReportModerationCard({ report, busy = false, onOpenPost,
           ) : targetLink ? (
             <Link
               to={targetLink.to}
+              target={routes[report.targetType] ? '_blank' : undefined}
+              rel="noopener noreferrer"
+
               className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800 dark:text-indigo-300 dark:hover:text-indigo-200"
             >
               {targetLink.label} <ExternalLink className="h-3.5 w-3.5" />

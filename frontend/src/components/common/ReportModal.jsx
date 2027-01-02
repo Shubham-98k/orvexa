@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Flag, X } from 'lucide-react';
 import { apiPost } from '../../api/client';
 
@@ -46,14 +46,17 @@ export default function ReportModal({ targetType, targetId, circleId, onClose })
 
   return (
     <div
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#17213f]/50 p-4 backdrop-blur-xs"
+      onClick={e => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-[#17213f]/50 p-4 backdrop-blur-xs"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="report-modal-title"
-        className="w-full max-w-md rounded-2xl border border-[#e9e9ed] bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+        className="max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-2xl border border-[#e9e9ed] bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">

@@ -1,3 +1,20 @@
+import { apiPatch, apiRequest } from '../api/client';
+
+export const objectMediaEnabled = (import.meta.env.DEV && import.meta.env.MODE === 'development') ||
+  (import.meta.env.MODE === 'staging' && import.meta.env.VITE_R2_MEDIA === 'true');
+
+export async function uploadProfilePhoto(file) {
+  const { url } = await uploadOriginal(file, '/media/avatar');
+  if (!url?.startsWith('/media/avatar/')) throw new Error('Profile photo storage is unavailable.');
+  return apiPatch('/users/me', { avatar: url });
+}
+
+export function uploadOriginal(file, endpoint) {
+  if (!SUPPORTED_IMAGE_TYPES.has(file.type)) throw new Error('Choose a JPG, PNG, or WebP image.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Choose a photo under 8 MiB.');
+  return apiRequest(endpoint, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+}
+
 const SUPPORTED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
@@ -7,9 +24,14 @@ const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
-export const compressImageFile = async (file, { maxDimension = 1600, maxBytes = 1_500_000 } = {}) => {
+export const prepareImageFile = async (file, { kind = 'content', circleId, maxDimension = 1600, maxBytes = 1_500_000 } = {}) => {
   if (!file || !SUPPORTED_IMAGE_TYPES.has(file.type)) {
     throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+
+  if (objectMediaEnabled) {
+    const query = circleId ? '?circleId=' + encodeURIComponent(circleId) : '';
+    return (await uploadOriginal(file, '/media/' + kind + query)).url;
   }
 
   const bitmap = await createImageBitmap(file);

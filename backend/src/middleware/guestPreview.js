@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 
-const GUEST_SECRET = process.env.JWT_SECRET || 'orvexa_jwt_dev_secret_key_8932478';
+import { secret as GUEST_SECRET } from '../config/security.js';
 
 /**
  * Gets configured preview duration in seconds.
@@ -34,7 +34,7 @@ export const issueGuestPreviewToken = (existingCreatedAt = null) => {
 
 /**
  * Validates guest preview session or authenticated user.
- * If user is logged in (via Bearer token), bypasses guest limitation.
+ * If user is logged in, bypasses guest limitation.
  * If user is unauthenticated, checks guest preview token header:
  * 'X-Guest-Preview-Token'. If missing, auto-issues one in header.
  * If expired (> GUEST_PREVIEW_SECONDS from createdAt), rejects with 403 GUEST_PREVIEW_EXPIRED.

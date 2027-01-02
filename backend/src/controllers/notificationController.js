@@ -16,20 +16,10 @@ const defaultPreferences = {
   mentions: true,
 };
 
-const getExcludedTypes = (preferences) => {
-  const excludedTypes = [];
-  if (preferences.replies === false) excludedTypes.push('comment', 'contribution');
-  if (preferences.likes === false) excludedTypes.push('like');
-  if (preferences.follows === false) excludedTypes.push('follow', 'circle_join');
-  if (preferences.mentions === false) excludedTypes.push('mention');
-  return excludedTypes;
-};
-
 export const getNotifications = async (req, res, next) => {
   try {
-    const preferences = await getUserNotificationPreferences(req.user.id) ?? defaultPreferences;
     const [notifications, unreadCount] = await Promise.all([
-      getNotificationsForUser(req.user.id, getExcludedTypes(preferences)),
+      getNotificationsForUser(req.user.id),
       countUnreadNotifications(req.user.id),
     ]);
 

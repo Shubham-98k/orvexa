@@ -1,5 +1,7 @@
-import { useState, useRef, useEffect, useContext } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import MediaBody from '../common/MediaBody';
+import MediaImage from '../common/MediaImage';
+import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Send,
   Heart,
@@ -11,17 +13,18 @@ import {
   ExternalLink,
   Edit3,
   Trash2,
+  Pin,
+  PinOff,
+  CircleMinus,
   GitBranch,
   Sparkles,
   X,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
 import Avatar from '../common/Avatar';
 import ReportModal from '../common/ReportModal';
 import InlinePostComments from './InlinePostComments';
 import { apiGet, apiPost } from '../../api/client';
-import { useAuth } from '../../hooks/useAuth';
 import FeedLayoutContext from '../../context/FeedLayoutContext';
 
 function formatRelativeShort(dateInput) {
@@ -57,125 +60,64 @@ function formatNumber(num) {
 }
 
 const TYPE_BADGE_STYLES = {
-  post: {
-    label: 'Post',
-    bg: '#fff3eb',
-    color: '#c65d59',
-    darkBg: 'rgba(230, 108, 104, 0.16)',
-    darkColor: '#fda4af',
-  },
-  discussion: {
-    label: 'Discussion',
-    bg: '#f5f3ff',
-    color: '#6d28d9',
-    darkBg: 'rgba(124, 58, 237, 0.18)',
-    darkColor: '#c4b5fd',
-  },
-  knowledge: {
-    label: 'Knowledge',
-    bg: '#ecfdf5',
-    color: '#047857',
-    darkBg: 'rgba(16, 185, 129, 0.16)',
-    darkColor: '#6ee7b7',
-  },
+  post: { label: 'Post' },
+  discussion: { label: 'Discussion' },
+  knowledge: { label: 'Knowledge' },
 };
 
 // Instagram-style Modal Component for Posts in Grid Layout
-function PostModal({
+export function PostModal({
   post,
   isOpen,
   onClose,
   onLike,
   onSave,
-  onComment,
-  onShare,
-  onStartEdit,
-  onStartDelete,
-  onStartConvert,
-  onSynthesizeKnowledge,
-  isOwner,
-  user,
-  navigate,
+  openAtComments = false,
+  onReplyAdded,
 }) {
   const [expandedBody, setExpandedBody] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
   const [errorImageUrl, setErrorImageUrl] = useState('');
   const [replies, setReplies] = useState(null);
   const [loadingReplies, setLoadingReplies] = useState(false);
-  const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
-  const [override, setOverride] = useState(null);
-  const [commentText, setCommentText] = useState('');
-  const [submitting, setSubmitting] = useState(false);
 
-  const activeOverride = override?.id === post.id ? override : null;
-  const likes = activeOverride?.likes ?? (post.likeCount || 0);
-  const liked = activeOverride?.liked ?? Boolean(post.hasLiked || post.isLiked);
-  const saved = activeOverride?.saved ?? Boolean(post.isSaved || post.saved);
-  const commentCount = activeOverride?.commentCount ?? (replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0);
+  const likes = post.likeCount || 0;
+  const liked = Boolean(post.hasLiked || post.isLiked);
+  const saved = Boolean(post.isSaved || post.saved);
+  const commentCount = replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0;
 
   useEffect(() => {
-    if (isOpen) {
-      // Prevent body scroll when modal is open
-      document.body.style.overflow = 'hidden';
-      // Load comments when modal opens
-      if (replies === null) {
-        loadReplies();
-      }
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isOpen]);
-
-  const loadReplies = async () => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    let active = true;
     setLoadingReplies(true);
-    try {
-      const res = await apiGet(`/posts/${post.id}`);
-      const fetchedReplies = res?.replies || [];
-      setReplies(fetchedReplies);
-      if (res?.post) {
-        setOverride({
-          id: post.id,
-          likes: res.post.likeCount ?? likes,
-          liked: Boolean(res.post.hasLiked ?? res.post.isLiked),
-          saved: Boolean(res.post.saved ?? res.post.isSaved),
-          commentCount: fetchedReplies.length,
-        });
-      }
-    } catch {
-      setReplies((prev) => prev || []);
-    } finally {
-      setLoadingReplies(false);
-    }
+    apiGet(`/posts/${post.id}`)
+      .then(res => { if (active) setReplies(res?.replies || []); })
+      .catch(() => { if (active) setReplies([]); })
+      .finally(() => { if (active) setLoadingReplies(false); });
+    return () => {
+      active = false;
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen, post.id]);
+
+  const scrollToComments = () => {
+    commentsContainerRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   };
 
+  const repliesReady = replies !== null;
+  useLayoutEffect(() => {
+    if (isOpen && openAtComments) scrollToComments();
+  }, [isOpen, openAtComments, repliesReady]);
+
   const handleLike = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/like`, {});
-      const nextLiked = Boolean(res.hasLiked ?? res.isLiked);
-      setOverride({ id: post.id, likes: res.likeCount, liked: nextLiked, saved, commentCount });
-      onLike?.();
-    } catch {
-      setOverride({
-        id: post.id,
-        likes: liked ? Math.max(0, likes - 1) : likes + 1,
-        liked: !liked,
-        saved,
-        commentCount,
-      });
-    }
+    onLike?.();
   };
 
   const handleSave = async () => {
-    try {
-      const res = await apiPost(`/posts/${post.id}/save`, {});
-      const nextSaved = Boolean(res.saved);
-      setOverride({ id: post.id, likes, liked, saved: nextSaved, commentCount });
-      onSave?.();
-    } catch {
-      setOverride({ id: post.id, likes, liked, saved: !saved, commentCount });
-    }
+    onSave?.();
   };
 
   const handleShareClick = (e) => {
@@ -186,38 +128,9 @@ function PostModal({
     }
   };
 
-  const handleSubmitComment = async (e) => {
-    e.preventDefault();
-    const trimmed = commentText.trim();
-    if (!trimmed) return;
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-
-    try {
-      setSubmitting(true);
-      const res = await apiPost(`/posts/${post.id}/replies`, {
-        body: trimmed,
-      });
-      if (res?.reply) {
-        setReplies((prev) => [...(prev || []), res.reply]);
-        const updatedCount = (replies?.length || 0) + 1;
-        setOverride({ id: post.id, likes, liked, saved, commentCount: updatedCount });
-        setCommentText('');
-      }
-    } catch (err) {
-      console.error('Failed to add comment:', err);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const hasLongBody = typeof post.body === 'string' && post.body.trim().length > 110;
   const profileHref = post.authorUsername ? `/profile/${post.authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[post.targetType || 'post'] || TYPE_BADGE_STYLES.post;
-  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-  const relativeShort = formatRelativeShort(post.createdAt);
   const relativeAgo = formatRelativeAgo(post.createdAt);
   const imgLoaded = Boolean(post.imageUrl) && loadedImageUrl === post.imageUrl;
   const imgError = Boolean(post.imageUrl) && errorImageUrl === post.imageUrl;
@@ -238,15 +151,22 @@ function PostModal({
       <div className="relative flex flex-col md:flex-row h-[min(90vh,760px)] w-full max-w-6xl overflow-hidden rounded-xl" style={{ backgroundColor: 'var(--surface)' }}>
         {/* Left Side - Post Media */}
         {post.imageUrl && !imgError && (
-          <div className="relative w-full md:flex-[0_0_58%] h-[38vh] md:h-full shrink-0" style={{ backgroundColor: 'var(--surface-2)' }}>
+          <div className="relative w-full md:flex-[0_0_58%] h-[38vh] md:h-full shrink-0 overflow-hidden" style={{ backgroundColor: 'var(--surface-2)' }}>
             {!imgLoaded && <div className="absolute inset-0 lantern-skeleton" />}
-            <img
+            <MediaImage
+              src={post.imageUrl}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              className={`absolute inset-0 w-full h-full object-cover blur-2xl scale-110 transition-opacity duration-300 ${imgLoaded ? 'opacity-70' : 'opacity-0'}`}
+            />
+            <MediaImage
               src={post.imageUrl}
               alt={post.title || post.authorName}
               loading="lazy"
               onLoad={() => setLoadedImageUrl(post.imageUrl)}
               onError={() => setErrorImageUrl(post.imageUrl)}
-              className={`w-full h-full object-contain transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
+              className={`relative z-[1] w-full h-full object-contain transition-opacity duration-300 ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
             />
             {post.badgeLabel && (
               <span className="absolute right-3 bottom-3 z-10 px-2 py-1 rounded text-[11px] font-semibold" style={{ backgroundColor: 'rgba(0,0,0,0.7)', color: '#fff' }}>
@@ -257,7 +177,7 @@ function PostModal({
         )}
 
         {/* Right Side - Post Details and Comments */}
-        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto flex flex-col md:flex-[0_0_42%]">
+        <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain flex flex-col md:flex-[0_0_42%]">
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b sticky top-0 z-10" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-3 min-w-0">
@@ -295,15 +215,11 @@ function PostModal({
             </div>
 
             <div className="flex items-center gap-2">
-              <span
-                className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
-                style={{
-                  backgroundColor: isDark ? typeBadge.darkBg : typeBadge.bg,
-                  color: isDark ? typeBadge.darkColor : typeBadge.color,
-                }}
+              {typeBadge.label.toLowerCase() !== "post" && <span
+                className={`lantern-type-badge lantern-type-badge--${typeBadge.label.toLowerCase()}`}
               >
                 {typeBadge.label}
-              </span>
+              </span>}
               <button
                 type="button"
                 onClick={onClose}
@@ -317,208 +233,120 @@ function PostModal({
           </div>
 
           {/* Post Content */}
-          <div className="flex-1 p-4 space-y-4">
-            {/* Title */}
-            {post.title && (
-              <h2 className="text-xl font-bold leading-tight" style={{ color: 'var(--ink)' }}>
-                {post.title}
-              </h2>
-            )}
-
-            {/* Body */}
-            {post.body && (
-              <p className={`leading-relaxed whitespace-pre-line ${expandedBody ? '' : 'line-clamp-3'}`} style={{ color: 'var(--ink-2)', fontSize: '15px' }}>
-                {post.body}
-              </p>
-            )}
-
-            {hasLongBody && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setExpandedBody((prev) => !prev);
-                }}
-                className="text-sm font-semibold cursor-pointer inline-flex items-center gap-1"
-                style={{ color: 'var(--accent)' }}
-              >
-                {expandedBody ? 'Show less' : 'Show more'}
-              </button>
-            )}
-
-            {/* Circle Badge */}
-            {post.circleName && (
-              <Link
-                to={`/circles/${encodeURIComponent(post.circleId || post.circleSlug)}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <span>{post.circleName}</span>
-              </Link>
-            )}
-
-            {/* Action Bar */}
-            <div className="flex items-center gap-1 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
-              <button
-                type="button"
-                onClick={handleShareClick}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors"
-                style={{ color: 'var(--ink-2)' }}
-                aria-label="Share"
-              >
-                <Send className="w-5.5 h-5.5" strokeWidth={1.7} />
-                <span className="text-sm font-medium">Share</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLike}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${liked ? 'is-on' : ''}`}
-                style={{ color: liked ? 'var(--accent)' : 'var(--ink-2)' }}
-                aria-label={`${likes} likes`}
-              >
-                <Heart
-                  className="w-5.5 h-5.5"
-                  strokeWidth={1.7}
-                  fill={liked ? 'currentColor' : 'none'}
-                />
-                <span className="text-sm font-medium tabular-nums">{formatNumber(likes)}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onComment}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors"
-                style={{ color: 'var(--ink-2)', backgroundColor: 'var(--accent-soft)' }}
-                aria-label={`${commentCount} comments`}
-              >
-                <MessageCircle
-                  className="w-5.5 h-5.5"
-                  strokeWidth={1.7}
-                  fill="currentColor"
-                />
-                <span className="text-sm font-medium tabular-nums">{formatNumber(commentCount)}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSave}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${saved ? 'is-on' : ''}`}
-                style={{ color: saved ? 'var(--accent)' : 'var(--ink-2)' }}
-                aria-label={saved ? 'Saved to library' : 'Save to library'}
-              >
-                <Bookmark
-                  className="w-5.5 h-5.5"
-                  strokeWidth={1.7}
-                  fill={saved ? 'currentColor' : 'none'}
-                />
-                <span className="text-sm font-medium">{saved ? 'Saved' : 'Save'}</span>
-              </button>
-            </div>
-
-            {/* Comments Section */}
-            <div ref={commentsContainerRef} className="mt-4 pt-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
-              {loadingReplies ? (
-                <div className="space-y-3 pt-2" aria-label="Loading comments">
-                  {[0, 1].map((idx) => (
-                    <div key={idx} className="flex gap-3">
-                      <div className="w-8 h-8 rounded-full lantern-skeleton shrink-0" />
-                      <div className="flex-1 space-y-1.5 rounded-xl p-3" style={{ backgroundColor: 'var(--surface-2)' }}>
-                        <div className="h-3 w-28 rounded lantern-skeleton" />
-                        <div className="h-3 w-full rounded lantern-skeleton" />
-                        <div className="h-3 w-2/3 rounded lantern-skeleton" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : replies?.length === 0 ? (
-                <p className="text-sm py-4 text-center" style={{ color: 'var(--muted)' }}>
-                  No comments yet. Be the first to share your thoughts!
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {replies?.map((reply) => (
-                    <div key={reply.id} className="flex gap-3">
-                      <Avatar
-                        src={reply.authorAvatar}
-                        initials={reply.authorInitials || reply.authorName?.slice(0, 2).toUpperCase() || 'OP'}
-                        color={reply.authorColor || 'blue'}
-                        size="w-8 h-8 text-[11px]"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="rounded-xl p-3" style={{ backgroundColor: 'var(--surface-2)' }}>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-[13px] font-bold truncate" style={{ color: 'var(--ink)' }}>
-                                  {reply.authorName || 'Orvexa Member'}
-                                </span>
-                                {Boolean(post.authorId) &&
-                                  String(reply.authorId?.id || reply.authorId) === String(post.authorId?.id || post.authorId) && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--muted)', color: '#ffffff' }}>
-                                      Author
-                                    </span>
-                                  )}
-                              </div>
-                              {reply.authorHeadline && (
-                                <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
-                                  {reply.authorHeadline}
-                                </div>
-                              )}
-                            </div>
-                            <span className="text-[11px] shrink-0" style={{ color: 'var(--muted)' }}>
-                              {formatRelativeShort(reply.createdAt)}
-                            </span>
-                          </div>
-                          <p className="mt-2 text-[13.5px] leading-relaxed whitespace-pre-line" style={{ color: 'var(--ink-2)' }}>
-                            {reply.body}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+          <div className="flex-1 p-4 space-y-4 bg-[var(--bg)]">
+            <div className="rounded-2xl p-4 space-y-4 bg-[var(--surface)] border border-[var(--border)]">
+              {/* Title */}
+              {post.title && (
+                <h2 className="text-xl font-bold leading-tight" style={{ color: 'var(--ink)' }}>
+                  {post.title}
+                </h2>
               )}
 
-              {/* Comment Composer */}
-              <form onSubmit={handleSubmitComment} className="mt-3 flex items-start gap-3">
-                <Avatar
-                  src={user?.avatar}
-                  initials={user?.initials || 'OP'}
-                  color={user?.avatarColor || 'purple'}
-                  size="w-8 h-8 text-[11px]"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 rounded-lg border px-4 py-2" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}>
-                    <input
-                      type="text"
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Add a comment..."
-                      className="flex-1 min-w-0 bg-transparent text-sm focus:outline-none"
-                      style={{ color: 'var(--ink)' }}
-                      disabled={!user}
-                    />
-                    {commentText.trim() && (
-                      <button
-                        type="submit"
-                        disabled={submitting || !commentText.trim()}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
-                        style={{ backgroundColor: 'var(--accent)' }}
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{submitting ? 'Posting' : 'Post'}</span>
-                      </button>
-                    )}
-                  </div>
-                  {!user && (
-                    <p className="text-[12px] mt-1" style={{ color: 'var(--muted)' }}>
-                      <Link to="/login" className="underline hover:no-underline" style={{ color: 'var(--accent)' }}>Sign in</Link> to comment
-                    </p>
-                  )}
-                </div>
-              </form>
+              {/* Body */}
+              {post.body && (
+                <p className={`leading-relaxed whitespace-pre-line ${expandedBody ? '' : 'line-clamp-3'}`} style={{ color: 'var(--ink-2)', fontSize: '15px' }}>
+                  <MediaBody text={post.body} cover={post.imageUrl} />
+                </p>
+              )}
+
+              {hasLongBody && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedBody((prev) => !prev);
+                  }}
+                  className="flex w-fit text-sm font-semibold cursor-pointer items-center gap-1"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  {expandedBody ? 'Show less' : 'Show more'}
+                </button>
+              )}
+
+              {/* Circle Badge */}
+              {post.circleName && (
+                <Link
+                  to={`/circles/${encodeURIComponent(post.circleId || post.circleSlug)}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span>{post.circleName}</span>
+                </Link>
+              )}
+
+              {/* Action Bar */}
+              <div className="flex items-center gap-1 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+                <button
+                  type="button"
+                  onClick={handleShareClick}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors"
+                  style={{ color: 'var(--ink-2)' }}
+                  aria-label="Share"
+                >
+                  <Send className="w-5.5 h-5.5" strokeWidth={1.7} />
+                  <span className="text-sm font-medium">Share</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleLike}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${liked ? 'is-on' : ''}`}
+                  style={{ color: liked ? 'var(--accent)' : 'var(--ink-2)' }}
+                  aria-label={`${likes} likes`}
+                >
+                  <Heart
+                    className="w-5.5 h-5.5"
+                    strokeWidth={1.7}
+                    fill={liked ? 'currentColor' : 'none'}
+                  />
+                  <span className="text-sm font-medium tabular-nums">{formatNumber(likes)}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={scrollToComments}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors"
+                  style={{ color: 'var(--ink-2)' }}
+                  aria-label={`${commentCount} comments`}
+                >
+                  <MessageCircle
+                    className="w-5.5 h-5.5"
+                    strokeWidth={1.7}
+                    fill="none"
+                  />
+                  <span className="text-sm font-medium tabular-nums">{formatNumber(commentCount)}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${saved ? 'is-on' : ''}`}
+                  style={{ color: saved ? 'var(--accent)' : 'var(--ink-2)' }}
+                  aria-label={saved ? 'Saved to library' : 'Save to library'}
+                >
+                  <Bookmark
+                    className="w-5.5 h-5.5"
+                    strokeWidth={1.7}
+                    fill={saved ? 'currentColor' : 'none'}
+                  />
+                  <span className="text-sm font-medium">{saved ? 'Saved' : 'Save'}</span>
+                </button>
+              </div>
+
+            </div>
+            {/* Comments Section */}
+            <div ref={commentsContainerRef} className="scroll-mt-20">
+              <InlinePostComments
+                post={post}
+                replies={replies || []}
+                loading={loadingReplies}
+                autoFocusTrigger={openAtComments ? 1 : 0}
+                onReplyAdded={(reply, count) => {
+                  setReplies(prev => [...(prev || []), reply]);
+                  onReplyAdded?.(reply, count ?? commentCount + 1);
+                }}
+              />
             </div>
           </div>
         </div>
@@ -542,6 +370,7 @@ export default function LanternFeedItem({
   title = '',
   body = '',
   metaSubtitle = '',
+  voteControls,
   likeCount = 0,
   isLiked = false,
   commentCount = 0,
@@ -549,7 +378,9 @@ export default function LanternFeedItem({
   commentsOpen = false,
   isSaved = false,
   isOwner = false,
+  circleActions,
   isConverted = false,
+  convertedToDiscussionId = null,
   onOpenDetail,
   onLike,
   onComment,
@@ -558,22 +389,52 @@ export default function LanternFeedItem({
   onStartEdit,
   onStartDelete,
   onStartConvert,
-  onSynthesizeKnowledge,
   inlinePanel = null,
   inlineComments = null,
+  onReplyAdded,
   authorId = null,
 }) {
   const { feedLayout } = useContext(FeedLayoutContext);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [creatingKnowledge, setCreatingKnowledge] = useState(false);
+  const [knowledgeError, setKnowledgeError] = useState('');
+  const createKnowledge = async () => {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    const collection = targetType === 'knowledge' ? 'knowledge' : `${targetType}s`;
+    setCreatingKnowledge(true);
+    setKnowledgeError('');
+    try {
+      const { draft } = await apiPost(`/${collection}/${itemId}/knowledge-drafts`, {});
+      navigate(`/knowledge/studio/${draft.id}`);
+    } catch (error) {
+      setKnowledgeError(error.message || 'Could not start a Knowledge draft.');
+    } finally {
+      setCreatingKnowledge(false);
+    }
+  };
+
   const [expandedBody, setExpandedBody] = useState(false);
+  const [isBodyTruncated, setIsBodyTruncated] = useState(false);
   const [loadedImageUrl, setLoadedImageUrl] = useState('');
   const [errorImageUrl, setErrorImageUrl] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [showModal, setShowModal] = useState(false);
+  const location = useLocation();
+  const overlay = location.state?.postOverlay;
+  const modalSection = overlay && overlay.id === itemId ? overlay.section : null;
+  function openPost(section) {
+    navigate(location.pathname + location.search + location.hash, {
+      state: { ...location.state, postOverlay: { id: itemId, section, sourceKey: location.key } },
+    });
+  }
+  const showModal = modalSection !== null;
   const menuRef = useRef(null);
+  const bodyRef = useRef(null);
 
   const imgLoaded = Boolean(imageUrl) && loadedImageUrl === imageUrl;
   const imgError = Boolean(imageUrl) && errorImageUrl === imageUrl;
@@ -613,8 +474,31 @@ export default function LanternFeedItem({
   const hasLongBody = typeof body === 'string' && body.trim().length > 110;
   const profileHref = authorUsername ? `/profile/${authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[targetType] || TYPE_BADGE_STYLES.post;
-  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const isGridLayout = feedLayout === 'grid';
+  const isGridCard = isGridLayout;
+  const isGridPost = targetType === 'post' && isGridCard;
+  const hasCardImage = Boolean(imageUrl) && !imgError;
+  const isTextOnlyGridCard = isGridCard && !hasCardImage;
+  const isEditorialCentered = isTextOnlyGridCard && (!body || !isBodyTruncated);
+
+  useEffect(() => {
+    if (!isGridCard || !body || !bodyRef.current) return undefined;
+    const element = bodyRef.current;
+    const measureOverflow = () => {
+      const truncated = element.scrollHeight > element.clientHeight + 1;
+      setIsBodyTruncated((current) => (current === truncated ? current : truncated));
+    };
+    const frame = window.requestAnimationFrame(measureOverflow);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureOverflow);
+    observer?.observe(element);
+    window.addEventListener('resize', measureOverflow);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize', measureOverflow);
+    };
+  }, [body, hasCardImage, isGridCard]);
 
   // In grid layout, posts open modal; discussions/knowledge navigate to their pages
   const handleCardClick = (e) => {
@@ -632,16 +516,26 @@ export default function LanternFeedItem({
     }
 
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      openPost('post');
     } else {
       onOpenDetail?.();
+    }
+  };
+  const handleImageClick = (e) => {
+    if (targetType === 'post') {
+      e.stopPropagation();
+      if (isGridLayout) {
+        openPost('post');
+      } else {
+        onOpenDetail?.();
+      }
     }
   };
 
   const handleShowMoreClick = (e) => {
     e.stopPropagation();
     if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
+      openPost('post');
     } else if (targetType === 'discussion') {
       navigate(`/discussions/${itemId}`);
     } else if (targetType === 'knowledge') {
@@ -653,9 +547,8 @@ export default function LanternFeedItem({
 
   const handleCommentClick = (e) => {
     e.stopPropagation();
-    if (targetType === 'post' && isGridLayout) {
-      setShowModal(true);
-      // Focus will be handled by modal
+    if (targetType === 'post') {
+      openPost('comments');
     } else {
       (onComment || onOpenDetail)?.();
     }
@@ -664,11 +557,14 @@ export default function LanternFeedItem({
   return (
     <>
       <article
-        className="lantern-post"
+        data-feed-item={itemId}
+        className={`lantern-post ${isGridCard ? 'is-grid-card group' : ''} ${
+          isTextOnlyGridCard ? 'is-text-only-card' : ''
+        } ${isEditorialCentered ? 'is-editorial-centered' : ''}`}
         onClick={handleCardClick}
-        style={isGridLayout && targetType === 'post' ? { cursor: 'pointer' } : {}}
       >
-        {/* Author Header + Type Tag + Kebab */}
+        {knowledgeError && <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">{knowledgeError}</p>}
+        {/* Author Header + Sub-row (Type Tag + Time) + Kebab */}
         <div className="lantern-post-head">
           {profileHref ? (
             <Link to={profileHref} className="shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -676,7 +572,7 @@ export default function LanternFeedItem({
                 src={authorAvatar}
                 initials={authorInitials}
                 color={authorColor}
-                size="w-8 h-8 text-[11px]"
+                size="w-9 h-9 text-[12px]"
               />
             </Link>
           ) : (
@@ -684,33 +580,36 @@ export default function LanternFeedItem({
               src={authorAvatar}
               initials={authorInitials}
               color={authorColor}
-              size="w-8 h-8 text-[11px]"
+              size="w-9 h-9 text-[12px]"
             />
           )}
 
-          {profileHref ? (
-            <Link to={profileHref} className="lantern-post-author hover:underline" onClick={(e) => e.stopPropagation()}>
-              {authorName}
-            </Link>
-          ) : (
-            <span className="lantern-post-author">{authorName}</span>
-          )}
+          <div className="min-w-0 flex-1 flex flex-col">
+            {profileHref ? (
+              <Link
+                to={profileHref}
+                className="lantern-post-author hover:underline"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {authorName}
+              </Link>
+            ) : (
+              <span className="lantern-post-author">{authorName}</span>
+            )}
 
-          <span className="lantern-post-dot">·</span>
-          <span className="lantern-post-time">{relativeShort}</span>
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+              <span
+                className={`lantern-type-badge lantern-type-badge--${typeBadge.label.toLowerCase()}`}
+              >
+                {typeBadge.label}
+              </span>
+              <span className="lantern-post-dot">·</span>
+              <span className="lantern-post-time">{relativeShort}</span>
+            </div>
+          </div>
 
-          {/* Right side: Content Type Pill + Kebab */}
-          <div className="ml-auto flex items-center gap-2">
-            <span
-              className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-wider"
-              style={{
-                backgroundColor: isDark ? typeBadge.darkBg : typeBadge.bg,
-                color: isDark ? typeBadge.darkColor : typeBadge.color,
-              }}
-            >
-              {typeBadge.label}
-            </span>
-
+          {/* Right side: Kebab */}
+          <div className="ml-auto flex items-center shrink-0">
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
@@ -781,19 +680,20 @@ export default function LanternFeedItem({
                     </button>
                   )}
 
-                  {onSynthesizeKnowledge && (
+                  {['post', 'discussion', 'knowledge'].includes(targetType) && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         setMenuOpen(false);
-                        onSynthesizeKnowledge();
+                        createKnowledge();
                       }}
+                      disabled={creatingKnowledge}
                       className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                       style={{ color: 'var(--ink)' }}
                     >
                       <Sparkles className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                      <span>Synthesize Knowledge</span>
+                      <span>{creatingKnowledge ? 'Creating draft…' : 'Create Knowledge from this'}</span>
                     </button>
                   )}
 
@@ -825,18 +725,50 @@ export default function LanternFeedItem({
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMenuOpen(false);
-                      setReportOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-                  >
-                    <Flag className="w-4 h-4" />
-                    <span>Report</span>
-                  </button>
+                  {circleActions?.onFeature && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpen(false);
+                        circleActions.onFeature();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                    >
+                      {circleActions.featured ? <PinOff size={16} /> : <Pin size={16} />}
+                      {circleActions.featured ? 'Unfeature in Circle' : 'Feature in Circle'}
+                    </button>
+                  )}
+
+                  {!circleActions?.ownContent && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpen(false);
+                        setReportOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                    >
+                      <Flag className="w-4 h-4" />
+                      <span>Report</span>
+                    </button>
+                  )}
+
+                  {circleActions?.onRemove && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuOpen(false);
+                        circleActions.onRemove();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                    >
+                      <CircleMinus size={16} />
+                      Remove from Circle
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -845,9 +777,9 @@ export default function LanternFeedItem({
 
         {/* 16:9 Media with Buffering Skeleton */}
         {imageUrl && !imgError && (
-          <div className="lantern-media" onClick={(e) => e.stopPropagation()}>
+          <div className="lantern-media" onClick={handleImageClick}>
             {!imgLoaded && <div className="lantern-media-fill lantern-skeleton" />}
-            <img
+            <MediaImage
               src={imageUrl}
               alt={title || authorName}
               loading="lazy"
@@ -864,138 +796,166 @@ export default function LanternFeedItem({
         {/* Inline Edit / Delete / Convert Panel (replaces PostModal) */}
         {inlinePanel}
 
-        {/* Title */}
-        {title && (
-          <h2 className="lantern-post-title">
+        <div className={`lantern-post-content ${isEditorialCentered ? 'is-centered' : ''}`}>
+          {/* Title */}
+          {title && (
+            <h2 className="lantern-post-title">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (targetType === 'post') {
+                    if (isGridLayout) {
+                      openPost('post');
+                    } else {
+                      setExpandedBody(true);
+                    }
+                  } else {
+                    onOpenDetail?.();
+                  }
+                }}
+                className={`cursor-pointer ${
+                  isGridCard ? 'transition-colors group-hover:text-blue-600 dark:group-hover:text-blue-400' : ''
+                }`}
+                aria-expanded={targetType === 'post' ? (isGridPost ? showModal : expandedBody) : undefined}
+              >
+                {title}
+              </button>
+            </h2>
+          )}
+
+          {/* Meta line */}
+          {!isTextOnlyGridCard && <p className="lantern-post-meta">{relativeAgo}</p>}
+
+          {/* Grid posts clamp by media type; single-column cards retain their expandable body. */}
+          {body && (
+            <p
+              ref={isGridCard ? bodyRef : null}
+              className={`lantern-post-body ${
+                isGridCard
+                  ? hasCardImage
+                    ? 'is-grid-image-clamped'
+                    : 'is-grid-text-clamped'
+                  : expandedBody
+                    ? ''
+                    : 'is-clamped'
+              }`}
+            >
+              <MediaBody text={body} cover={imageUrl} />
+            </p>
+          )}
+
+          {isGridCard && isBodyTruncated && (
+            <button
+              type="button"
+              onClick={handleShowMoreClick}
+              className="mt-1.5 flex w-fit self-start text-sm font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+              aria-haspopup={isGridPost ? 'dialog' : undefined}
+            >
+              Read more →
+            </button>
+          )}
+
+          {!isGridCard && hasLongBody && (
+            <button
+              type="button"
+              onClick={handleShowMoreClick}
+              className="mt-1.5 flex w-fit self-start text-sm font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+              aria-expanded={expandedBody}
+            >
+              {expandedBody ? 'Show less' : 'Read more →'}
+            </button>
+          )}
+        </div>
+
+        {/* Action Row */}
+        <div className="lantern-actions">
+          <div className="lantern-actions-group">
+            {voteControls ?? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onLike?.();
+                }}
+                className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
+                aria-label={`${likeCount} likes`}
+              >
+                <Heart
+                  className="w-[18px] h-[18px]"
+                  strokeWidth={1.7}
+                  fill={isLiked ? 'currentColor' : 'none'}
+                />
+                <span>{formatNumber(likeCount)}</span>
+              </button>
+            )}
+
+            {showComment && (
+              <button
+                type="button"
+                onClick={handleCommentClick}
+                className="lantern-action cursor-pointer"
+                aria-expanded={targetType === 'post' ? showModal : commentsOpen}
+                aria-label={`${commentCount} comments`}
+              >
+                <MessageCircle
+                  className="w-[18px] h-[18px]"
+                  strokeWidth={1.7}
+                  fill="none"
+                />
+                <span>{formatNumber(commentCount)}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleShareClick}
+              className={`lantern-action cursor-pointer ${copied ? 'is-on' : ''}`}
+              aria-label="Share"
+              title={copied ? 'Link copied!' : 'Share'}
+            >
+              <Send className="w-[18px] h-[18px]" strokeWidth={1.7} />
+              {copied && <span className="text-xs">Copied</span>}
+            </button>
+          </div>
+
+          <div className="lantern-actions-group">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (targetType === 'post') {
-                  if (isGridLayout) {
-                    setShowModal(true);
-                  } else {
-                    setExpandedBody(true);
-                  }
-                } else {
-                  onOpenDetail?.();
-                }
+                onSave?.();
               }}
-              className="cursor-pointer"
-              aria-expanded={targetType === 'post' ? expandedBody : undefined}
+              className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
+              aria-label="Save to library"
+              title={isSaved ? 'Saved to library' : 'Save to library'}
             >
-              {title}
-            </button>
-          </h2>
-        )}
-
-        {/* Meta line */}
-        <p className="lantern-post-meta">{relativeAgo}</p>
-
-        {/* Body (2-line clamped with Show more toggle) */}
-        {body && (
-          <p className={`lantern-post-body ${expandedBody ? '' : 'is-clamped'}`}>
-            {body}
-          </p>
-        )}
-
-        {hasLongBody && (
-          <button
-            type="button"
-            onClick={handleShowMoreClick}
-            className="lantern-show-more cursor-pointer"
-            aria-expanded={expandedBody}
-          >
-            {expandedBody ? 'Show less' : 'Show more'}
-          </button>
-        )}
-
-        {/* Action Row (No clock icon!) */}
-        <div className="lantern-actions">
-          <button
-            type="button"
-            onClick={handleShareClick}
-            className={`lantern-action cursor-pointer ${copied ? 'is-on' : ''}`}
-            aria-label="Share"
-            title={copied ? 'Link copied!' : 'Share'}
-          >
-            <Send className="w-5 h-5" strokeWidth={1.7} />
-            {copied && <span className="text-xs">Copied</span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onLike?.();
-            }}
-            className={`lantern-action cursor-pointer ${isLiked ? 'is-on' : ''}`}
-            aria-label={`${likeCount} likes`}
-          >
-            <Heart
-              className="w-5 h-5"
-              strokeWidth={1.7}
-              fill={isLiked ? 'currentColor' : 'none'}
-            />
-            <span>{formatNumber(likeCount)}</span>
-          </button>
-
-          {showComment && (
-            <button
-              type="button"
-              onClick={handleCommentClick}
-              className={`lantern-action cursor-pointer ${commentsOpen ? 'is-on' : ''}`}
-              style={
-                commentsOpen
-                  ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent-ink)' }
-                  : undefined
-              }
-              aria-expanded={commentsOpen}
-              aria-label={`${commentCount} comments`}
-            >
-              <MessageCircle
-                className="w-5 h-5"
+              <Bookmark
+                className="w-[18px] h-[18px]"
                 strokeWidth={1.7}
-                fill={commentsOpen ? 'currentColor' : 'none'}
+                fill={isSaved ? 'currentColor' : 'none'}
               />
-              <span>{formatNumber(commentCount)}</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSave?.();
-            }}
-            className={`lantern-action cursor-pointer ${isSaved ? 'is-on' : ''}`}
-            aria-label="Save to library"
-            title={isSaved ? 'Saved to library' : 'Save to library'}
-          >
-            <Bookmark
-              className="w-5 h-5"
-              strokeWidth={1.7}
-              fill={isSaved ? 'currentColor' : 'none'}
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setReportOpen(true);
-            }}
-            className="lantern-action cursor-pointer"
-            aria-label="Report"
-            title="Report"
-          >
-            <Flag className="w-5 h-5" strokeWidth={1.7} />
-          </button>
+            {!circleActions && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReportOpen(true);
+                }}
+                className="lantern-action cursor-pointer"
+                aria-label="Report"
+                title="Report"
+              >
+                <Flag className="w-[18px] h-[18px]" strokeWidth={1.7} />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* LinkedIn-Style Inline Comments Section (only in single column) */}
-        {!isGridLayout && inlineComments}
       </article>
+      {!isGridLayout && inlineComments}
 
       {reportOpen && (
         <ReportModal
@@ -1006,8 +966,7 @@ export default function LanternFeedItem({
         />
       )}
 
-      {/* Instagram-style Modal for Posts in Grid Layout */}
-      {targetType === 'post' && isGridLayout && (
+      {targetType === 'post' && showModal && (
         <PostModal
           post={{
             id: itemId,
@@ -1029,21 +988,21 @@ export default function LanternFeedItem({
             commentCount,
             isSaved,
             isOwner,
+            convertedToDiscussionId,
             authorId,
           }}
           isOpen={showModal}
-          onClose={() => setShowModal(false)}
+          onClose={() => navigate(-1)}
           onLike={onLike}
           onSave={onSave}
-          onComment={() => {}}
+          openAtComments={modalSection === 'comments'}
+          onReplyAdded={onReplyAdded}
           onShare={handleShareClick}
           onStartEdit={onStartEdit}
           onStartDelete={onStartDelete}
           onStartConvert={onStartConvert}
-          onSynthesizeKnowledge={onSynthesizeKnowledge}
+          onSynthesizeKnowledge={createKnowledge}
           isOwner={isOwner}
-          user={user}
-          navigate={navigate}
         />
       )}
     </>

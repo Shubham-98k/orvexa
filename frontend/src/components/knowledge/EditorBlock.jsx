@@ -1,3 +1,4 @@
+import MediaImage from '../common/MediaImage';
 import { Trash2, ChevronUp, ChevronDown, Quote, Heading1, Heading2, Heading3, AlignLeft, Bookmark, AlertCircle, Code, Sparkles, Image, Upload } from 'lucide-react';
 
 const BLOCK_TYPES = [
@@ -43,8 +44,8 @@ export default function EditorBlock({
   return (
     <div id={`editor-block-${block.id}`} className="group relative border border-transparent hover:border-[#e9e9ed] dark:hover:border-slate-700 focus-within:border-[#3f5ce8]/40 rounded-2xl p-3 bg-white dark:bg-slate-900 hover:bg-[#fafafc] dark:hover:bg-slate-800/50 transition-all">
       {/* Floating block control toolbar on hover / focus */}
-      <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-between pb-2 mb-1 border-b border-[#f0f0f4] dark:border-slate-800 text-xs">
-        <div className="flex items-center gap-1">
+      <div className="min-[901px]:opacity-0 max-[901px]:flex-wrap max-[901px]:gap-2 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center justify-between pb-2 mb-1 border-b border-[#f0f0f4] dark:border-slate-800 text-xs">
+        <div className="flex max-[901px]:flex-wrap items-center gap-1">
           <select
             value={block.type}
             onChange={(e) => onChangeType(block.id, e.target.value)}
@@ -72,7 +73,7 @@ export default function EditorBlock({
           )}
         </div>
 
-        <div className="flex items-center gap-1 text-[#737b8d] dark:text-slate-400">
+        <div className="flex items-center gap-1 max-[901px]:[&>button]:p-2.5 text-[#737b8d] dark:text-slate-400">
           <button
             type="button"
             disabled={index === 0}
@@ -212,7 +213,7 @@ export default function EditorBlock({
       {block.type === 'image' && (
         <figure className="space-y-2">
           {block.content ? (
-            <img
+            <MediaImage
               src={block.content}
               alt={block.data?.caption || ''}
               className="max-h-[32rem] w-full rounded-xl object-contain"

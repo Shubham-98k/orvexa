@@ -1,18 +1,8 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
 
 export const getSocketUrl = () => new URL(API_BASE, window.location.origin).origin;
 
-export const getAuthToken = () => {
-  return localStorage.getItem('orvexa_token') || null;
-};
-
-export const setAuthToken = (token) => {
-  if (token) {
-    localStorage.setItem('orvexa_token', token);
-  } else {
-    localStorage.removeItem('orvexa_token');
-  }
-};
+localStorage.removeItem('orvexa_token');
 
 export const getGuestToken = () => {
   return localStorage.getItem('orvexa_guest_token') || null;
@@ -33,18 +23,18 @@ export const setOnGuestPreviewExpired = (handler) => {
 };
 
 export const apiRequest = async (endpoint, options = {}) => {
-  const token = getAuthToken();
   const guestToken = getGuestToken();
 
   const headers = {
     'Content-Type': 'application/json',
-    ...(token && { Authorization: `Bearer ${token}` }),
+    'X-Orvexa': '1',
     ...(guestToken && { 'X-Guest-Preview-Token': guestToken }),
     ...options.headers,
   };
 
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
+    credentials: "include",
     headers,
   });
 
@@ -64,7 +54,7 @@ export const apiRequest = async (endpoint, options = {}) => {
       }
     }
 
-    const error = new Error(data.error || `Request failed with status ${response.status}`);
+    const error = new Error(data.error || data.message || `Request failed with status ${response.status}`);
     error.status = response.status;
     error.code = data.code;
     error.data = data;
