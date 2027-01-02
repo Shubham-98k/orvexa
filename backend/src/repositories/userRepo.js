@@ -1,3 +1,4 @@
+
 import { notifyReaction } from './notificationRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, canViewProfileDetailsSql } from './contentAccess.js';
@@ -334,6 +335,55 @@ export const searchUsers = async ({ searchText, viewerId, limit, offset }) => {
      LIMIT $3 OFFSET $4`,
     [searchText, viewerId, limit, offset]
   );
+  return result.rows;
+};
+
+// People Suggestions
+export const getPeopleSuggestions = async ({ viewerId, limit = 10 }) => {
+  const result = await query(
+    `SELECT
+       u.id::text AS "id",
+       u.username,
+       u.display_name AS "displayName",
+       u.initials,
+       u.avatar_color AS "avatarColor",
+       u.avatar,
+       u.followers_count AS "followersCount",
+       'You both follow ' || mutual.display_name AS reason
+     FROM users u
+
+     JOIN LATERAL (
+       SELECT common.display_name
+       FROM user_followers candidate_follow
+       JOIN user_followers viewer_follow
+         ON viewer_follow.following_id = candidate_follow.following_id
+       JOIN users common
+         ON common.id = candidate_follow.following_id
+       WHERE candidate_follow.follower_id = u.id
+         AND viewer_follow.follower_id = $1
+         AND common.privacy_profile_visibility = 'public'
+         AND common.account_status = 'active'
+       ORDER BY common.display_name ASC
+       LIMIT 1
+     ) mutual ON TRUE
+
+     WHERE u.id <> $1
+       AND u.account_status = 'active'
+       AND u.privacy_profile_visibility = 'public'
+       AND NOT EXISTS (
+         SELECT 1
+         FROM user_followers existing_follow
+         WHERE existing_follow.follower_id = $1
+           AND existing_follow.following_id = u.id
+       )
+
+     ORDER BY
+       u.followers_count DESC,
+       u.created_at DESC
+     LIMIT $2`,
+    [viewerId, limit]
+  );
+
   return result.rows;
 };
 

@@ -1,3 +1,4 @@
+
 import { usePageState } from '../hooks/usePageHistory';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useOutletContext, useNavigate, useSearchParams } from 'react-router-dom';
@@ -50,6 +51,7 @@ export default function DiscoverView() {
     page: 1,
     hasMore: false,
   });
+
   const [loadingMore, setLoadingMore] = useState(false);
   const [dismissedError, setDismissedError] = useState(false);
   const [focusedPostId, setFocusedPostId] = usePageState('focusedPostId', null);
@@ -62,12 +64,15 @@ export default function DiscoverView() {
   const requestKey = `${activeTab}:${user?.id || 'guest'}`;
   const requestKeyRef = useRef(requestKey);
   requestKeyRef.current = requestKey;
+
   const isFollowingGuest = activeTab === 'Following' && !user;
   const loading = !isFollowingGuest && feedState.key !== requestKey;
+
   const feedItems = useMemo(
     () => (feedState.key === requestKey ? feedState.items : []),
     [feedState.key, feedState.items, requestKey]
   );
+
   const error = dismissedError ? null : feedState.error;
   const authRequired = isFollowingGuest || (feedState.key === requestKey && feedState.authRequired);
 
@@ -80,6 +85,7 @@ export default function DiscoverView() {
         setSettingsMenuOpen(false);
       }
     };
+
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
@@ -88,15 +94,20 @@ export default function DiscoverView() {
   useEffect(() => {
     const postId = searchParams.get('postId');
     if (!postId) return undefined;
+
     let active = true;
+
     apiGet(`/posts/${postId}`)
       .then((response) => {
         if (!active) return;
+
         const post = response?.post || response;
+
         if (post?.id) {
           setFocusedPostId(post.id);
           setPinnedPost({ ...post, type: 'post' });
         }
+
         setSearchParams(
           (current) => {
             const next = new URLSearchParams(current);
@@ -115,6 +126,7 @@ export default function DiscoverView() {
           }));
         }
       });
+
     return () => {
       active = false;
     };
@@ -128,6 +140,7 @@ export default function DiscoverView() {
 
   useEffect(() => {
     if (isFollowingGuest || feedState.key === requestKey) return undefined;
+
     let isMounted = true;
     const modeParam = activeTab.toLowerCase().replace(' ', '-');
     const limit = activeTab === 'Following' ? 10 : 50;
@@ -135,6 +148,7 @@ export default function DiscoverView() {
     apiGet(`/feed?filter=${modeParam}&page=1&limit=${limit}`)
       .then((res) => {
         if (!isMounted) return;
+
         setDismissedError(false);
         setFeedState({
           key: requestKey,
@@ -147,7 +161,9 @@ export default function DiscoverView() {
       })
       .catch((err) => {
         if (!isMounted) return;
+
         const isAuthErr = err.status === 401 || err.code === 'AUTHENTICATION_REQUIRED';
+
         setDismissedError(false);
         setFeedState({
           key: requestKey,
@@ -166,18 +182,29 @@ export default function DiscoverView() {
 
   const handleLoadMore = useCallback(async () => {
     if (loadingMore || !feedState.hasMore || feedState.key !== requestKey) return;
+
     const requestKeyForLoad = requestKey;
     const requestId = ++loadMoreRequestRef.current;
+
     setLoadingMore(true);
+
     const modeParam = activeTab.toLowerCase().replace(' ', '-');
     const nextPage = (feedState.page || 1) + 1;
+
     try {
       const res = await apiGet(`/feed?filter=${modeParam}&page=${nextPage}&limit=10`);
-      if (loadMoreRequestRef.current !== requestId || requestKeyRef.current !== requestKeyForLoad) return;
+
+      if (
+        loadMoreRequestRef.current !== requestId ||
+        requestKeyRef.current !== requestKeyForLoad
+      ) return;
+
       setFeedState((prev) => {
         if (prev.key !== requestKeyForLoad) return prev;
+
         const existingIds = new Set(prev.items.map((item) => item.id));
         const appended = (res?.items || []).filter((item) => !existingIds.has(item.id));
+
         return {
           ...prev,
           items: [...prev.items, ...appended],
@@ -186,7 +213,10 @@ export default function DiscoverView() {
         };
       });
     } catch (err) {
-      if (loadMoreRequestRef.current === requestId && requestKeyRef.current === requestKeyForLoad) {
+      if (
+        loadMoreRequestRef.current === requestId &&
+        requestKeyRef.current === requestKeyForLoad
+      ) {
         setFeedState((prev) => (
           prev.key === requestKeyForLoad
             ? { ...prev, error: err.message || 'Failed to load more posts' }
@@ -194,11 +224,22 @@ export default function DiscoverView() {
         ));
       }
     } finally {
-      if (loadMoreRequestRef.current === requestId && requestKeyRef.current === requestKeyForLoad) {
+      if (
+        loadMoreRequestRef.current === requestId &&
+        requestKeyRef.current === requestKeyForLoad
+      ) {
         setLoadingMore(false);
       }
     }
-  }, [activeTab, feedState.hasMore, feedState.key, feedState.page, loadingMore, requestKey, setFeedState]);
+  }, [
+    activeTab,
+    feedState.hasMore,
+    feedState.key,
+    feedState.page,
+    loadingMore,
+    requestKey,
+    setFeedState,
+  ]);
 
   const handlePostUpdated = useCallback((updatedPost) => {
     if (updatedPost?.status === 'deleted') {
@@ -206,9 +247,11 @@ export default function DiscoverView() {
         ...prev,
         items: prev.items.filter((item) => item.id !== updatedPost.id),
       }));
+
       setPinnedPost((prev) => (prev?.id === updatedPost.id ? null : prev));
       return;
     }
+
     setFeedState((prev) => ({
       ...prev,
       items: prev.items.map((feedItem) =>
@@ -222,6 +265,7 @@ export default function DiscoverView() {
       ...prev,
       items: prev.items.filter((item) => item.id !== postId),
     }));
+
     setPinnedPost((prev) => (prev?.id === postId ? null : prev));
   }, [setFeedState, setPinnedPost]);
 
@@ -235,18 +279,22 @@ export default function DiscoverView() {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const titleStr = typeof item.title === 'string' ? item.title : '';
+
         const bodyStr =
           typeof item.body === 'string'
             ? item.body
             : typeof item.content === 'string'
             ? item.content
             : '';
+
         const summaryStr = typeof item.summary === 'string' ? item.summary : '';
         const authorStr = typeof item.authorName === 'string' ? item.authorName : '';
 
         const titleMatch = titleStr.toLowerCase().includes(q);
-        const bodyMatch = bodyStr.toLowerCase().includes(q) || summaryStr.toLowerCase().includes(q);
+        const bodyMatch = bodyStr.toLowerCase().includes(q) ||
+          summaryStr.toLowerCase().includes(q);
         const authorMatch = authorStr.toLowerCase().includes(q);
+
         if (!titleMatch && !bodyMatch && !authorMatch) return false;
       }
 
@@ -258,16 +306,25 @@ export default function DiscoverView() {
     const combined = [...filteredItems];
 
     let sorted;
+
     if (sortBy === 'newest' || activeTab === 'Latest') {
-      sorted = combined.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      sorted = combined.sort(
+        (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      );
     } else if (sortBy === 'saved') {
-      sorted = combined.sort((a, b) => (b.savesCount || b.saveCount || 0) - (a.savesCount || a.saveCount || 0));
+      sorted = combined.sort(
+        (a, b) => (b.savesCount || b.saveCount || 0) -
+          (a.savesCount || a.saveCount || 0)
+      );
     } else if (sortBy === 'trending') {
       const getScore = (item) => {
         const likes = item.likeCount || item.votes || item.helpfulVotes || 0;
-        const comments = item.commentCount || item.commentsCount || item.contributionCount || 0;
+        const comments = item.commentCount || item.commentsCount ||
+          item.contributionCount || 0;
+
         return likes * 2 + comments * 3;
       };
+
       sorted = combined.sort((a, b) => getScore(b) - getScore(a));
     } else {
       sorted = combined;
@@ -276,6 +333,7 @@ export default function DiscoverView() {
     if (pinnedPost && !sorted.some((item) => item.id === pinnedPost.id)) {
       return [pinnedPost, ...sorted];
     }
+
     return sorted;
   }, [filteredItems, sortBy, activeTab, pinnedPost]);
 
@@ -333,8 +391,12 @@ export default function DiscoverView() {
                     }}
                     className="w-full text-left px-3 py-2 rounded-lg text-[14px] font-medium transition-colors cursor-pointer"
                     style={{
-                      backgroundColor: contentTypeFilter === type ? 'var(--accent-soft)' : 'transparent',
-                      color: contentTypeFilter === type ? 'var(--accent-ink)' : 'var(--ink)',
+                      backgroundColor: contentTypeFilter === type
+                        ? 'var(--accent-soft)'
+                        : 'transparent',
+                      color: contentTypeFilter === type
+                        ? 'var(--accent-ink)'
+                        : 'var(--ink)',
                       fontWeight: contentTypeFilter === type ? 600 : 500,
                     }}
                   >
@@ -372,6 +434,7 @@ export default function DiscoverView() {
                   >
                     Feed Stream
                   </div>
+
                   <div className="space-y-0.5">
                     {FEED_MODES.map((mode) => (
                       <button
@@ -383,8 +446,12 @@ export default function DiscoverView() {
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg text-[13.5px] transition-colors cursor-pointer"
                         style={{
-                          backgroundColor: activeTab === mode ? 'var(--accent-soft)' : 'transparent',
-                          color: activeTab === mode ? 'var(--accent-ink)' : 'var(--ink)',
+                          backgroundColor: activeTab === mode
+                            ? 'var(--accent-soft)'
+                            : 'transparent',
+                          color: activeTab === mode
+                            ? 'var(--accent-ink)'
+                            : 'var(--ink)',
                           fontWeight: activeTab === mode ? 600 : 500,
                         }}
                       >
@@ -401,6 +468,7 @@ export default function DiscoverView() {
                   >
                     Sort By
                   </div>
+
                   <div className="space-y-0.5">
                     {SORT_OPTIONS.map((opt) => (
                       <button
@@ -412,8 +480,12 @@ export default function DiscoverView() {
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg text-[13.5px] transition-colors cursor-pointer"
                         style={{
-                          backgroundColor: (sortBy ?? null) === (opt.value ?? null) ? 'var(--accent-soft)' : 'transparent',
-                          color: (sortBy ?? null) === (opt.value ?? null) ? 'var(--accent-ink)' : 'var(--ink)',
+                          backgroundColor: (sortBy ?? null) === (opt.value ?? null)
+                            ? 'var(--accent-soft)'
+                            : 'transparent',
+                          color: (sortBy ?? null) === (opt.value ?? null)
+                            ? 'var(--accent-ink)'
+                            : 'var(--ink)',
                           fontWeight: (sortBy ?? null) === (opt.value ?? null) ? 600 : 500,
                         }}
                       >
@@ -431,8 +503,12 @@ export default function DiscoverView() {
               type="button"
               onClick={toggleFeedLayout}
               className="lantern-icon-btn cursor-pointer"
-              aria-label={feedLayout === 'grid' ? 'Switch to single column view' : 'Switch to multi-column grid view'}
-              title={feedLayout === 'grid' ? 'Single column view' : 'Multi-column grid view'}
+              aria-label={feedLayout === 'grid'
+                ? 'Switch to single column view'
+                : 'Switch to multi-column grid view'}
+              title={feedLayout === 'grid'
+                ? 'Single column view'
+                : 'Multi-column grid view'}
             >
               {feedLayout === 'grid' ? (
                 <Rows3 className="w-[19px] h-[19px]" strokeWidth={1.8} />
@@ -488,7 +564,10 @@ export default function DiscoverView() {
             activeTab === 'Following' && feedState.hasMore ? (
               <div
                 className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border-strong)',
+                }}
               >
                 <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
                   No matches in currently loaded results
@@ -500,7 +579,10 @@ export default function DiscoverView() {
             ) : (
               <div
                 className="py-16 text-center space-y-2 rounded-2xl border border-dashed p-8"
-                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)' }}
+                style={{
+                  backgroundColor: 'var(--surface)',
+                  borderColor: 'var(--border-strong)',
+                }}
               >
                 <h3 className="text-base font-semibold" style={{ color: 'var(--ink)' }}>
                   No items found
@@ -545,6 +627,7 @@ export default function DiscoverView() {
               })}
             </div>
           )}
+
           {activeTab === 'Following' && feedState.hasMore && (
             <div className="text-center py-4">
               <button

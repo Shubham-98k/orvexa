@@ -1,8 +1,10 @@
+
 import { publishCommentEvents } from './commentEvents.js';
 import {
   findUserById,
   getPublicProfileByUsername,
   searchUsers as searchUsersRepo,
+  getPeopleSuggestions as getPeopleSuggestionsRepo,
   toggleUserFollowWithNotifications,
   updateUserPrivacy,
   updateUserProfile,
@@ -11,7 +13,6 @@ import {
 
 /**
  * GET /api/users/me
- * Explicitly return the authenticated user's full account information.
  */
 export async function getMe(req, res) {
   try {
@@ -25,7 +26,6 @@ export async function getMe(req, res) {
 
 /**
  * GET /api/users/:username
- * Public profile lookup with visible content and follow status.
  */
 export async function getUserByUsername(req, res) {
   try {
@@ -61,8 +61,32 @@ export async function getUserByUsername(req, res) {
 }
 
 /**
+ * GET /api/users/suggestions
+ */
+export async function getPeopleSuggestions(req, res) {
+  try {
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const limit =
+      Number.isSafeInteger(rawLimit) && rawLimit > 0
+        ? Math.min(rawLimit, 20)
+        : 10;
+
+    const users = await getPeopleSuggestionsRepo({
+      viewerId: req.user.id,
+      limit,
+    });
+
+    res.json({ users });
+  } catch (err) {
+    res.status(500).json({
+      error: 'Failed to load people suggestions',
+      details: err.message,
+    });
+  }
+}
+
+/**
  * POST /api/users/:userId/follow
- * Atomically toggle a follow relationship and refresh both counters.
  */
 export async function toggleFollowUser(req, res) {
   try {
@@ -84,7 +108,6 @@ export async function toggleFollowUser(req, res) {
 
 /**
  * GET /api/users
- * Search users with bounded pagination.
  */
 export async function searchUsers(req, res) {
   try {
@@ -112,7 +135,6 @@ export async function searchUsers(req, res) {
 
 /**
  * PATCH /api/users/me
- * Update authenticated user profile fields.
  */
 export async function updateProfile(req, res) {
   try {
