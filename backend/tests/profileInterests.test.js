@@ -4,6 +4,7 @@ import test, { mock } from 'node:test';
 const userRepoUrl = new URL('../src/repositories/userRepo.js', import.meta.url).href;
 
 let lastUpdateCall = null;
+let updateProfileError = null;
 
 mock.module(userRepoUrl, {
   namedExports: {
@@ -15,6 +16,9 @@ mock.module(userRepoUrl, {
     updateUserPrivacy: async () => null,
     setProfilePin: async () => false,
     updateUserProfile: async (userId, updates) => {
+      if (updateProfileError) {
+        throw updateProfileError;
+      }
       lastUpdateCall = { userId, updates };
       return { id: userId, ...updates };
     },
@@ -118,6 +122,25 @@ test('updateProfile rejects oversized raw arrays before validating items', async
   assert.equal(res.statusCode, 400);
   assert.match(res.body.error, /Too many interests/i);
   assert.equal(lastUpdateCall, null);
+});
+
+test('updateProfile logs unexpected errors and returns generic 500 without err.message', async () => {
+  const originalError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  updateProfileError = new Error('sensitive internal db error');
+
+  try {
+    const res = createRes();
+    await updateProfile({ user: { id: 'user-1' }, body: { interests: ['React'] } }, res);
+    assert.equal(res.statusCode, 500);
+    assert.deepEqual(res.body, { error: 'Update failed. Please try again later.' });
+    assert.equal('details' in res.body, false);
+    assert.equal(logged.length, 1);
+  } finally {
+    updateProfileError = null;
+    console.error = originalError;
+  }
 });
 
 test('updateProfile allows valid tech and design topic names', async () => {

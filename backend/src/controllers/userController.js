@@ -240,10 +240,8 @@ export async function updateProfile(req, res) {
 
     res.json(user);
   } catch (err) {
-    res.status(500).json({
-      error: 'Update failed',
-      details: err.message,
-    });
+    console.error('[Profile] Update failed:', err);
+    res.status(500).json({ error: 'Update failed. Please try again later.' });
   }
 }
 
