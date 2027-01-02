@@ -37,9 +37,9 @@ test('comments, replies, independent likes and signed votes survive API reloads'
     users.push(result.rows[0].id);
   }
   const [owner, viewer, another] = users;
-  async function api(path, body, user = owner, expected) {
+  async function api(path, body, user = owner, expected, method) {
     const res = await fetch('http://127.0.0.1:' + server.address().port + path, {
-      method: body ? 'POST' : 'GET',
+      method: method ?? (body ? 'POST' : 'GET'),
       headers: { 'Content-Type': 'application/json', ...(user && await sessionHeaders(user)) },
       body: JSON.stringify(body),
     });
@@ -179,4 +179,43 @@ test('comments, replies, independent likes and signed votes survive API reloads'
   const refreshed = await api('/notifications');
   assert.equal(refreshed.unreadCount, inbox.unreadCount);
   assert.deepEqual(refreshed.notifications, inbox.notifications);
+
+  // Task 6: notification read and access-control tests
+  const ownerNotice = refreshed.notifications.find(
+    n => n.type === 'like' && !n.commentId && n.targetId === post
+  );
+  assert.ok(ownerNotice, 'Expected an unread post-like notification');
+
+  // Owner can mark their own notification as read.
+  await api('/notifications/' + ownerNotice.id + '/read', undefined, owner, undefined, 'PATCH');
+
+  const afterRead = await api('/notifications');
+  assert.equal(afterRead.unreadCount, refreshed.unreadCount - 1);
+  assert.equal(
+    afterRead.notifications.find(n => n.id === ownerNotice.id).isRead,
+    true
+  );
+  // Verify unread count includes notifications beyond the 50-item list limit.
+  await query(
+    `INSERT INTO notifications (recipient_id, type, title)
+     SELECT $1, 'mention', 'Unread test notification ' || n
+     FROM generate_series(1, 55) AS n`,
+    [owner]
+  );
+
+  const afterBulkInsert = await api('/notifications');
+  assert.equal(afterBulkInsert.notifications.length, 50);
+  assert.equal(afterBulkInsert.unreadCount, afterRead.unreadCount + 55);
+
+  // Another account cannot mark the owner's notification as read.
+  await api('/notifications/' + ownerNotice.id + '/read', undefined, viewer, 404, 'PATCH');
+
+  const afterUnauthorizedAttempt = await api('/notifications');
+  assert.equal(afterUnauthorizedAttempt.unreadCount, afterBulkInsert.unreadCount);
+  // Owner can mark all their remaining notifications as read.
+  await api('/notifications/read-all', {}, owner);
+
+  const afterReadAll = await api('/notifications');
+  assert.equal(afterReadAll.unreadCount, 0);
+  assert.ok(afterReadAll.notifications.every(n => n.isRead));
 });
