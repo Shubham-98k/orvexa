@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { apiGet } from "../api/client";
 import Avatar from "../components/common/Avatar";
 import { useAuth } from "../hooks/useAuth";
+import { isPagedResponse, plainSnippet } from "../utils/searchHelpers";
 
 // Search results page (/search?q=...&type=...&page=...).
 // The URL holds the search state, so reload, shared links and Back restore it.
@@ -20,7 +21,7 @@ const DEFAULT_TYPE = "posts";
 // Anything else is treated as an error so the page shows Retry.
 async function loadResults(query) {
   const data = await apiGet(`/search?${new URLSearchParams(query)}`);
-  if (!Array.isArray(data?.items) || !Number.isFinite(data?.total) || data.total < 0) {
+  if (!isPagedResponse(data)) {
     throw new Error("Unexpected search response");
   }
   return data;
@@ -35,10 +36,7 @@ function getLink(type, item) {
   return null;
 }
 
-const plainSnippet = (value) =>
-  typeof value === "string"
-    ? value.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\s+/g, " ").trim()
-    : "";
+
 
 // One result card, shared by all tabs. People and content use different fields.
 function ResultCard({ type, item }) {
