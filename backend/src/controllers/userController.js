@@ -1,6 +1,8 @@
 import {
   findUserById,
   getPublicProfileByUsername,
+  getUserFollowers,
+  getUserFollowing,
   searchUsers as searchUsersRepo,
   toggleUserFollow,
   updateUserPrivacy,
@@ -159,5 +161,54 @@ export async function updateAccountPrivacy(req, res, next) {
     res.json({ privacy: user.privacy });
   } catch (err) {
     next(err);
+  }
+}
+/**
+ * GET /api/users/:id/followers
+ * Paginated list of visible followers for a user.
+ */
+export async function getFollowers(req, res) {
+  try {
+    const targetUserId = req.params.id;
+    const rawPage = Number.parseInt(req.query.page, 10);
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? Math.min(50, rawLimit) : 20;
+
+    const { items, total } = await getUserFollowers({
+      targetUserId,
+      viewerId: req.user?.id ?? null,
+      limit,
+      offset: (page - 1) * limit,
+    });
+
+    res.json({ items, total, page, limit });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load followers', details: err.message });
+  }
+}
+
+/**
+ * GET /api/users/:id/following
+ * Paginated list of visible accounts a user is following.
+ */
+export async function getFollowing(req, res) {
+  try {
+    const targetUserId = req.params.id;
+    const rawPage = Number.parseInt(req.query.page, 10);
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? Math.min(50, rawLimit) : 20;
+
+    const { items, total } = await getUserFollowing({
+      targetUserId,
+      viewerId: req.user?.id ?? null,
+      limit,
+      offset: (page - 1) * limit,
+    });
+
+    res.json({ items, total, page, limit });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load following', details: err.message });
   }
 }

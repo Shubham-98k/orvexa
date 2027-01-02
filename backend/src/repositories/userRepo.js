@@ -488,3 +488,94 @@ export const getPublicProfileByUsername = async (username, viewerId) => {
     }),
   };
 };
+/**
+ * Get paginated list of followers for a target user.
+ * Direction: follower_id follows following_id (targetUserId).
+ */
+export const getUserFollowers = async ({ targetUserId, viewerId, limit, offset }) => {
+  const countResult = await query(
+    `SELECT COUNT(*)::int AS total
+     FROM user_followers f
+     JOIN users u ON u.id = f.follower_id
+     WHERE f.following_id = $1
+       AND u.account_status = 'active'
+       AND ${canViewProfileDetailsSql('u', 2)}`,
+    [targetUserId, viewerId]
+  );
+
+  const itemsResult = await query(
+    `SELECT
+       u.id::text AS "id",
+       u.username,
+       u.display_name AS "displayName",
+       u.headline,
+       u.initials,
+       u.avatar_color AS "avatarColor",
+       u.avatar,
+       u.platform_role AS "platformRole",
+       EXISTS (
+         SELECT 1
+         FROM user_followers vf
+         WHERE vf.follower_id = $2 AND vf.following_id = u.id
+       ) AS "isFollowing"
+     FROM user_followers f
+     JOIN users u ON u.id = f.follower_id
+     WHERE f.following_id = $1
+       AND u.account_status = 'active'
+       AND ${canViewProfileDetailsSql('u', 2)}
+     ORDER BY u.created_at DESC, u.id ASC
+     LIMIT $3 OFFSET $4`,
+    [targetUserId, viewerId, limit, offset]
+  );
+
+  return {
+    items: itemsResult.rows,
+    total: countResult.rows[0]?.total ?? 0,
+  };
+};
+
+/**
+ * Get paginated list of accounts that a target user is following.
+ * Direction: follower_id (targetUserId) follows following_id.
+ */
+export const getUserFollowing = async ({ targetUserId, viewerId, limit, offset }) => {
+  const countResult = await query(
+    `SELECT COUNT(*)::int AS total
+     FROM user_followers f
+     JOIN users u ON u.id = f.following_id
+     WHERE f.follower_id = $1
+       AND u.account_status = 'active'
+       AND ${canViewProfileDetailsSql('u', 2)}`,
+    [targetUserId, viewerId]
+  );
+
+  const itemsResult = await query(
+    `SELECT
+       u.id::text AS "id",
+       u.username,
+       u.display_name AS "displayName",
+       u.headline,
+       u.initials,
+       u.avatar_color AS "avatarColor",
+       u.avatar,
+       u.platform_role AS "platformRole",
+       EXISTS (
+         SELECT 1
+         FROM user_followers vf
+         WHERE vf.follower_id = $2 AND vf.following_id = u.id
+       ) AS "isFollowing"
+     FROM user_followers f
+     JOIN users u ON u.id = f.following_id
+     WHERE f.follower_id = $1
+       AND u.account_status = 'active'
+       AND ${canViewProfileDetailsSql('u', 2)}
+     ORDER BY u.created_at DESC, u.id ASC
+     LIMIT $3 OFFSET $4`,
+    [targetUserId, viewerId, limit, offset]
+  );
+
+  return {
+    items: itemsResult.rows,
+    total: countResult.rows[0]?.total ?? 0,
+  };
+};

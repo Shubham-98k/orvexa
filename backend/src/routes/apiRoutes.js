@@ -73,6 +73,8 @@ router.post('/auth/verify-email', authCtrl.verifyEmail);
 router.get('/users/me', requireAuth, userCtrl.getMe);
 router.patch('/users/me', requireAuth, inlineMedia('avatar', 'avatar'), userCtrl.updateProfile);
 router.patch('/users/me/privacy', requireAuth, userCtrl.updateAccountPrivacy);
+router.get('/users/:id/followers', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getFollowers);
+router.get('/users/:id/following', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getFollowing);
 router.get('/users/:username', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getUserByUsername);
 router.post('/users/:userId/follow', requireAuth, userCtrl.toggleFollowUser);
 router.get('/users', optionalAuth, requireGuestPreviewOrAuth, publicSearchRateLimiter, userCtrl.searchUsers);

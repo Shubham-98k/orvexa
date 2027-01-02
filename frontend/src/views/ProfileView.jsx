@@ -6,6 +6,8 @@ import DiscussionCard from '../components/discover/DiscussionCard';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
 import FeedControls from '../components/discover/FeedControls';
 import { ResponsiveFeedSkeleton } from '../components/discover/FeedSkeleton';
+import FollowersList from '../components/profile/FollowersList';
+import FollowingList from '../components/profile/FollowingList';
 import { apiGet, apiPatch, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { createLatestRequestRunner, redactProfileOnUnfollow } from '../utils/privacyRefresh';
@@ -37,6 +39,9 @@ export default function ProfileView() {
 
   const [isFollowing, setIsFollowing] = useState(false);
   const [followersCount, setFollowersCount] = useState(0);
+  const [followSaving, setFollowSaving] = useState(false);
+  const [openListModal, setOpenListModal] = useState(null);
+  const [listRefreshKey, setListRefreshKey] = useState(0);
   const [refreshError, setRefreshError] = useState(null);
   const requestRunnerRef = useRef(createLatestRequestRunner());
   const followRunnerRef = useRef(createLatestRequestRunner());
@@ -155,18 +160,21 @@ export default function ProfileView() {
       navigate('/login');
       return;
     }
+    if (followSaving) return;
     const targetUsername = effectiveUsername;
     const targetUserId = profileData.id;
     const followSeq = followRunnerRef.current.nextSeq();
     const isCurrentFollowOp = () =>
       activeUsernameRef.current === targetUsername && followRunnerRef.current.isLatest(followSeq);
 
+    setFollowSaving(true);
     try {
       const res = await apiPost(`/users/${targetUserId}/follow`, {});
       if (!isCurrentFollowOp()) return;
 
       setIsFollowing(res.isFollowing);
       setFollowersCount(res.followersCount);
+      setListRefreshKey((k) => k + 1);
       setRefreshError(null);
       if (!res.isFollowing) {
         setProfileData((prev) => redactProfileOnUnfollow(prev));
@@ -183,6 +191,10 @@ export default function ProfileView() {
     } catch (err) {
       if (isCurrentFollowOp()) {
         alert(err.message || 'Follow action failed');
+      }
+    } finally {
+      if (isCurrentFollowOp()) {
+        setFollowSaving(false);
       }
     }
   };
@@ -273,7 +285,8 @@ export default function ProfileView() {
                     <button
                       type="button"
                       onClick={handleToggleFollow}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      disabled={followSaving}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors ${
                         isFollowing
                           ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                           : 'dashboard-tab is-active'
@@ -358,15 +371,23 @@ export default function ProfileView() {
 
         {/* Follower & Activity Stats */}
         <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#f0f0f2] dark:border-slate-800 text-center">
-          <div>
+          <button
+            type="button"
+            onClick={() => setOpenListModal('followers')}
+            className="hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded-2xl py-1.5 cursor-pointer transition-colors"
+          >
             <div className="text-lg font-black text-[#17213f] dark:text-white">{followersCount}</div>
             <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Followers</div>
-          </div>
-          <div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenListModal('following')}
+            className="hover:bg-slate-50 dark:hover:bg-slate-800/60 rounded-2xl py-1.5 cursor-pointer transition-colors"
+          >
             <div className="text-lg font-black text-[#17213f] dark:text-white">{profileData.followingCount || 0}</div>
             <div className="text-[11px] font-semibold text-[#737b8d] dark:text-slate-400">Following</div>
-          </div>
-          <div>
+          </button>
+          <div className="py-1.5">
             <div className="text-lg font-black text-[#17213f] dark:text-white">
               {total}
             </div>
@@ -415,6 +436,21 @@ export default function ProfileView() {
             );
           })}
         </div>
+      )}
+
+      {openListModal === 'followers' && (
+        <FollowersList
+          userId={profileData.id}
+          refreshKey={listRefreshKey}
+          onClose={() => setOpenListModal(null)}
+        />
+      )}
+      {openListModal === 'following' && (
+        <FollowingList
+          userId={profileData.id}
+          refreshKey={listRefreshKey}
+          onClose={() => setOpenListModal(null)}
+        />
       )}
     </div>
   );
