@@ -5,18 +5,21 @@ import { useDispatch } from 'react-redux';
 import { updateCurrentUser } from '../../store/slices/authSlice';
 import { uploadProfilePhoto } from '../../utils/imageUpload';
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 
 export default function SignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { register } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { register, user, loading: authLoading } = useAuth();
   const dispatch = useDispatch();
   const [photo, setPhoto] = useState(null);
   const [registered, setRegistered] = useState(false);
   const [showInterestsStep, setShowInterestsStep] = useState(false);
+  const isGoogleInterestsStep = searchParams.get('step') === 'interests';
+  const showInterests = showInterestsStep || (isGoogleInterestsStep && Boolean(user));
   useEffect(() => () => {
     if (photo) URL.revokeObjectURL(photo.preview);
   }, [photo]);
@@ -112,7 +115,11 @@ export default function SignupPage() {
           </div>
         )}
 
-        {showInterestsStep ? (
+        {isGoogleInterestsStep && authLoading && !user ? (
+          <div className="py-10 text-center text-xs text-[#737b8d] dark:text-(--ink-2)">
+            Finishing your Google sign-up…
+          </div>
+        ) : showInterests ? (
           <SignupInterestsStep onComplete={navigateToDiscover} onSkip={navigateToDiscover} />
         ) : (
           <>

@@ -61,7 +61,7 @@ export async function googleAccount({ sub, email, email_verified, name }, sessio
      WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(email)=$2)
      ON CONFLICT DO NOTHING RETURNING id`,
     [username,address,(name || username).slice(0,100),sub]);
-  return created.rows[0];
+  return created.rows[0] ? { ...created.rows[0], isNewUser: true } : null;
 }
 
 export async function finishGoogle(req,res) {
@@ -82,7 +82,12 @@ export async function finishGoogle(req,res) {
     const account = await googleAccount(tokens.claims(), session);
     if (!account || ['banned','suspended','deactivated'].includes(account.account_status)) throw new Error();
     if (!session) await issueSession(res, account.id);
-    return res.redirect(home + (session ? '/settings?google=linked' : '/app'));
+    const destination = session
+      ? '/settings?google=linked'
+      : account.isNewUser
+        ? '/signup?step=interests'
+        : '/app';
+    return res.redirect(home + destination);
   } catch {
     return res.redirect(home + target + '?google=failed');
   }
