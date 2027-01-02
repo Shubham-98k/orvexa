@@ -11,11 +11,13 @@ import FeedLayoutContext from '../../context/FeedLayoutContext';
 
 export default function PostCard({
   post,
+  circleActions,
   onPostUpdated,
   onPostDeleted,
   initialCommentsOpen = false,
   trackingSession,
   layout,
+  initialReplies = null,
 }) {
   const { user } = useAuth();
   const { feedLayout } = useContext(FeedLayoutContext);
@@ -47,7 +49,7 @@ export default function PostCard({
   const activeOverride = override?.id === post.id ? override : null;
 
   const [commentsOpen, setCommentsOpen] = useState(initialCommentsOpen);
-  const [replies, setReplies] = useState(null);
+  const [replies, setReplies] = useState(initialReplies);
   const [loadingReplies, setLoadingReplies] = useState(false);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const commentsContainerRef = useRef(null);
@@ -201,21 +203,6 @@ export default function PostCard({
     }
   };
 
-  const handleSynthesizeKnowledge = async () => {
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-    try {
-      const res = await apiPost(`/posts/${post.id}/knowledge-drafts`, {});
-      if (res?.draft?.id) {
-        navigate(`/knowledge/studio/${res.draft.id}`);
-      }
-    } catch (err) {
-      setActionError(err.message || 'Could not start Knowledge draft.');
-    }
-  };
-
   const inlinePanel =
     panelMode === 'edit' ? (
       <form
@@ -331,9 +318,22 @@ export default function PostCard({
       </form>
     ) : null;
 
+  const handleReplyAdded = (newReply, newCount) => {
+    setReplies(prev => prev === null ? null : [...prev, newReply]);
+    const updatedCount = newCount ?? commentCount + 1;
+    setOverride(previous => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, commentCount: updatedCount }));
+    notifyPostUpdated({
+      id: post.id,
+      commentCount: updatedCount,
+      commentsCount: updatedCount,
+    });
+  };
+
   return (
     <>
       <LanternFeedItem
+        circleActions={circleActions}
+        onReplyAdded={handleReplyAdded}
         cardRef={cardRef}
         layout={layout}
         onPostOpen={trackOpen}
@@ -378,7 +378,6 @@ export default function PostCard({
           setActionError('');
           setPanelMode((m) => (m === 'convert' ? null : 'convert'));
         }}
-        onSynthesizeKnowledge={handleSynthesizeKnowledge}
         inlinePanel={panelMode === 'edit' && editPresentation === 'modal' ? null : inlinePanel}
         inlineComments={
           commentsOpen ? (
@@ -388,16 +387,7 @@ export default function PostCard({
                 replies={replies || []}
                 loading={loadingReplies}
                 autoFocusTrigger={focusTrigger}
-                onReplyAdded={(newReply, newCount) => {
-                  setReplies((prev) => [...(prev || []), newReply]);
-                  const updatedCount = newCount ?? (replies?.length || 0) + 1;
-                  setOverride((previous) => ({ ...(previous?.id === post.id ? previous : {}), id: post.id, commentCount: updatedCount }));
-                  notifyPostUpdated({
-                    id: post.id,
-                    commentCount: updatedCount,
-                    commentsCount: updatedCount,
-                  });
-                }}
+                onReplyAdded={handleReplyAdded}
               />
             </div>
           ) : null

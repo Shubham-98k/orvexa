@@ -3,11 +3,10 @@ import { loginUser, registerUser, logoutUser, checkAuth, clearAuthError } from '
 
 export const useAuth = () => {
   const dispatch = useDispatch();
-  const { user, token, loading, error } = useSelector((state) => state.auth);
+  const { user, loading, error } = useSelector((state) => state.auth);
 
   return {
     user,
-    token,
     loading,
     error,
     isAuthenticated: !!user,

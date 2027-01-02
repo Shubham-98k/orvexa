@@ -1,3 +1,6 @@
+import { notifyReaction } from '../repositories/notificationRepo.js';
+import { publishCommentEvents } from './commentEvents.js';
+import { getKnowledgeComments } from '../repositories/commentRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, authorizeCircleContentSql } from '../repositories/contentAccess.js';
 import { runZeroCostAnalysis } from '../services/analysisPipelineService.js';
@@ -22,10 +25,12 @@ const articleSelect = (alias = 'k') => `
   ${alias}.reading_time_minutes AS "readingTimeMinutes",
   jsonb_build_object(
     'type', ${alias}.origin_type,
-    'postId', ${alias}.origin_post_id::text,
-    'discussionId', ${alias}.origin_discussion_id::text,
+    'postId', CASE WHEN NOT ${alias}.origin_link_removed THEN ${alias}.origin_post_id::text END,
+    'knowledgeId', CASE WHEN NOT ${alias}.origin_link_removed THEN ${alias}.origin_knowledge_id::text END,
+    'discussionId', CASE WHEN NOT ${alias}.origin_link_removed THEN ${alias}.origin_discussion_id::text END,
     'circleId', ${alias}.origin_circle_id::text
   ) AS origin,
+  ${alias}.origin_link_removed AS "originLinkRemoved",
   ${alias}.source AS source,
   ${alias}.source_snapshot_id::text AS "sourceSnapshotId",
   ${alias}.source_references AS "sourceReferences",
@@ -33,9 +38,10 @@ const articleSelect = (alias = 'k') => `
   ${alias}.external_references AS "references",
   ${alias}.ai_assisted AS "aiAssisted", ${alias}.ai_disclosure AS "aiDisclosure",
   ${alias}.status,
-  GREATEST(${alias}.helpful_votes, (
+  (SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = ${alias}.id) AS "commentCount",
+  (
     SELECT COUNT(*)::int FROM knowledge_helpful_votes hv WHERE hv.article_id = ${alias}.id
-  )) AS "helpfulCount",
+  ) AS "helpfulCount",
   (SELECT ARRAY_AGG(hv.user_id::text) FROM knowledge_helpful_votes hv
    WHERE hv.article_id = ${alias}.id) AS "helpfulVoters",
   ${alias}.save_count AS "savesCount",
@@ -51,6 +57,7 @@ const draftSelect = `
   d.body, d.outline,
   jsonb_build_object(
     'type', d.source_type,
+    'knowledgeId', CASE WHEN d.source_type = 'knowledge' THEN d.source_id::text END,
     'postId', CASE WHEN d.source_type = 'post' THEN d.source_id::text ELSE NULL END,
     'discussionId', CASE WHEN d.source_type = 'discussion' THEN d.source_id::text ELSE NULL END,
     'circleId', COALESCE(d.origin_circle_id, d.circle_id)::text
@@ -75,7 +82,7 @@ const addExcerpt = (article) => ({
 const getAccessibleArticle = async (articleId, viewerId, { publishedOnly = false } = {}) => {
   if (!UUID.test(String(articleId || ''))) return null;
   const result = await query(
-    `SELECT ${articleSelect()}
+    `SELECT ${articleSelect()}, u.avatar AS "authorAvatar"
      ${articleFrom}
      WHERE k.id = $1 ${publishedOnly ? "AND k.status = 'published'" : ''}
        AND ${accessibleContentSql('k', 2)}`,
@@ -116,20 +123,23 @@ const presentSnapshot = (snapshot) => snapshot && ({
 });
 
 const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria = {} }, viewerId) => {
-  const includeReplies = selectionCriteria.includeReplies !== false;
-  const rootTable = sourceType === 'discussion' ? 'discussions' : 'posts';
+  if (!UUID.test(String(sourceId || ''))) return null;
+  const isKnowledge = sourceType === 'knowledge';
+  const includeReplies = !isKnowledge && selectionCriteria.includeReplies !== false;
+  const rootTable = sourceType === 'discussion' ? 'discussions' : isKnowledge ? 'knowledge_articles' : 'posts';
   const rootStatus = sourceType === 'discussion'
     ? `d.status NOT IN ('removed', 'closed')`
-    : `p.status = 'published'`;
-  const rootAlias = sourceType === 'discussion' ? 'd' : 'p';
-  const rootCategory = sourceType === 'discussion' ? `${rootAlias}.category` : 'NULL::varchar';
+    : `${isKnowledge ? 'k' : 'p'}.status = 'published'`;
+  const rootAlias = sourceType === 'discussion' ? 'd' : isKnowledge ? 'k' : 'p';
+  const rootCategory = sourceType !== 'post' ? `${rootAlias}.category` : 'NULL::varchar';
   const rootResult = await query(
     `SELECT ${rootAlias}.id::text AS "id",
             ${rootAlias}.author_id::text AS "authorId",
             COALESCE(${rootAlias}.author_name, u.display_name) AS "authorName",
             COALESCE(${rootAlias}.author_initials, u.initials) AS "authorInitials",
             COALESCE(${rootAlias}.author_color, u.avatar_color) AS "authorColor",
-            ${rootAlias}.title, ${rootAlias}.body, ${rootCategory} AS category,
+            ${rootAlias}.title, ${isKnowledge ? 'k.content' : `${rootAlias}.body`} AS body,
+            u.allow_knowledge_reuse AS "allowKnowledgeReuse", ${rootCategory} AS category,
             ${rootAlias}.tags, ${rootAlias}.circle_id::text AS "circleId",
             c.name AS "circleName",
             ${rootAlias}.visibility, ${rootAlias}.created_at AS "createdAt"
@@ -142,6 +152,10 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
   );
   const sourceRecord = rootResult.rows[0];
   if (!sourceRecord) return null;
+  if (sourceRecord.authorId !== viewerId && !sourceRecord.allowKnowledgeReuse) {
+    return { reuseDisabled: true };
+  }
+  sourceRecord.body = sourceTextOnly(sourceRecord.body);
   const boundary = new Date();
   const rawItems = [];
   let totalEligibleSources = 0;
@@ -149,13 +163,15 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
     const [count, contributors, records] = await Promise.all([
       query(
         `SELECT COUNT(*)::int AS total FROM discussion_contributions
-         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2`,
-        [sourceId, boundary]
+         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = author_id AND (u.allow_knowledge_reuse OR u.id = $3))`,
+        [sourceId, boundary, viewerId]
       ),
       query(
         `SELECT COUNT(DISTINCT author_id)::int AS total FROM discussion_contributions
-         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2`,
-        [sourceId, boundary]
+         WHERE discussion_id = $1 AND status = 'active' AND created_at <= $2
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = author_id AND (u.allow_knowledge_reuse OR u.id = $3))`,
+        [sourceId, boundary, viewerId]
       ),
       query(
         `SELECT dc.id::text AS "sourceId", dc.parent_contribution_id::text AS "parentSourceId",
@@ -166,8 +182,9 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
                 dc.body, dc.votes AS "voteCount", dc.created_at AS "createdAt"
          FROM discussion_contributions dc JOIN users u ON u.id = dc.author_id
          WHERE dc.discussion_id = $1 AND dc.status = 'active' AND dc.created_at <= $2
+           AND (u.allow_knowledge_reuse OR u.id = $3)
          ORDER BY dc.created_at, dc.id LIMIT 300`,
-        [sourceId, boundary]
+        [sourceId, boundary, viewerId]
       ),
     ]);
     totalEligibleSources = count.rows[0].total;
@@ -180,10 +197,10 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
       });
     }
     sourceRecord.uniqueContributors = contributors.rows[0].total;
-  } else if (sourceType === 'post') {
+  } else {
     const postBody = String(sourceRecord.body || '');
     rawItems.push({
-      sourceType: 'post',
+      sourceType,
       sourceId: sourceRecord.id,
       parentSourceId: null,
       authorId: sourceRecord.authorId,
@@ -195,15 +212,16 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
       contentPreview: postBody.slice(0, 200),
       voteCount: 0,
       createdAt: sourceRecord.createdAt,
-      selectionReason: 'original_post',
+      selectionReason: 'original_source',
     });
     totalEligibleSources = 1;
     let replyRows = [];
     if (includeReplies) {
       const [count, replies] = await Promise.all([
         query(
-          `SELECT COUNT(*)::int AS total FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
-          [sourceId, boundary]
+          `SELECT COUNT(*)::int AS total FROM visible_post_replies WHERE post_id = $1 AND created_at <= $2
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = author_id AND (u.allow_knowledge_reuse OR u.id = $3))`,
+          [sourceId, boundary, viewerId]
         ),
         query(
           `SELECT pr.id::text AS "sourceId", pr.parent_reply_id::text AS "parentSourceId",
@@ -212,10 +230,11 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
                   COALESCE(pr.author_initials, u.initials) AS "authorInitials",
                   COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                   pr.body, pr.created_at AS "createdAt"
-           FROM post_replies pr JOIN users u ON u.id = pr.author_id
+           FROM visible_post_replies pr JOIN users u ON u.id = pr.author_id
            WHERE pr.post_id = $1 AND pr.created_at <= $2
+             AND (u.allow_knowledge_reuse OR u.id = $3)
            ORDER BY pr.created_at, pr.id LIMIT 299`,
-          [sourceId, boundary]
+          [sourceId, boundary, viewerId]
         ),
       ]);
       replyRows = replies.rows;
@@ -234,14 +253,13 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
       ? await query(
         `SELECT COUNT(DISTINCT author_id)::int AS total,
                 BOOL_OR(author_id = $2) AS "sourceAuthorReplied"
-         FROM post_replies WHERE post_id = $1 AND created_at <= $3`,
-        [sourceId, sourceRecord.authorId, boundary]
+         FROM visible_post_replies WHERE post_id = $1 AND created_at <= $3
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = author_id AND (u.allow_knowledge_reuse OR u.id = $4))`,
+        [sourceId, sourceRecord.authorId, boundary, viewerId]
       )
       : { rows: [{ total: 0, sourceAuthorReplied: false }] };
     sourceRecord.uniqueContributors = contributorResult.rows[0].total
       + (contributorResult.rows[0].sourceAuthorReplied ? 0 : 1);
-  } else {
-    throw new Error(`Unsupported sourceType: ${sourceType}`);
   }
   const sourceTitle = sourceType === 'post'
     ? sourceRecord.title || `${String(sourceRecord.body || '').slice(0, 60)}...`
@@ -294,7 +312,7 @@ const createSourceSnapshotSql = async ({ sourceType, sourceId, selectionCriteria
 
 const createDraftFromSource = async (req, sourceType, sourceId, selectionCriteria) => {
   const source = await createSourceSnapshotSql({ sourceType, sourceId, selectionCriteria }, req.user.id);
-  if (!source) return null;
+  if (!source || source.reuseDisabled) return source;
   const analysis = await runZeroCostAnalysis({
     snapshot: source.snapshot,
     rawItems: source.rawItems,
@@ -339,6 +357,7 @@ export const createDraftFromDiscussion = async (req, res, next) => {
       req, 'discussion', req.params.discussionId, { focus, ...selectionCriteria }
     );
     if (!result) return res.status(404).json({ error: 'Discussion not found' });
+    if (result.reuseDisabled) return res.status(403).json({ error: 'The author has turned off Knowledge reuse.' });
     res.status(201).json({
       ...result,
       snapshot: presentSnapshot(result.snapshot),
@@ -355,6 +374,7 @@ export const createDraftFromPost = async (req, res, next) => {
       req, 'post', req.params.postId, { includeReplies, focus }
     );
     if (!result) return res.status(404).json({ error: 'Post not found' });
+    if (result.reuseDisabled) return res.status(403).json({ error: 'The author has turned off Knowledge reuse.' });
     res.status(201).json({
       ...result,
       snapshot: presentSnapshot(result.snapshot),
@@ -364,10 +384,64 @@ export const createDraftFromPost = async (req, res, next) => {
   }
 };
 
+export const createDraftFromKnowledge = async (req, res, next) => {
+  try {
+    const result = await createDraftFromSource(req, 'knowledge', req.params.articleId, {});
+    if (!result) return res.status(404).json({ error: 'Article not found' });
+    if (result.reuseDisabled) return res.status(403).json({ error: 'The author has turned off Knowledge reuse.' });
+    res.status(201).json({ ...result, snapshot: presentSnapshot(result.snapshot) });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getKnowledgeReuseSetting = async (req, res, next) => {
+  try {
+    const { rows } = await query(
+      'SELECT allow_knowledge_reuse AS "allowKnowledgeReuse" FROM users WHERE id = $1', [req.user.id]
+    );
+    res.json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateKnowledgeReuseSetting = async (req, res, next) => {
+  try {
+    const { allowKnowledgeReuse } = req.body || {};
+    if (typeof allowKnowledgeReuse !== 'boolean') return res.status(400).json({ error: 'A boolean setting is required.' });
+    await query('UPDATE users SET allow_knowledge_reuse = $2 WHERE id = $1', [req.user.id, allowKnowledgeReuse]);
+    res.json({ allowKnowledgeReuse });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const removeOriginLink = async (req, res, next) => {
+  try {
+    const article = await getAccessibleArticle(req.params.articleId, req.user.id, { publishedOnly: true });
+    if (!article) return res.status(404).json({ error: 'Article not found' });
+    const result = await query(
+      `UPDATE knowledge_articles k SET origin_link_removed = TRUE
+       WHERE k.id = $1 AND (
+         EXISTS (SELECT 1 FROM posts p WHERE p.id = k.origin_post_id AND p.author_id = $2)
+         OR EXISTS (SELECT 1 FROM discussions d WHERE d.id = k.origin_discussion_id AND d.author_id = $2)
+         OR EXISTS (SELECT 1 FROM knowledge_articles a WHERE a.id = k.origin_knowledge_id AND a.author_id = $2)
+       ) RETURNING k.id`,
+      [article.id, req.user.id]
+    );
+    if (!result.rowCount) return res.status(403).json({ error: 'Only the original author can remove this link.' });
+    res.json({ removed: true });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const getArticleSources = async (req, res, next) => {
   try {
     const article = await getAccessibleArticle(req.params.articleId, req.user?.id);
     if (!article) return res.status(404).json({ error: 'Article not found' });
+    if (article.originLinkRemoved) return res.json({ sources: [] });
     const references = Array.isArray(article.sourceReferences) ? article.sourceReferences : [];
     const contributionIds = references
       .filter((item) => item.sourceType === 'discussionContribution' && UUID.test(String(item.sourceId || '')))
@@ -398,7 +472,7 @@ export const getArticleSources = async (req, res, next) => {
                   COALESCE(pr.author_initials, u.initials) AS "authorInitials",
                   COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                   pr.body, pr.created_at AS "createdAt"
-           FROM post_replies pr
+           FROM visible_post_replies pr
            JOIN posts p ON p.id = pr.post_id
            JOIN users u ON u.id = pr.author_id
            WHERE pr.id = ANY($1::uuid[]) AND p.status = 'published'
@@ -451,8 +525,8 @@ export const getArticleSources = async (req, res, next) => {
           authorName: source.authorName,
           authorInitials: source.authorInitials,
           authorColor: source.authorColor,
-          previewText: String(source.body || '').slice(0, 200) || source.title || 'Original post content',
-          quoteText: String(source.body || '').slice(0, 140) || source.title,
+          previewText: sourceTextOnly(source.body).slice(0, 200) || source.title || 'Original post content',
+          quoteText: sourceTextOnly(source.body).slice(0, 140) || source.title,
           createdAt: source.createdAt,
           role: 'Catalyst / Original Post Author',
         });
@@ -478,8 +552,8 @@ export const getArticleSources = async (req, res, next) => {
           authorName: source.authorName,
           authorInitials: source.authorInitials,
           authorColor: source.authorColor,
-          previewText: String(source.body || '').slice(0, 200) || source.title || 'Discussion prompt',
-          quoteText: String(source.body || '').slice(0, 140) || source.title,
+          previewText: sourceTextOnly(source.body).slice(0, 200) || source.title || 'Discussion prompt',
+          quoteText: sourceTextOnly(source.body).slice(0, 140) || source.title,
           createdAt: source.createdAt,
           role: 'Discussion Catalyst',
         });
@@ -515,6 +589,9 @@ export const updateDraftSources = async (req, res, next) => {
     );
     const snapshot = snapshotResult.rows[0];
     if (!snapshot) return res.status(404).json({ error: 'Source snapshot not found' });
+    if (snapshot.sourceType === 'knowledge') {
+      return res.status(400).json({ error: 'This draft uses the original article snapshot.' });
+    }
     const rootTable = snapshot.sourceType === 'discussion' ? 'discussions' : 'posts';
     const rootAlias = snapshot.sourceType === 'discussion' ? 'd' : 'p';
     const rootStatus = snapshot.sourceType === 'discussion'
@@ -523,7 +600,9 @@ export const updateDraftSources = async (req, res, next) => {
     const accessibleRoot = await query(
       `SELECT ${rootAlias}.id
        FROM ${rootTable} ${rootAlias}
+       JOIN users u ON u.id = ${rootAlias}.author_id
        WHERE ${rootAlias}.id = $1 AND ${rootStatus}
+         AND (u.allow_knowledge_reuse OR u.id = $2)
          AND ${accessibleContentSql(rootAlias, 2)}`,
       [snapshot.sourceId, req.user.id]
     );
@@ -544,8 +623,9 @@ export const updateDraftSources = async (req, res, next) => {
          FROM discussion_contributions dc JOIN users u ON u.id = dc.author_id
          WHERE dc.discussion_id = $1 AND dc.status = 'active'
            AND dc.created_at > $2 AND dc.created_at <= $3
+           AND (u.allow_knowledge_reuse OR u.id = $4)
          ORDER BY dc.created_at, dc.id LIMIT 300`,
-        [snapshot.sourceId, lastBoundary, now]
+        [snapshot.sourceId, lastBoundary, now, req.user.id]
       )
       : await query(
         `SELECT pr.id::text AS "sourceId", pr.parent_reply_id::text AS "parentSourceId",
@@ -554,10 +634,11 @@ export const updateDraftSources = async (req, res, next) => {
                 COALESCE(pr.author_initials, u.initials) AS "authorInitials",
                 COALESCE(pr.author_color, u.avatar_color) AS "authorColor",
                 pr.body, 0 AS "voteCount", pr.created_at AS "createdAt"
-         FROM post_replies pr JOIN users u ON u.id = pr.author_id
+         FROM visible_post_replies pr JOIN users u ON u.id = pr.author_id
          WHERE pr.post_id = $1 AND pr.created_at > $2 AND pr.created_at <= $3
+           AND (u.allow_knowledge_reuse OR u.id = $4)
          ORDER BY pr.created_at, pr.id LIMIT 300`,
-        [snapshot.sourceId, lastBoundary, now]
+        [snapshot.sourceId, lastBoundary, now, req.user.id]
       );
     const countResult = isDiscussion
       ? await query(
@@ -566,12 +647,12 @@ export const updateDraftSources = async (req, res, next) => {
          FROM discussion_contributions
          WHERE discussion_id = $1 AND status = 'active'
            AND created_at > $2 AND created_at <= $3`,
-        [snapshot.sourceId, lastBoundary, now]
+        [snapshot.sourceId, lastBoundary, now, req.user.id]
       )
       : await query(
-        `SELECT COUNT(*)::int AS total FROM post_replies
+        `SELECT COUNT(*)::int AS total FROM visible_post_replies
          WHERE post_id = $1 AND created_at > $2 AND created_at <= $3`,
-        [snapshot.sourceId, lastBoundary, now]
+        [snapshot.sourceId, lastBoundary, now, req.user.id]
       );
     const newItemsCount = countResult.rows[0].total;
     if (!newItemsCount) {
@@ -621,13 +702,13 @@ export const updateDraftSources = async (req, res, next) => {
       const [replies, rootAuthor] = await Promise.all([
         query(
           `SELECT COUNT(DISTINCT author_id)::int AS contributors
-           FROM post_replies WHERE post_id = $1 AND created_at <= $2`,
+           FROM visible_post_replies WHERE post_id = $1 AND created_at <= $2`,
           [snapshot.sourceId, now]
         ),
         query('SELECT author_id::text AS id FROM posts WHERE id = $1', [snapshot.sourceId]),
       ]);
       const authorReplied = await query(
-        `SELECT EXISTS (SELECT 1 FROM post_replies
+        `SELECT EXISTS (SELECT 1 FROM visible_post_replies
          WHERE post_id = $1 AND author_id = $2 AND created_at <= $3) AS exists`,
         [snapshot.sourceId, rootAuthor.rows[0]?.id, now]
       );
@@ -755,7 +836,7 @@ export const getKnowledgeById = async (req, res, next) => {
       return res.status(404).json({ error: 'Article is not published' });
     }
     const viewerId = req.user?.id ?? null;
-    const [related, moreFromAuthor, origin, circle, state] = await Promise.all([
+    const [related, moreFromAuthor, origin, circle, state, comments] = await Promise.all([
       query(
         `SELECT k.id::text AS "id", k.title, k.summary,
                 k.category, k.format, k.reading_time_minutes AS "readingTimeMinutes",
@@ -782,7 +863,7 @@ export const getKnowledgeById = async (req, res, next) => {
       ),
       article.origin?.type === 'discussion' && article.origin.discussionId
         ? query(
-          `SELECT d.id::text AS id, d.title,
+          `SELECT d.id::text AS id, d.title, d.author_id::text AS "authorId",
                   COALESCE(d.author_name, u.display_name) AS "authorName",
                   d.comments_count AS "contributionCount",
                   d.contributors_count AS "contributorCount", d.circle_id::text AS "circleId"
@@ -792,14 +873,23 @@ export const getKnowledgeById = async (req, res, next) => {
         )
         : article.origin?.type === 'post' && article.origin.postId
           ? query(
-            `SELECT p.id::text AS id, COALESCE(NULLIF(p.title, ''), LEFT(p.body, 70)) AS title,
+            `SELECT p.id::text AS id, COALESCE(NULLIF(p.title, ''), LEFT(p.body, 70)) AS title, p.author_id::text AS "authorId",
                     COALESCE(p.author_name, u.display_name) AS "authorName",
                     p.comment_count AS "commentCount", p.circle_id::text AS "circleId"
              FROM posts p JOIN users u ON u.id = p.author_id
              WHERE p.id = $1 AND ${accessibleContentSql('p', 2)}`,
             [article.origin.postId, viewerId]
           )
-          : Promise.resolve({ rows: [] }),
+          : article.origin?.knowledgeId
+            ? query(
+              `SELECT k.id::text AS id, k.title, k.author_id::text AS "authorId",
+                      COALESCE(k.author_name, u.display_name) AS "authorName"
+               ${articleFrom} WHERE k.id = $1 AND k.status = 'published' AND ${accessibleContentSql('k', 2)}`,
+              [article.origin.knowledgeId, viewerId]
+            )
+            : article.originLinkRemoved && article.sourceSnapshotId
+              ? query('SELECT source_author_name AS "authorName" FROM source_snapshots WHERE id = $1', [article.sourceSnapshotId])
+              : Promise.resolve({ rows: [] }),
       query(
         `SELECT id::text AS "id", name, slug FROM circles
          WHERE id = $1`,
@@ -814,12 +904,14 @@ export const getKnowledgeById = async (req, res, next) => {
           [viewerId, article.id, article.authorId]
         )
         : Promise.resolve({ rows: [{ isSaved: false, hasVotedHelpful: false, isFollowingAuthor: false }] }),
+      getKnowledgeComments(article.id, viewerId),
     ]);
     const originRow = origin.rows[0];
     const originDetails = originRow
       ? {
         type: article.origin.type,
         ...originRow,
+        canRemoveLink: Boolean(viewerId && originRow.authorId === viewerId),
       }
       : null;
     res.json({
@@ -831,6 +923,7 @@ export const getKnowledgeById = async (req, res, next) => {
         isFollowingAuthor: state.rows[0].isFollowingAuthor,
         originDetails,
       },
+      comments,
       relatedArticles: related.rows,
       moreFromAuthor: moreFromAuthor.rows,
     });
@@ -865,9 +958,13 @@ export const voteHelpful = async (req, res, next) => {
          WHERE id = $1 RETURNING helpful_votes AS "helpfulCount"`,
         [article.id]
       );
-      return { helpful, helpfulCount: count.rows[0].helpfulCount };
+      const notifiedUsers = helpful ? await notifyReaction(client, {
+        actorId: req.user.id, recipientId: article.authorId, type: 'like', targetType: 'knowledge',
+        targetId: article.id, action: 'marked your article as helpful',
+      }) : [];
+      return { notifiedUsers, helpful, helpfulCount: count.rows[0].helpfulCount };
     });
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     next(err);
   }
@@ -1160,8 +1257,11 @@ export const createArticleEditingDraft = async (req, res, next) => {
         ? article.body
         : parseContentBlocks(article.content || '');
       const sourceType = article.origin?.type || 'independent';
-      const sourceId = sourceType === 'post' ? article.origin?.postId
-        : sourceType === 'discussion' ? article.origin?.discussionId : null;
+      const { rows: [origin] } = await client.query(
+        'SELECT COALESCE(origin_post_id, origin_discussion_id, origin_knowledge_id) AS id FROM knowledge_articles WHERE id = $1',
+        [article.id]
+      );
+      const sourceId = origin.id;
       const inserted = await client.query(
         `INSERT INTO knowledge_drafts (
            author_id, circle_id, origin_circle_id, visibility, title, subtitle, summary, format,
@@ -1223,10 +1323,11 @@ export const publishDraft = async (req, res, next) => {
     const sourceType = draft.origin?.type || 'independent';
     const postId = sourceType === 'post' ? draft.origin?.postId : null;
     const discussionId = sourceType === 'discussion' ? draft.origin?.discussionId : null;
+    const knowledgeId = sourceType === 'knowledge' ? draft.origin.knowledgeId : null;
     const sourceCircleId = draft.origin?.circleId || draft.circleId || null;
     const source = sourceType === 'discussion'
       ? 'Developed from an Idea'
-      : sourceType === 'post' ? 'Developed from a Post' : 'Independent article';
+      : sourceType === 'post' ? 'Developed from a Post' : sourceType === 'knowledge' ? 'Developed from Knowledge' : 'Independent article';
     const wordCount = `${textContent} ${summary}`.trim().split(/\s+/).filter(Boolean).length;
     const minutes = Math.max(1, Math.ceil(wordCount / 200));
 
@@ -1248,7 +1349,7 @@ export const publishDraft = async (req, res, next) => {
                read_time = $14, reading_time_minutes = $15,
                origin_type = $16, origin_post_id = $17, origin_discussion_id = $18,
                origin_circle_id = $19, source = $20, source_snapshot_id = $21,
-               source_references = $22::jsonb, ai_assisted = $23, ai_disclosure = $24,
+               source_references = $22::jsonb, ai_assisted = $23, ai_disclosure = $24, origin_knowledge_id = $26,
                status = 'published', version = k.version + 1,
                published_at = NOW(), updated_at = NOW()
            WHERE k.id = $1 AND k.author_id = $25
@@ -1260,7 +1361,7 @@ export const publishDraft = async (req, res, next) => {
             draft.topics || [], draft.tags || [], `${minutes} min read`, minutes,
             sourceType, postId, discussionId, sourceCircleId, source,
             draft.sourceSnapshotId || null, JSON.stringify(draft.sourceReferences || []),
-            Boolean(draft.aiAssisted), draft.aiDisclosure || '', req.user.id,
+            Boolean(draft.aiAssisted), draft.aiDisclosure || '', req.user.id, knowledgeId,
           ]
         );
         if (!updated.rowCount) id = null;
@@ -1272,11 +1373,11 @@ export const publishDraft = async (req, res, next) => {
              title, subtitle, summary, content, body, cover_image, format, category,
              topics, tags, read_time, reading_time_minutes, origin_type, origin_post_id,
              origin_discussion_id, origin_circle_id, source, source_snapshot_id,
-             source_references, ai_assisted, ai_disclosure, status, version, published_at
+             source_references, ai_assisted, ai_disclosure, origin_knowledge_id, status, version, published_at
            )
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12,
                    $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
-                   $25::jsonb, $26, $27, 'published', 2, NOW())
+                   $25::jsonb, $26, $27, $28, 'published', 2, NOW())
            RETURNING id::text AS id, version`,
           [
             req.user.id, req.user.displayName, req.user.initials, req.user.avatarColor,
@@ -1286,7 +1387,7 @@ export const publishDraft = async (req, res, next) => {
             draft.topics || [], draft.tags || [], `${minutes} min read`, minutes,
             sourceType, postId, discussionId, sourceCircleId, source,
             draft.sourceSnapshotId || null, JSON.stringify(draft.sourceReferences || []),
-            Boolean(draft.aiAssisted), draft.aiDisclosure || '',
+            Boolean(draft.aiAssisted), draft.aiDisclosure || '', knowledgeId,
           ]
         );
         id = inserted.rows[0].id;
@@ -1491,3 +1592,8 @@ export const updateKnowledgeArticle = async (req, res, next) => {
     next(err);
   }
 };
+
+// Keep Base64 payloads and internal object references out of AI and citation excerpts.
+function sourceTextOnly(text) {
+  return String(text || '').replace(/!\[([^\]]*)\]\((?:data:image\/|\/media\/)[^)]+\)/gi, '$1');
+}

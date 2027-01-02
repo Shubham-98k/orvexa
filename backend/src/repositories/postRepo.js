@@ -1,3 +1,5 @@
+import { notifyComment, notifyReaction } from './notificationRepo.js';
+import { commentLikesSql } from './commentRepo.js';
 import { query, withTransaction } from '../db/client.js';
 import { accessibleContentSql, authorizeCircleContentSql, canViewProfileDetailsSql } from './contentAccess.js';
 
@@ -19,6 +21,7 @@ const postColumns = (viewerParam) => `
 
 const replyColumns = (viewerParam) => `
   r.id::text AS "id",
+  ${commentLikesSql('post', 'r', viewerParam)},
   r.post_id::text AS "postId", r.parent_reply_id::text AS "parentReplyId",
   r.author_id::text AS "authorId",
   COALESCE(r.author_name, u.display_name) AS "authorName",
@@ -35,10 +38,10 @@ const loadPost = async (postId, viewerId, { publishedOnly = false } = {}) => {
   if (!assertUuid(postId)) return null;
   const result = await query(
     `SELECT ${postColumns(2)},
-            GREATEST(p.like_count, (
+            (
               SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
-            )) AS "likeCount",
-            (SELECT COUNT(*)::int FROM post_replies r WHERE r.post_id = p.id) AS "commentCount",
+            ) AS "likeCount",
+            (SELECT COUNT(*)::int FROM visible_post_replies r WHERE r.post_id = p.id) AS "commentCount",
             COALESCE((
               SELECT array_agg(pl.user_id::text ORDER BY pl.created_at)
               FROM post_likes pl WHERE pl.post_id = p.id
@@ -101,10 +104,10 @@ export const getPosts = async ({
   params.push(limit, offset);
   const result = await query(
     `SELECT ${postColumns(1)},
-            GREATEST(p.like_count, (
+            (
               SELECT COUNT(*)::int FROM post_likes pl WHERE pl.post_id = p.id
-            )) AS "likeCount",
-            (SELECT COUNT(*)::int FROM post_replies r WHERE r.post_id = p.id) AS "commentCount",
+            ) AS "likeCount",
+            (SELECT COUNT(*)::int FROM visible_post_replies r WHERE r.post_id = p.id) AS "commentCount",
             EXISTS (
               SELECT 1 FROM post_likes pl
               WHERE pl.post_id = p.id AND pl.user_id = $1
@@ -131,7 +134,7 @@ export const getPostDetail = async (postId, viewerId) => {
   const [replyResult, discussionResult] = await Promise.all([
     query(
       `SELECT ${replyColumns(2)}
-       FROM post_replies r JOIN users u ON u.id = r.author_id
+       FROM visible_post_replies r JOIN users u ON u.id = r.author_id
        WHERE r.post_id = $1
        ORDER BY r.created_at ASC, r.id ASC`,
       [postId, viewerId ?? null]
@@ -208,7 +211,7 @@ export const createPost = async ({ user, body, title, tags, imageUrl, circleId, 
 export const togglePostLike = async (postId, userId) => {
   if (!await loadPost(postId, userId)) return null;
   return withTransaction(async (client) => {
-    await client.query('SELECT id FROM posts WHERE id = $1 FOR UPDATE', [postId]);
+    const target = await client.query('SELECT author_id FROM posts WHERE id = $1 FOR UPDATE', [postId]);
     const removed = await client.query(
       'DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2 RETURNING post_id',
       [postId, userId]
@@ -229,7 +232,11 @@ export const togglePostLike = async (postId, userId) => {
       'UPDATE posts SET like_count = $2, updated_at = NOW() WHERE id = $1',
       [postId, likeCount]
     );
-    return { likeCount, hasLiked, isLiked: hasLiked };
+    const notifiedUsers = hasLiked ? await notifyReaction(client, {
+      actorId: userId, recipientId: target.rows[0].author_id, type: 'like',
+      targetType: 'post', targetId: postId, action: 'liked your post',
+    }) : [];
+    return { notifiedUsers, likeCount, hasLiked, isLiked: hasLiked };
   });
 };
 
@@ -237,7 +244,7 @@ export const getPostReplies = async (postId, viewerId) => {
   if (!await loadPost(postId, viewerId)) return null;
   const result = await query(
     `SELECT ${replyColumns(2)}
-     FROM post_replies r JOIN users u ON u.id = r.author_id
+     FROM visible_post_replies r JOIN users u ON u.id = r.author_id
      WHERE r.post_id = $1
      ORDER BY r.created_at ASC, r.id ASC`,
     [postId, viewerId ?? null]
@@ -273,7 +280,7 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
       if (!assertUuid(parentReplyId)) return { error: 'Reply not found', status: 404 };
       const parentResult = await client.query(
         `SELECT id::text AS id, author_id::text AS "authorId"
-         FROM post_replies WHERE id = $1 AND post_id = $2`,
+         FROM visible_post_replies WHERE id = $1 AND post_id = $2`,
         [parentReplyId, postId]
       );
       parent = parentResult.rows[0];
@@ -297,7 +304,7 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
     );
     const replyId = inserted.rows[0].id;
     const countResult = await client.query(
-      'SELECT COUNT(*)::int AS count FROM post_replies WHERE post_id = $1',
+      'SELECT COUNT(*)::int AS count FROM visible_post_replies WHERE post_id = $1',
       [postId]
     );
     const replyCount = countResult.rows[0].count;
@@ -306,43 +313,18 @@ export const addPostReply = async ({ postId, user, body, parentReplyId }) =>
       [postId, replyCount]
     );
 
-    const recipientIds = [...new Set([post.authorId, parent?.authorId].filter((id) => id && id !== user.id))];
-    if (recipientIds.length) {
-      await client.query(
-        `INSERT INTO notifications (
-           recipient_id, actor_id, actor_name, actor_initials, actor_color,
-           type, title, target_type, target_id
-         )
-         SELECT recipient.id, $2, $3, $4, $5, 'comment',
-                CASE WHEN $6::uuid IS NOT NULL AND recipient.id = $6::uuid
-                  THEN 'replied to your reply on "' || COALESCE(NULLIF($7, ''), 'your post') || '"'
-                  WHEN $6::uuid IS NOT NULL
-                  THEN 'replied to a reply on "' || COALESCE(NULLIF($7, ''), 'your post') || '"'
-                  ELSE 'replied to your post "' || COALESCE(NULLIF($7, ''), 'Untitled post') || '"'
-                END,
-                'post', $8
-         FROM users recipient
-         WHERE recipient.id = ANY($1::uuid[])
-           AND recipient.notification_preferences->>'replies' IS DISTINCT FROM 'false'`,
-        [
-          recipientIds,
-          user.id,
-          user.displayName,
-          user.initials,
-          user.avatarColor,
-          parent?.authorId ?? null,
-          post.title,
-          postId,
-        ]
-      );
-    }
+    const notifiedUsers = await notifyComment(client, {
+      actorId: user.id, targetType: 'post', targetId: postId, commentId: replyId,
+      rootAuthorId: post.authorId, parentAuthorId: parent?.authorId,
+    });
     const replyResult = await client.query(
       `SELECT ${replyColumns(2)}
-       FROM post_replies r JOIN users u ON u.id = r.author_id
+       FROM visible_post_replies r JOIN users u ON u.id = r.author_id
        WHERE r.id = $1`,
       [replyId, user.id]
     );
     return {
+      notifiedUsers,
       reply: replyResult.rows[0],
       replyCount,
       commentCount: replyCount,
@@ -552,7 +534,7 @@ export const convertPostToDiscussion = async ({
          title, body, image_url, category, tags, visibility, status,
          contributors_count, origin_post_id, origin_metadata
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'open', 1, $12, $13::jsonb)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'open', 0, $12, $13::jsonb)
        RETURNING id::text AS "id", title, body, category,
                  comments_count AS "commentsCount", contributors_count AS "contributorsCount",
                  votes, status, created_at AS "createdAt"`,
@@ -567,7 +549,7 @@ export const convertPostToDiscussion = async ({
         post.imageUrl,
         customCategory || (post.circleName ? 'Community' : 'General'),
         post.tags || [],
-        post.visibility === 'circle' ? 'circle' : 'public',
+        post.visibility,
         postId,
         JSON.stringify({
           postId,
@@ -582,13 +564,13 @@ export const convertPostToDiscussion = async ({
               author_id::text AS "authorId", author_name AS "authorName",
               author_initials AS "authorInitials", author_color AS "authorColor",
               body, created_at AS "createdAt"
-       FROM post_replies WHERE post_id = $1
+       FROM visible_post_replies WHERE post_id = $1
        ORDER BY created_at ASC, id ASC`,
       [postId]
     );
     const replies = repliesResult.rows;
     const contributionByReply = new Map();
-    const migratedAuthors = new Set([post.authorId]);
+    const migratedAuthors = new Set();
     const insertContribution = async (reply, parentContributionId) => {
       const inserted = await client.query(
         `INSERT INTO discussion_contributions (

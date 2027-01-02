@@ -6,7 +6,7 @@ import { getUnifiedFeed } from '../src/controllers/feedController.js';
 import { getAdminOverview } from '../src/controllers/adminController.js';
 import { startConversation } from '../src/controllers/messageController.js';
 import { createMarkAsReadController } from '../src/controllers/notificationController.js';
-import { getDemoAccounts } from '../src/controllers/publicController.js';
+
 import {
   createDashboardDraft,
   getPendingDashboardAppeals,
@@ -15,7 +15,7 @@ import {
 } from '../src/controllers/dashboardController.js';
 import { changePassword } from '../src/controllers/authController.js';
 import { updateAccountPrivacy } from '../src/controllers/userController.js';
-import { calculateTrendingScore, interleaveFeedItems } from '../src/services/feedRankingService.js';
+import { calculateTrendingScore, interleaveFeedItems, normalizeFeedItem } from '../src/services/feedRankingService.js';
 
 const response = () => ({
   statusCode: null,
@@ -63,6 +63,14 @@ const runTests = async () => {
   assert.equal(passed, 1);
   assert.equal(limitedResponse.statusCode, 429);
   assert.equal(limitedResponse.body.code, 'RATE_LIMIT_EXCEEDED');
+
+  const article = normalizeFeedItem({
+    id: 'article', helpfulCount: 0, helpfulVotes: 20, savesCount: 0, saveCount: 10,
+  }, 'knowledge');
+  assert.equal(article.helpfulCount, 0);
+  assert.equal(article.savesCount, 0);
+  assert.equal(article.readTime, null);
+  assert.equal(normalizeFeedItem({ id: 'post', likeCount: 0, likes: ['old'] }, 'post').likeCount, 0);
 
   const oldItem = {
     createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
@@ -180,17 +188,6 @@ const runTests = async () => {
   assert.equal(updatedUserId, 'recipient-id');
   assert.equal(updatedNotificationId, 'notification-id');
   assert.equal(markResponse.body.success, true);
-
-  const oldDemoFlag = process.env.DEMO_ACCOUNTS_ENABLED;
-  process.env.DEMO_ACCOUNTS_ENABLED = 'false';
-  try {
-    const demoResponse = response();
-    await getDemoAccounts({}, demoResponse, (error) => { throw error; });
-    assert.deepEqual(demoResponse.body, { enabled: false, accounts: [] });
-  } finally {
-    if (oldDemoFlag === undefined) delete process.env.DEMO_ACCOUNTS_ENABLED;
-    else process.env.DEMO_ACCOUNTS_ENABLED = oldDemoFlag;
-  }
 
   console.log('All SQL-backed middleware and controller checks passed.');
 };

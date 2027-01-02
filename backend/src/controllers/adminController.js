@@ -1,3 +1,5 @@
+import { removeReportedComment } from '../repositories/commentModeration.js';
+import { mediaUsage } from '../services/mediaStorage.js';
 import { query, withTransaction } from '../db/client.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -16,6 +18,8 @@ const reportSelect = `
   r.action_taken AS "actionTaken", r.moderator_id::text AS "moderatorId",
   r.created_at AS "createdAt", r.updated_at AS "updatedAt",
   CASE r.target_type
+    WHEN 'post_reply' THEN (SELECT post_id::text FROM post_replies WHERE id = r.target_id)
+    WHEN 'knowledge_comment' THEN (SELECT article_id::text FROM knowledge_comments WHERE id = r.target_id)
     WHEN 'contribution' THEN (SELECT discussion_id::text FROM discussion_contributions WHERE id = r.target_id)
     WHEN 'message' THEN (SELECT conversation_id::text FROM messages WHERE id = r.target_id)
     ELSE NULL
@@ -24,29 +28,21 @@ const reportSelect = `
 const contentRemoval = {
   post: { table: 'posts', status: 'deleted', label: 'post', author: 'author_id' },
   discussion: { table: 'discussions', status: 'removed', label: 'discussion', author: 'author_id' },
-  contribution: { table: 'discussion_contributions', status: 'removed', label: 'discussion contribution', author: 'author_id' },
   knowledge: { table: 'knowledge_articles', status: 'archived', label: 'Knowledge article', author: 'author_id' },
   message: { table: 'messages', status: 'removed', label: 'message', author: 'sender_id' },
 };
 
 const removeGlobalReportedContent = async (client, report, actor, reason) => {
+  if (['post_reply', 'knowledge_comment', 'contribution'].includes(report.targetType)) {
+    return removeReportedComment(client, report, actor, reason, null);
+  }
   const config = contentRemoval[report.targetType];
   if (!config) {
     return { error: `Reported ${report.targetType} content cannot be removed from this queue.`, status: 400 };
   }
   let content;
   let conversationId = null;
-  if (report.targetType === 'contribution') {
-    const result = await client.query(
-      `SELECT dc.author_id::text AS "authorId", dc.status AS "previousStatus",
-              d.circle_id::text AS "circleId"
-       FROM discussion_contributions dc
-       JOIN discussions d ON d.id = dc.discussion_id
-       WHERE dc.id = $1 FOR UPDATE OF dc`,
-      [report.targetId]
-    );
-    content = result.rows[0];
-  } else if (report.targetType === 'message') {
+  if (report.targetType === 'message') {
     const result = await client.query(
       `SELECT m.sender_id::text AS "authorId", m.moderation_status AS "previousStatus",
               c.circle_id::text AS "circleId", c.id::text AS "conversationId",
@@ -640,7 +636,7 @@ export const updateReport = async (req, res, next) => {
 export const submitReport = async (req, res, next) => {
   try {
     const { targetType, targetId, reason, details } = req.body || {};
-    const allowed = ['post', 'discussion', 'contribution', 'knowledge', 'circle', 'user'];
+    const allowed = ['post', 'discussion', 'contribution', 'post_reply', 'knowledge_comment', 'knowledge', 'circle', 'user'];
     if (!allowed.includes(targetType) || !UUID.test(String(targetId || ''))) {
       return res.status(400).json({ error: 'Invalid report target' });
     }
@@ -653,9 +649,13 @@ export const submitReport = async (req, res, next) => {
     const targetSql = {
       post: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM posts WHERE id = $1`,
       discussion: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM discussions WHERE id = $1`,
-      contribution: `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId"
+      post_reply: `SELECT c.author_id::text AS "authorId", p.circle_id::text AS "circleId"
+                 FROM visible_post_replies c JOIN posts p ON p.id = c.post_id WHERE c.id = $1`,
+    knowledge_comment: `SELECT c.author_id::text AS "authorId", COALESCE(a.circle_id, a.origin_circle_id)::text AS "circleId"
+                        FROM visible_knowledge_comments c JOIN knowledge_articles a ON a.id = c.article_id WHERE c.id = $1`,
+    contribution: `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId"
                      FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id
-                     WHERE dc.id = $1`,
+                     WHERE dc.id = $1 AND dc.status = 'active'`,
       knowledge: `SELECT author_id::text AS "authorId",
                          COALESCE(circle_id, origin_circle_id)::text AS "circleId"
                   FROM knowledge_articles WHERE id = $1`,
@@ -665,7 +665,7 @@ export const submitReport = async (req, res, next) => {
     const targetResult = await query(targetSql, [targetId]);
     const target = targetResult.rows[0];
     if (!target) return res.status(404).json({ error: 'Report target not found' });
-    if (['post', 'discussion', 'contribution', 'knowledge'].includes(targetType) && target.authorId === req.user.id) {
+    if (['post', 'discussion', 'contribution', 'post_reply', 'knowledge_comment', 'knowledge'].includes(targetType) && target.authorId === req.user.id) {
       return res.status(400).json({ error: 'You cannot report your own content' });
     }
     if (target.circleId) {
@@ -688,3 +688,10 @@ export const submitReport = async (req, res, next) => {
     next(err);
   }
 };
+
+export async function mediaControls(req, res) {
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Admin access required' });
+  const update = req.method === 'PATCH';
+  if (update && !req.body?.mode) return res.status(400).json({ error: 'Choose a media mode.' });
+  res.set('Cache-Control', 'no-store').json(await mediaUsage(update ? req.body.mode : undefined));
+}

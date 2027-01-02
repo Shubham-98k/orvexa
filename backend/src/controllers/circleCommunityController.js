@@ -1,3 +1,5 @@
+import { removeReportedComment } from '../repositories/commentModeration.js';
+import { getFeedItemExtras } from '../repositories/feedRepo.js';
 import { query, withTransaction } from '../db/client.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -90,17 +92,24 @@ const contentConfig = {
   },
 };
 
-const getCircleContent = async (type, circleId, role, { limit, offset = 0 } = {}) => {
+const viewerFields = (type, parameter) => ({
+  post: `p.like_count AS "likeCount", EXISTS (SELECT 1 FROM post_likes WHERE post_id = p.id AND user_id = ${parameter}) AS "hasLiked"`,
+  discussion: `d.votes, COALESCE((SELECT direction FROM discussion_votes WHERE discussion_id = d.id AND user_id = ${parameter}), 0) AS "viewerVote"`,
+  knowledge: `(SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.helpful_votes AS "helpfulCount", k.read_time AS "readTime", k.reading_time_minutes AS "readTimeMinutes", EXISTS (SELECT 1 FROM knowledge_helpful_votes WHERE article_id = k.id AND user_id = ${parameter}) AS "hasVotedHelpful"`,
+})[type];
+
+const getCircleContent = async (type, circleId, role, { limit, offset = 0, viewerId } = {}) => {
   const config = contentConfig[type];
   if (!config) throw new Error(`Unsupported Circle content type: ${type}`);
   const visibility = role ? '' : `AND ${config.alias}.visibility = 'public'`;
   const params = [circleId, limit, offset];
+  if (viewerId !== undefined) params.push(viewerId);
   const result = await query(
-    `SELECT ${config.fields}
+    `SELECT ${config.fields}${viewerId === undefined ? '' : ', ' + viewerFields(type, '$4')}
      FROM ${config.table} ${config.alias}
      JOIN users u ON u.id = ${config.alias}.author_id
      WHERE ${config.alias}.circle_id = $1 AND ${config.state} ${visibility}
-     ORDER BY ${config.time} DESC LIMIT $2 OFFSET $3`,
+     ORDER BY ${config.time} DESC, ${config.alias}.id DESC LIMIT $2 OFFSET $3`,
     params
   );
   const total = await query(
@@ -182,10 +191,12 @@ export const getCircleHome = async (req, res, next) => {
     const circle = await findCircle(req.params.circleId);
     const role = await authorizeView(circle, req.user?.id, res);
     if (role === false) return;
+    const { page, limit, skip } = pageParams({ page: req.query.page, limit: req.query.limit || 5 });
+    const options = { limit, offset: skip, viewerId: req.user?.id ?? null };
     const [posts, discussions, knowledge, announcements, featuredResult] = await Promise.all([
-      getCircleContent('post', circle.id, role, { limit: 5 }),
-      getCircleContent('discussion', circle.id, role, { limit: 5 }),
-      getCircleContent('knowledge', circle.id, role, { limit: 5 }),
+      getCircleContent('post', circle.id, role, options),
+      getCircleContent('discussion', circle.id, role, options),
+      getCircleContent('knowledge', circle.id, role, options),
       getAnnouncements(circle.id, 10),
       query(
         `SELECT id::text AS "id", circle_id::text AS "circleId",
@@ -202,21 +213,31 @@ export const getCircleHome = async (req, res, next) => {
       const config = contentConfig[item.contentType];
       if (!config) continue;
       const content = await query(
-        `SELECT ${config.fields}
+        `SELECT ${config.fields}, ${viewerFields(item.contentType, '$3')}
          FROM ${config.table} ${config.alias}
          JOIN users u ON u.id = ${config.alias}.author_id
          WHERE ${config.alias}.id = $1 AND ${config.alias}.circle_id = $2
            AND ${config.state} ${role ? '' : `AND ${config.alias}.visibility = 'public'`}`,
-        [item.contentId, circle.id]
+        [item.contentId, circle.id, options.viewerId]
       );
       if (content.rows[0]) featured.push({ ...item, content: content.rows[0] });
     }
+    const tag = (item, type) => ({ ...item, circleId: circle.id, type });
+    const enriched = await getFeedItemExtras([
+      ...featured.map(item => tag(item.content, item.contentType)),
+      ...posts.items.map(item => tag(item, 'post')),
+      ...discussions.items.map(item => tag(item, 'discussion')),
+      ...knowledge.items.map(item => tag(item, 'knowledge')),
+    ], options.viewerId);
+    const items = enriched.slice(featured.length);
     res.json({
-      posts: posts.items,
-      discussions: discussions.items,
-      knowledge: knowledge.items,
+      page, limit,
+      totals: { posts: posts.total, discussions: discussions.total, knowledge: knowledge.total },
+      posts: items.filter(item => item.type === 'post'),
+      discussions: items.filter(item => item.type === 'discussion'),
+      knowledge: items.filter(item => item.type === 'knowledge'),
       announcements,
-      featured,
+      featured: featured.map((item, index) => ({ ...item, content: enriched[index] })),
     });
   } catch (err) {
     next(err);
@@ -386,16 +407,28 @@ export const featureCircleContent = async (req, res, next) => {
     if (!config || !UUID.test(String(contentId || ''))) {
       return res.status(400).json({ error: 'Valid Circle content is required' });
     }
-    const content = await query(
-      `SELECT id FROM ${config.table} WHERE id = $1 AND circle_id = $2 AND ${config.state}`,
-      [contentId, circle.id]
-    );
-    if (!content.rowCount) return res.status(404).json({ error: 'Content not found in this Circle' });
     const maxFeatured = Math.max(1, Math.min(20, circle.settings?.maxFeaturedContent || 5));
     const result = await withTransaction(async (client) => {
       await client.query('SELECT id FROM circles WHERE id = $1 FOR UPDATE', [circle.id]);
+      const content = await client.query(
+        `SELECT id FROM ${config.table} ${config.alias}
+         WHERE id = $1 AND circle_id = $2 AND ${config.state} FOR UPDATE`,
+        [contentId, circle.id]
+      );
+      if (!content.rowCount) return { error: 'Content not found in this Circle', status: 404 };
+      // Deleted or unpublished items are absent from the feed and cannot be unfeatured there.
+      for (const [type, source] of Object.entries(contentConfig)) {
+        await client.query(
+          `DELETE FROM circle_featured_content f
+           WHERE f.circle_id = $1 AND f.content_type = $2 AND NOT EXISTS (
+             SELECT 1 FROM ${source.table} ${source.alias}
+             WHERE ${source.alias}.id = f.content_id AND ${source.alias}.circle_id = f.circle_id AND ${source.state}
+           )`,
+          [circle.id, type]
+        );
+      }
       const count = await client.query(
-        'SELECT COUNT(*)::int AS count FROM circle_featured_content WHERE circle_id = $1',
+        'SELECT COUNT(*)::int AS count, COALESCE(MAX(sort_order), -1) + 1 AS position FROM circle_featured_content WHERE circle_id = $1',
         [circle.id]
       );
       if (count.rows[0].count >= maxFeatured) {
@@ -408,7 +441,7 @@ export const featureCircleContent = async (req, res, next) => {
                    content_type AS "contentType", content_id::text AS "contentId",
                    featured_by::text AS "featuredBy", sort_order AS "order",
                    created_at AS "createdAt", updated_at AS "updatedAt"`,
-        [circle.id, contentType, contentId, req.user.id, count.rows[0].count]
+        [circle.id, contentType, contentId, req.user.id, count.rows[0].position]
       );
       return { featured: featured.rows[0] };
     });
@@ -484,6 +517,8 @@ export const getCircleReports = async (req, res, next) => {
                 r.action_taken AS "actionTaken", r.moderator_id::text AS "moderatorId",
                 r.created_at AS "createdAt", r.updated_at AS "updatedAt",
                 CASE r.target_type
+                  WHEN 'post_reply' THEN (SELECT post_id::text FROM post_replies WHERE id = r.target_id)
+                  WHEN 'knowledge_comment' THEN (SELECT article_id::text FROM knowledge_comments WHERE id = r.target_id)
                   WHEN 'contribution' THEN (SELECT discussion_id::text FROM discussion_contributions WHERE id = r.target_id)
                   WHEN 'message' THEN (SELECT conversation_id::text FROM messages WHERE id = r.target_id)
                   ELSE NULL
@@ -513,8 +548,12 @@ const findReportTarget = async (targetType, targetId, circleId) => {
   const queries = {
     post: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM posts WHERE id = $1`,
     discussion: `SELECT author_id::text AS "authorId", circle_id::text AS "circleId" FROM discussions WHERE id = $1`,
+    post_reply: `SELECT c.author_id::text AS "authorId", p.circle_id::text AS "circleId"
+                 FROM visible_post_replies c JOIN posts p ON p.id = c.post_id WHERE c.id = $1`,
+    knowledge_comment: `SELECT c.author_id::text AS "authorId", COALESCE(a.circle_id, a.origin_circle_id)::text AS "circleId"
+                        FROM visible_knowledge_comments c JOIN knowledge_articles a ON a.id = c.article_id WHERE c.id = $1`,
     contribution: `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId"
-                   FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id WHERE dc.id = $1`,
+                   FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id WHERE dc.id = $1 AND dc.status = 'active'`,
     knowledge: `SELECT author_id::text AS "authorId", COALESCE(circle_id, origin_circle_id)::text AS "circleId"
                 FROM knowledge_articles WHERE id = $1`,
     message: `SELECT m.sender_id::text AS "authorId", c.circle_id::text AS "circleId"
@@ -533,7 +572,7 @@ export const reportCircleContent = async (req, res, next) => {
     if (!circle) return res.status(404).json({ error: 'Circle not found or unavailable' });
     if (await authorizeView(circle, req.user.id, res) === false) return;
     const { targetType, targetId, reason, details } = req.body || {};
-    if (!['post', 'discussion', 'contribution', 'knowledge', 'message'].includes(targetType) ||
+    if (!['post', 'discussion', 'contribution', 'post_reply', 'knowledge_comment', 'knowledge', 'message'].includes(targetType) ||
         !UUID.test(String(targetId || ''))) {
       return res.status(400).json({ error: 'Invalid report target' });
     }
@@ -561,26 +600,19 @@ export const reportCircleContent = async (req, res, next) => {
 const removalConfig = {
   post: { table: 'posts', status: 'deleted', label: 'post', author: 'author_id' },
   discussion: { table: 'discussions', status: 'removed', label: 'discussion', author: 'author_id' },
-  contribution: { table: 'discussion_contributions', status: 'removed', label: 'discussion contribution', author: 'author_id' },
   knowledge: { table: 'knowledge_articles', status: 'archived', label: 'Knowledge article', author: 'author_id' },
   message: { table: 'messages', status: 'removed', label: 'Circle message', author: 'sender_id' },
 };
 
 const removeReportedContentSql = async (client, report, actor, reason, circleId) => {
+  if (['post_reply', 'knowledge_comment', 'contribution'].includes(report.targetType)) {
+    return removeReportedComment(client, report, actor, reason, circleId);
+  }
   const config = removalConfig[report.targetType];
   if (!config) return { error: `Reported ${report.targetType} content cannot be removed from this queue.`, status: 400 };
   let content = null;
   let conversationId = null;
-  if (report.targetType === 'contribution') {
-    const found = await client.query(
-      `SELECT dc.author_id::text AS "authorId", d.circle_id::text AS "circleId",
-              dc.status AS "previousStatus"
-       FROM discussion_contributions dc JOIN discussions d ON d.id = dc.discussion_id
-       WHERE dc.id = $1 FOR UPDATE OF dc`,
-      [report.targetId]
-    );
-    content = found.rows[0];
-  } else if (report.targetType === 'message') {
+  if (report.targetType === 'message') {
     const found = await client.query(
       `SELECT m.sender_id::text AS "authorId", m.moderation_status AS "previousStatus",
               c.circle_id::text AS "circleId", c.id::text AS "conversationId",

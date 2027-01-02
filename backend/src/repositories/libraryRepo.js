@@ -200,6 +200,7 @@ export const getSavedContent = async (itemType, ids, viewerId) => {
              d.circle_id::text AS "circleId", c.name AS "circleName",
              d.title, d.body, d.image_url AS "imageUrl", d.category, d.tags,
              d.visibility, d.status, d.votes, d.comments_count AS "commentsCount",
+             COALESCE((SELECT direction FROM discussion_votes WHERE discussion_id = d.id AND user_id = $2), 0) AS "viewerVote",
              d.created_at AS "createdAt", d.updated_at AS "updatedAt"
       FROM discussions d
       JOIN users u ON u.id = d.author_id

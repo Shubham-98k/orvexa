@@ -1,3 +1,4 @@
+import { publishCommentEvents } from './commentEvents.js';
 import {
   addDiscussionContribution,
   createDiscussion as createDiscussionRecord,
@@ -81,15 +82,19 @@ export const createDiscussion = async (req, res, next) => {
   }
 };
 
-export const upvoteDiscussion = async (req, res, next) => {
+export const upvoteDiscussion = (req, res, next) => applyVote(req, res, next, 1);
+export const voteDiscussion = (req, res, next) => applyVote(req, res, next, req.body?.direction);
+
+async function applyVote(req, res, next, direction) {
+  if (![1, -1].includes(direction)) return res.status(400).json({ error: 'Invalid vote direction' });
   try {
-    const result = await toggleDiscussionVote(req.params.discussionId, req.user.id);
+    const result = await toggleDiscussionVote(req.params.discussionId, req.user.id, direction, req.params.contributionId);
     if (!result) return res.status(404).json({ error: 'Discussion not found' });
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     next(err);
   }
-};
+}
 
 export const saveDiscussion = async (req, res, next) => {
   try {
@@ -111,7 +116,7 @@ export const addContribution = async (req, res, next) => {
       parentContributionId: req.body.parentContributionId || null,
     });
     if (respondError(res, result)) return;
-    res.status(201).json(result);
+    res.status(201).json(publishCommentEvents(req, result));
   } catch (err) {
     next(err);
   }

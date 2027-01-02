@@ -1,5 +1,4 @@
 import { getFeedContent, getFeedItemExtras, getFollowedUserIds } from '../repositories/feedRepo.js';
-import { recordPostFeedActivity } from '../repositories/feedActivityRepo.js';
 import {
   calculateTrendingScore,
   calculateForYouScore,
@@ -8,32 +7,6 @@ import {
 } from '../services/feedRankingService.js';
 
 const contentTypes = ['discussion', 'post', 'knowledge'];
-
-export const recordFeedActivity = async (req, res, next) => {
-  const { postId, sessionId, eventType, feedMode } = req.body || {};
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-  if (typeof postId !== 'string' || !uuid.test(postId) ||
-      typeof sessionId !== 'string' || !uuid.test(sessionId) ||
-      !['impression', 'open'].includes(eventType) ||
-      !['for-you', 'following', 'latest', 'trending'].includes(feedMode)) {
-    return res.status(400).json({ error: 'Invalid feed activity.' });
-  }
-
-  try {
-    await recordPostFeedActivity({
-      viewerId: req.user?.id ?? null,
-      postId,
-      sessionId,
-      eventType,
-      feedMode,
-    });
-
-    return res.sendStatus(204);
-  } catch (err) {
-    return next(err);
-  }
-};
 
 const loadContent = async (viewerId, authorIds, limit, getFeedContent) => {
   const sets = await Promise.all(

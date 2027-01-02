@@ -133,3 +133,16 @@ test('staging cards have tracking disabled by default and can explicitly disable
   assert.equal(resolveFeedTrackingEnabled({ mode: 'staging', setting: 'false', hostname: 'staging.example' }), false);
   assert.equal(resolveFeedTrackingEnabled({ mode: 'development', dev: true, setting: 'true' }), true);
 });
+
+test('changing the tracking control changes whether events are sent', () => {
+  const h = harness();
+  let setting = 'false';
+  const enabled = () => resolveFeedTrackingEnabled({ mode: 'staging', setting });
+  assert.equal(enabled(), false);
+  h.send('open', enabled());
+  assert.deepEqual(h.events, []);
+  setting = 'true';
+  assert.equal(enabled(), true);
+  h.send('open', enabled());
+  assert.deepEqual(h.events, ['open']);
+});
