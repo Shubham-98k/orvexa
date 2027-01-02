@@ -27,11 +27,11 @@ These instructions apply to every AI coding tool and contributor working in this
 ## Git branches and releases
 
 - Never commit or push directly to `main` or `staging`.
-- Branch ordinary work from `main` using `feature/<name>`, `fix/<name>`, or `chore/<name>`.
-- Before pushing an ordinary work branch, run `git fetch origin && git rebase origin/main` and resolve conflicts on that branch.
-- Open ordinary feature, fix, and chore pull requests against `staging` first. Validate them in the staging environment.
+- Fetch with `git fetch origin` and create each work branch from `origin/staging` using `feature/<name>`, `fix/<name>`, or `chore/<name>`. Never base development work on `main`.
+- Before each commit, run `git fetch origin && git rebase origin/staging` on the work branch. Use `--autostash` when needed, resolve conflicts, and verify the changes before committing.
+- Open work pull requests against `staging` and validate them there. Reserve `main` for reviewed promotions from `staging`.
+- Do not commit agent-generated Markdown reference files, feature summaries, implementation notes, or setup guides. Put those details in the PR description or chat. Update existing project instructions when requested.
 - Promote `staging` to `main` using a standard merge commit. Never rebase or squash the `staging` -> `main` promotion.
-- Use `hotfix/<name>` only for urgent production fixes. A hotfix may target `main` directly through a reviewed pull request; after release, forward-port it to `staging` so the branches stay aligned.
 
 ## Local setup
 
