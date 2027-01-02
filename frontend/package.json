@@ -10,6 +10,7 @@
     "build:production": "vite build --mode cloudflare-production --outDir dist-production",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test:search": "node --test tests/search.test.mjs",
     "test:xss": "node --test tests/xss.test.mjs"
   },
   "dependencies": {

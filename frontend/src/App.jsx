@@ -28,6 +28,7 @@ import CirclesView from './views/CirclesView'
 import CircleDetailView from './views/CircleDetailView'
 import PeopleView from './views/PeopleView'
 import ProfileView from './views/ProfileView'
+import SearchResultsPage from './views/SearchResultsPage'
 
 // Strictly protected views (require logged-in account)
 import LibraryView from './views/LibraryView'
@@ -97,6 +98,7 @@ export default function App() {
           <Route path="/profile/:username" element={<ProfileView />} />
           <Route path="/settings" element={<ProtectedRoute><SettingsView /></ProtectedRoute>} />
           <Route path="/profile" element={<ProfileView />} />
+          <Route path="/search" element={<SearchResultsPage />} />
 
           {/* Strictly Protected Routes (Require active user session) */}
           <Route
