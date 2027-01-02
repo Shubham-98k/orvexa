@@ -1,4 +1,3 @@
-
 import { useDarkMode } from '../../hooks/useDarkMode';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';

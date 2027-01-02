@@ -78,10 +78,8 @@ export async function getPeopleSuggestions(req, res) {
 
     res.json({ users });
   } catch (err) {
-    res.status(500).json({
-      error: 'Failed to load people suggestions',
-      details: err.message,
-    });
+    console.error('Failed to load people suggestions:', err);
+    res.status(500).json({ error: 'Failed to load people suggestions' });
   }
 }
 
@@ -102,7 +100,8 @@ export async function toggleFollowUser(req, res) {
 
     res.json(publishCommentEvents(req, result));
   } catch (err) {
-    res.status(500).json({ error: 'Failed to toggle follow', details: err.message });
+    console.error('Failed to toggle follow:', err);
+    res.status(500).json({ error: 'Failed to toggle follow' });
   }
 }
 

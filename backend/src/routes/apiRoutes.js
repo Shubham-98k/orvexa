@@ -1,4 +1,3 @@
-
 import * as google from '../controllers/google.js';
 import { likeComment, commentOnKnowledge } from '../controllers/commentController.js';
 import { serveMedia, uploadMedia, inlineMedia } from '../controllers/mediaController.js';
@@ -201,6 +200,7 @@ router.post('/circles/:circleId/membership-requests/:requestId/reject', requireA
 router.patch('/circles/:circleId/members/:userId/role', requireAuth, circleCtrl.changeMemberRole);
 router.delete('/circles/:circleId/members/:userId', requireAuth, circleCtrl.removeCircleMember);
 router.post('/circles/:circleId/members/:userId/ban', requireAuth, circleCtrl.banCircleMember);
+router.post('/circles/:circleId/members/:userId/unban', requireAuth, circleCtrl.unbanCircleMember);
 router.post('/circles/:circleId/members/:userId/mute', requireAuth, circleCtrl.muteCircleMember);
 router.post('/circles/:circleId/members/:userId/unmute', requireAuth, circleCtrl.unmuteCircleMember);
 router.post('/circles/:circleId/invitations', requireAuth, circleCtrl.createInvitation);
