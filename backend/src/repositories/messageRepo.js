@@ -49,9 +49,13 @@ const conversationColumns = `
   c.created_at AS "createdAt",
   c.updated_at AS "updatedAt"`;
 
-export const getAuthorizedConversation = async (conversationId, userId, { forSend = false } = {}) => {
+export const getAuthorizedConversation = async (
+  conversationId,
+  userId,
+  { forSend = false, executeQuery = query } = {}
+) => {
   assertUuid(conversationId);
-  const result = await query(
+  const result = await executeQuery(
     `SELECT ${conversationColumns},
             COALESCE((
               SELECT array_agg(cp.user_id::text ORDER BY cp.joined_at)
@@ -99,7 +103,8 @@ export const getAuthorizedConversation = async (conversationId, userId, { forSen
     if (
       !row.circle_id ||
       row.circle_status !== 'active' ||
-      row.membership_status !== 'active'
+      row.membership_status !== 'active' ||
+      !row.participants.includes(userId)
     ) {
       return { error: 'Conversation not found', status: 404 };
     }

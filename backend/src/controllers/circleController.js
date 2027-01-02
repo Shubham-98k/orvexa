@@ -25,6 +25,14 @@ const memberRoles = ['owner', 'admin', 'moderator', 'member'];
 const managerRoles = ['owner', 'admin'];
 const moderatorRoles = ['owner', 'admin', 'moderator'];
 
+export const canManageCircle = (role) => managerRoles.includes(role);
+export const canModerateCircle = (role) => moderatorRoles.includes(role);
+
+export const canLeaveCircle = (circle, membership) =>
+  membership?.status === 'active' &&
+  circle.ownerId !== membership.userId &&
+  membership.role !== 'owner';
+
 const respondError = (res, result) => {
   if (!result?.error) return false;
   res.status(result.status).json({ error: result.error });
@@ -414,6 +422,9 @@ export const updateCircle = async (req, res, next) => {
     if (role !== 'owner' && (body.visibility !== undefined || body.joinPolicy !== undefined || body.settings !== undefined)) {
       return res.status(403).json({ error: 'Only the Circle owner can change visibility, joining policy, or settings' });
     }
+    if (!canManageCircle(role)) {
+      return res.status(403).json({ error: 'Circle owner or admin privileges required' });
+    }
     if (body.name !== undefined && (typeof body.name !== 'string' || body.name.trim().length < 3 || body.name.trim().length > 60)) {
       return res.status(400).json({ error: 'Circle name must be between 3 and 60 characters' });
     }
@@ -558,7 +569,9 @@ export const leaveCircle = async (req, res, next) => {
       if (!member || member.status !== 'active') {
         return { error: 'You are not an active member of this Circle', status: 400 };
       }
-      if (member.role === 'owner') return { error: 'Transfer Circle ownership before leaving', status: 400 };
+      if (!canLeaveCircle(circle, member)) {
+        return { error: 'Transfer Circle ownership before leaving', status: 400 };
+      }
       await upsertMembership(client, circle.id, req.user.id, member.role, 'removed', {
         removedAt: new Date(), removedBy: req.user.id,
       });
@@ -718,6 +731,121 @@ export const changeMemberRole = async (req, res, next) => {
       });
       return { success: true, role };
     });
+    if (respondError(res, result)) return;
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const executeCircleOwnershipTransfer = async (client, circleId, actorId, targetUserId) => {
+  if (!UUID.test(String(circleId || ''))) {
+    return { error: 'A valid Circle is required', status: 400 };
+  }
+  if (!UUID.test(String(targetUserId || ''))) {
+    return { error: 'A valid new owner is required', status: 400 };
+  }
+  if (targetUserId === actorId) {
+    return { error: 'You already own this Circle', status: 400 };
+  }
+
+  const circleResult = await client.query(
+    `SELECT id::text AS id, owner_id::text AS "ownerId"
+     FROM circles
+     WHERE id = $1 AND status NOT IN ('deleted', 'suspended', 'archived')
+     FOR UPDATE`,
+    [circleId]
+  );
+  const circle = circleResult.rows[0];
+  if (!circle) return { error: 'Circle not found', status: 404 };
+  if (circle.ownerId !== actorId) {
+    return { error: 'Only the Circle owner can transfer ownership', status: 403 };
+  }
+
+  const targetResult = await client.query(
+    `SELECT role, status
+     FROM circle_memberships
+     WHERE circle_id = $1 AND user_id = $2
+     FOR UPDATE`,
+    [circleId, targetUserId]
+  );
+  const target = targetResult.rows[0];
+  if (!target || target.status !== 'active') {
+    return { error: 'The new owner must be an active Circle member', status: 400 };
+  }
+
+  const previousOwnerResult = await client.query(
+    `SELECT role, status
+     FROM circle_memberships
+     WHERE circle_id = $1 AND user_id = $2
+     FOR UPDATE`,
+    [circleId, actorId]
+  );
+  const previousOwner = previousOwnerResult.rows[0];
+  if (!previousOwner || previousOwner.status !== 'active' || previousOwner.role !== 'owner') {
+    return { error: 'Current owner membership is invalid', status: 409 };
+  }
+
+  const ownerUpdate = await client.query(
+    `UPDATE circles
+     SET owner_id = $2, updated_at = NOW()
+     WHERE id = $1 AND owner_id = $3
+     RETURNING id::text AS id`,
+    [circleId, targetUserId, actorId]
+  );
+  if (!ownerUpdate.rowCount) {
+    return { error: 'Circle ownership changed before the transfer completed', status: 409 };
+  }
+
+  const newOwnerUpdate = await client.query(
+    `UPDATE circle_memberships
+     SET role = 'owner', status = 'active', updated_at = NOW()
+     WHERE circle_id = $1 AND user_id = $2 AND status = 'active'`,
+    [circleId, targetUserId]
+  );
+  if (!newOwnerUpdate.rowCount) {
+    throw new Error('Failed to update the new Circle owner membership');
+  }
+  const previousOwnerUpdate = await client.query(
+    `UPDATE circle_memberships
+     SET role = 'admin', status = 'active', updated_at = NOW()
+     WHERE circle_id = $1 AND user_id = $2 AND status = 'active'`,
+    [circleId, actorId]
+  );
+  if (!previousOwnerUpdate.rowCount) {
+    throw new Error('Failed to update the previous Circle owner membership');
+  }
+  await client.query(
+    `INSERT INTO circle_moderation_actions (
+       circle_id, actor_id, target_user_id, target_type, target_id, action, metadata
+     ) VALUES ($1, $2, $3, 'member', $3, 'ownership_transferred', $4::jsonb)`,
+    [
+      circleId,
+      actorId,
+      targetUserId,
+      JSON.stringify({ previousOwnerId: actorId, newOwnerId: targetUserId }),
+    ]
+  );
+
+  return { success: true, ownerId: targetUserId, previousOwnerId: actorId };
+};
+
+export const transferCircleOwnershipWithTransaction = async (
+  circleId,
+  actorId,
+  targetUserId,
+  transactionRunner = withTransaction
+) => transactionRunner((client) =>
+  executeCircleOwnershipTransfer(client, circleId, actorId, targetUserId)
+);
+
+export const transferCircleOwnership = async (req, res, next) => {
+  try {
+    const result = await transferCircleOwnershipWithTransaction(
+      req.params.circleId,
+      req.user.id,
+      req.body?.newOwnerId
+    );
     if (respondError(res, result)) return;
     res.json(result);
   } catch (err) {
@@ -964,13 +1092,13 @@ export const redeemCircleInviteLink = async (req, res, next) => {
 export const getMyInvitations = async (req, res, next) => {
   try {
     const result = await query(
-      `SELECT ci.id::text AS "id", ci.circle_id::text AS "circleId",
+      `SELECT ci.id::text AS "id",
               ci.inviter_id::text AS "inviterId", ci.invitee_id::text AS "inviteeId",
               ci.status, ci.expires_at AS "expiresAt", ci.accepted_at AS "acceptedAt",
               ci.declined_at AS "declinedAt", ci.created_at AS "createdAt",
               jsonb_build_object('id', c.id::text, 'name', c.name, 'slug', c.slug,
                 'description', c.description, 'icon', c.icon, 'avatar', c.avatar,
-                'visibility', c.visibility) AS circle
+                'visibility', c.visibility) AS "circleId"
        FROM circle_invitations ci JOIN circles c ON c.id = ci.circle_id
        WHERE ci.invitee_id = $1 AND ci.status = 'pending' AND ci.expires_at > NOW()
        ORDER BY ci.created_at DESC LIMIT 100`,

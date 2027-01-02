@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import { query, closePool } from '../src/db/client.js';
@@ -25,15 +25,15 @@ const createRes = () => ({
 
 /**
  * End-to-End Automated Testing
- * 
- * 
+ *
+ *
  * Problem
 After implementing privacy rules, there was no automated way to verify that all APIs followed the same rules.
- * 
+ *
  *  Its purpose is to check whether the privacy changes in Orvexa are actually working.
- * 
+ *
  * Connects to PostgreSQL.,it creates temporary users, tests different privacy situations, checks the API responses, and verifies that sensitive information is not exposed.
- * 
+ *
  */
 
 /*
@@ -379,7 +379,7 @@ It:
   } finally {
 /**
  * Cleanup
- * 
+ *
  * After testing, the file deletes the temporary:
 - Reply
 - Post
@@ -395,7 +395,7 @@ In backend/package.json, the test file is registered with the test command.
 
 
 
- * 
+ *
  */
 
     if (createdReplyId) {

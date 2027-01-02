@@ -43,14 +43,24 @@ const getRole = async (circle, userId) => {
   return result.rows[0]?.role ?? null;
 };
 
+export const canViewCircle = (circle, membership, userId) =>
+  circle?.status === 'active' &&
+  (
+    circle.ownerId === userId ||
+    membership?.status === 'active' ||
+    circle.visibility === 'public'
+  );
+
 const authorizeView = async (circle, userId, res) => {
   if (!circle) {
     res.status(404).json({ error: 'Circle not found or unavailable' });
     return false;
   }
   const role = await getRole(circle, userId);
-  const publiclyVisible = circle.visibility === 'public' && circle.status === 'active';
-  if (!publiclyVisible && !role) {
+  const membership = role
+    ? { status: 'active' }
+    : null;
+  if (!canViewCircle(circle, membership, userId)) {
     res.status(404).json({ error: 'Circle not found or unavailable' });
     return false;
   }
@@ -92,19 +102,28 @@ const contentConfig = {
   },
 };
 
+
 const viewerFields = (type, parameter) => ({
   post: `p.like_count AS "likeCount", EXISTS (SELECT 1 FROM post_likes WHERE post_id = p.id AND user_id = ${parameter}) AS "hasLiked"`,
   discussion: `d.votes, COALESCE((SELECT direction FROM discussion_votes WHERE discussion_id = d.id AND user_id = ${parameter}), 0) AS "viewerVote"`,
   knowledge: `(SELECT COUNT(*)::int FROM visible_knowledge_comments kc WHERE kc.article_id = k.id) AS "commentCount", k.helpful_votes AS "helpfulCount", k.read_time AS "readTime", k.reading_time_minutes AS "readTimeMinutes", EXISTS (SELECT 1 FROM knowledge_helpful_votes WHERE article_id = k.id AND user_id = ${parameter}) AS "hasVotedHelpful"`,
 })[type];
 
-const getCircleContent = async (type, circleId, role, { limit, offset = 0, viewerId } = {}) => {
+export const getCircleContent = async (
+  type,
+  circleId,
+  role,
+  { limit, offset = 0, executeQuery = query, viewerId } = {}
+) => {
   const config = contentConfig[type];
   if (!config) throw new Error(`Unsupported Circle content type: ${type}`);
+
   const visibility = role ? '' : `AND ${config.alias}.visibility = 'public'`;
   const params = [circleId, limit, offset];
+
   if (viewerId !== undefined) params.push(viewerId);
-  const result = await query(
+
+  const result = await executeQuery(
     `SELECT ${config.fields}${viewerId === undefined ? '' : ', ' + viewerFields(type, '$4')}
      FROM ${config.table} ${config.alias}
      JOIN users u ON u.id = ${config.alias}.author_id
@@ -112,13 +131,18 @@ const getCircleContent = async (type, circleId, role, { limit, offset = 0, viewe
      ORDER BY ${config.time} DESC, ${config.alias}.id DESC LIMIT $2 OFFSET $3`,
     params
   );
-  const total = await query(
+
+  const total = await executeQuery(
     `SELECT COUNT(*)::int AS total FROM ${config.table} ${config.alias}
      WHERE ${config.alias}.circle_id = $1 AND ${config.state} ${visibility}`,
     [circleId]
   );
+
   return { items: result.rows, total: total.rows[0].total };
 };
+
+
+
 
 const notifyMembers = async (client, circle, actorId, title) => {
   await client.query(
@@ -573,7 +597,7 @@ export const reportCircleContent = async (req, res, next) => {
     if (await authorizeView(circle, req.user.id, res) === false) return;
     const { targetType, targetId, reason, details } = req.body || {};
     if (!['post', 'discussion', 'contribution', 'post_reply', 'knowledge_comment', 'knowledge', 'message'].includes(targetType) ||
-        !UUID.test(String(targetId || ''))) {
+      !UUID.test(String(targetId || ''))) {
       return res.status(400).json({ error: 'Invalid report target' });
     }
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 100) {
