@@ -10,6 +10,8 @@
     "build:production": "vite build --mode cloudflare-production --outDir dist-production",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test": "node --test tests/signupInterests.test.mjs tests/privacyRefresh.test.mjs",
+    "test:signup-interests": "node --test tests/signupInterests.test.mjs",
     "test:xss": "node --test tests/xss.test.mjs"
   },
   "dependencies": {

@@ -1,20 +1,25 @@
 import GoogleButton from '../../components/auth/GoogleButton';
 import AuthThemeToggle from '../../components/auth/AuthThemeToggle';
+import SignupInterestsStep from '../../components/auth/SignupInterestsStep';
 import { useDispatch } from 'react-redux';
 import { updateCurrentUser } from '../../store/slices/authSlice';
 import { uploadProfilePhoto } from '../../utils/imageUpload';
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 
 export default function SignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { register } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { register, user, loading: authLoading } = useAuth();
   const dispatch = useDispatch();
   const [photo, setPhoto] = useState(null);
   const [registered, setRegistered] = useState(false);
+  const [showInterestsStep, setShowInterestsStep] = useState(false);
+  const isGoogleInterestsStep = searchParams.get('step') === 'interests';
+  const showInterests = showInterestsStep || (isGoogleInterestsStep && Boolean(user));
   useEffect(() => () => {
     if (photo) URL.revokeObjectURL(photo.preview);
   }, [photo]);
@@ -38,6 +43,14 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const navigateToDiscover = () => {
+    const from = location.state?.from;
+    navigate(
+      from ? `${from.pathname || '/app'}${from.search || ''}${from.hash || ''}` : '/app',
+      { replace: true }
+    );
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -73,11 +86,7 @@ export default function SignupPage() {
           return;
         }
       }
-      const from = location.state?.from;
-      navigate(
-        from ? `${from.pathname || '/app'}${from.search || ''}${from.hash || ''}` : '/app',
-        { replace: true }
-      );
+      setShowInterestsStep(true);
     } catch (err) {
       setError(err.message || 'Registration failed. Please check your details.');
     } finally {
@@ -106,8 +115,16 @@ export default function SignupPage() {
           </div>
         )}
 
-        <GoogleButton signup />
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        {isGoogleInterestsStep && authLoading && !user ? (
+          <div className="py-10 text-center text-xs text-[#737b8d] dark:text-(--ink-2)">
+            Finishing your Google sign-up…
+          </div>
+        ) : showInterests ? (
+          <SignupInterestsStep onComplete={navigateToDiscover} onSkip={navigateToDiscover} />
+        ) : (
+          <>
+            <GoogleButton signup />
+            <form onSubmit={handleSubmit} className="space-y-3.5">
           <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
             {photo ? <img src={photo.preview} alt="Profile preview" className="size-14 rounded-full object-cover" /> :
               <span className="grid size-14 place-items-center rounded-full bg-[var(--surface-2)] font-bold text-base">
@@ -215,6 +232,8 @@ export default function SignupPage() {
             </Link>
           </p>
         </div>
+          </>
+        )}
       </div>
     </div>
   );
