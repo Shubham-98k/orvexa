@@ -18,7 +18,9 @@ export default function PeopleView() {
   const requestRunnerRef = useRef(createLatestRequestRunner());
   const followRunnersRef = useRef(new Map());
   const activeSearchRef = useRef(searchQuery);
-
+  useEffect(() => {
+    activeSearchRef.current = searchQuery;
+  }, [searchQuery]);
 
   const fetchPeopleList = useCallback(async (queryText) => {
     const seq = requestRunnerRef.current.nextSeq();

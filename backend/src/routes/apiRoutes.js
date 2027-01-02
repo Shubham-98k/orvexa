@@ -22,6 +22,7 @@ import * as aiCtrl from '../controllers/aiController.js';
 import * as userCtrl from '../controllers/userController.js';
 import * as publicCtrl from '../controllers/publicController.js';
 import * as feedCtrl from '../controllers/feedController.js';
+import { recordFeedInteraction } from '../controllers/feedInteractionController.js';
 import * as dashboardCtrl from '../controllers/dashboardController.js';
 
 const router = express.Router();
@@ -43,6 +44,7 @@ const aiGenerationRateLimiter = createRateLimiter({
 // 1. UNIFIED FEED (For you, Trending, Following, Latest)
 // ==========================================
 router.get('/feed', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, feedCtrl.getUnifiedFeed);
+router.post('/feed/interactions', requireAuth, recordFeedInteraction);
 
 // ==========================================
 // 2. PUBLIC READ-ONLY PREVIEW APIS (120s limit + rate limited)

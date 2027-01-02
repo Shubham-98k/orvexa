@@ -8,6 +8,7 @@ import KnowledgeCard from '../components/discover/KnowledgeCard';
 import FeedSkeleton from '../components/discover/FeedSkeleton';
 import { apiGet } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
+import { createFeedTrackingSession } from '../services/feedTracking';
 
 const CONTENT_TYPES = ['All', 'Posts', 'Discussions', 'Knowledge'];
 const FEED_MODES = ['For you', 'Following', 'Latest', 'Trending'];
@@ -30,6 +31,7 @@ export default function DiscoverView() {
   } = outletCtx;
 
   const { user } = useAuth();
+  const trackingSession = useMemo(createFeedTrackingSession, [user?.id]);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -528,7 +530,9 @@ export default function DiscoverView() {
                     <DiscussionCard
                       key={`disc-${item.id}`}
                       discussion={item}
-                      onOpenDetail={(disc) => navigate(`/discussions/${disc.id}`)}
+                      onOpenDetail={(disc) =>
+                        navigate(`/discussions/${disc.id}`)
+                      }
                     />
                   );
                 } else {
@@ -536,6 +540,7 @@ export default function DiscoverView() {
                     <PostCard
                       key={`post-${item.id}`}
                       post={item}
+                      trackingSession={trackingSession}
                       initialCommentsOpen={focusedPostId === item.id}
                       onPostUpdated={handlePostUpdated}
                       onPostDeleted={handlePostDeleted}
@@ -552,7 +557,10 @@ export default function DiscoverView() {
                 onClick={handleLoadMore}
                 disabled={loadingMore}
                 className="px-5 py-2.5 rounded-xl text-sm font-semibold border cursor-pointer disabled:opacity-50"
-                style={{ color: 'var(--ink)', borderColor: 'var(--border)' }}
+                style={{
+                  color: 'var(--ink)',
+                  borderColor: 'var(--border)',
+                }}
               >
                 {loadingMore ? 'Loading...' : 'Load more'}
               </button>

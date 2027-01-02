@@ -65,6 +65,19 @@ const TYPE_BADGE_STYLES = {
   knowledge: { label: 'Knowledge' },
 };
 
+function InteractionErrors({ state, onLike, onSave }) {
+  return ['like', 'save'].map((action) => state?.[action]?.error ? (
+    <div key={action} role="alert" className="flex items-center gap-2 text-xs text-red-600"
+      onClick={(event) => event.stopPropagation()}>
+      <span>{state[action].error}</span>
+      <button type="button" disabled={state[action].pending}
+        onClick={action === 'like' ? onLike : onSave} className="underline font-semibold">
+        Retry
+      </button>
+    </div>
+  ) : null);
+}
+
 // Instagram-style Modal Component for Posts in Grid Layout
 export function PostModal({
   post,
@@ -72,6 +85,9 @@ export function PostModal({
   onClose,
   onLike,
   onSave,
+  interactionState,
+  isOwner,
+  onStartEdit,
   openAtComments = false,
   onReplyAdded,
 }) {
@@ -85,7 +101,7 @@ export function PostModal({
   const likes = post.likeCount || 0;
   const liked = Boolean(post.hasLiked || post.isLiked);
   const saved = Boolean(post.isSaved || post.saved);
-  const commentCount = replies !== null ? replies.length : post.commentCount ?? post.commentsCount ?? 0;
+  const commentCount = replies?.length ?? post.commentCount ?? post.commentsCount ?? 0;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -112,13 +128,8 @@ export function PostModal({
     if (isOpen && openAtComments) scrollToComments();
   }, [isOpen, openAtComments, repliesReady]);
 
-  const handleLike = async () => {
-    onLike?.();
-  };
-
-  const handleSave = async () => {
-    onSave?.();
-  };
+  const handleLike = () => onLike?.();
+  const handleSave = () => onSave?.();
 
   const handleShareClick = (e) => {
     e.stopPropagation();
@@ -220,6 +231,11 @@ export function PostModal({
               >
                 {typeBadge.label}
               </span>}
+              {isOwner && onStartEdit && (
+                <button type="button" onClick={onStartEdit} aria-label="Edit post" className="w-9 h-9 rounded-full flex items-center justify-center">
+                  <Edit3 className="w-5 h-5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -291,6 +307,7 @@ export function PostModal({
                 <button
                   type="button"
                   onClick={handleLike}
+                  disabled={interactionState?.like?.pending}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${liked ? 'is-on' : ''}`}
                   style={{ color: liked ? 'var(--accent)' : 'var(--ink-2)' }}
                   aria-label={`${likes} likes`}
@@ -321,6 +338,7 @@ export function PostModal({
                 <button
                   type="button"
                   onClick={handleSave}
+                  disabled={interactionState?.save?.pending}
                   className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg cursor-pointer transition-colors ${saved ? 'is-on' : ''}`}
                   style={{ color: saved ? 'var(--accent)' : 'var(--ink-2)' }}
                   aria-label={saved ? 'Saved to library' : 'Save to library'}
@@ -333,6 +351,7 @@ export function PostModal({
                   <span className="text-sm font-medium">{saved ? 'Saved' : 'Save'}</span>
                 </button>
               </div>
+              <InteractionErrors state={interactionState} onLike={onLike} onSave={onSave} />
 
             </div>
             {/* Comments Section */}
@@ -385,6 +404,7 @@ export default function LanternFeedItem({
   onLike,
   onComment,
   onSave,
+  interactionState,
   onShare,
   onStartEdit,
   onStartDelete,
@@ -393,6 +413,9 @@ export default function LanternFeedItem({
   inlineComments = null,
   onReplyAdded,
   authorId = null,
+  cardRef,
+  onPostOpen,
+  layout,
 }) {
   const { feedLayout } = useContext(FeedLayoutContext);
   const navigate = useNavigate();
@@ -428,6 +451,7 @@ export default function LanternFeedItem({
   const overlay = location.state?.postOverlay;
   const modalSection = overlay && overlay.id === itemId ? overlay.section : null;
   function openPost(section) {
+    if (targetType === 'post') onPostOpen?.();
     navigate(location.pathname + location.search + location.hash, {
       state: { ...location.state, postOverlay: { id: itemId, section, sourceKey: location.key } },
     });
@@ -474,12 +498,17 @@ export default function LanternFeedItem({
   const hasLongBody = typeof body === 'string' && body.trim().length > 110;
   const profileHref = authorUsername ? `/profile/${authorUsername}` : null;
   const typeBadge = TYPE_BADGE_STYLES[targetType] || TYPE_BADGE_STYLES.post;
-  const isGridLayout = feedLayout === 'grid';
+  const isGridLayout = (layout || feedLayout) === 'grid';
   const isGridCard = isGridLayout;
   const isGridPost = targetType === 'post' && isGridCard;
   const hasCardImage = Boolean(imageUrl) && !imgError;
   const isTextOnlyGridCard = isGridCard && !hasCardImage;
   const isEditorialCentered = isTextOnlyGridCard && (!body || !isBodyTruncated);
+
+  const openDetail = () => {
+    if (targetType === 'post') onPostOpen?.();
+    onOpenDetail?.();
+  };
 
   useEffect(() => {
     if (!isGridCard || !body || !bodyRef.current) return undefined;
@@ -518,7 +547,7 @@ export default function LanternFeedItem({
     if (targetType === 'post' && isGridLayout) {
       openPost('post');
     } else {
-      onOpenDetail?.();
+      openDetail();
     }
   };
   const handleImageClick = (e) => {
@@ -527,7 +556,7 @@ export default function LanternFeedItem({
       if (isGridLayout) {
         openPost('post');
       } else {
-        onOpenDetail?.();
+        openDetail();
       }
     }
   };
@@ -541,6 +570,7 @@ export default function LanternFeedItem({
     } else if (targetType === 'knowledge') {
       navigate(`/knowledge/${itemId}`);
     } else {
+      if (!expandedBody) onPostOpen?.();
       setExpandedBody((prev) => !prev);
     }
   };
@@ -550,6 +580,7 @@ export default function LanternFeedItem({
     if (targetType === 'post') {
       openPost('comments');
     } else {
+      if (targetType === 'post' && !commentsOpen) onPostOpen?.();
       (onComment || onOpenDetail)?.();
     }
   };
@@ -557,6 +588,7 @@ export default function LanternFeedItem({
   return (
     <>
       <article
+        ref={cardRef}
         data-feed-item={itemId}
         className={`lantern-post ${isGridCard ? 'is-grid-card group' : ''} ${
           isTextOnlyGridCard ? 'is-text-only-card' : ''
@@ -808,6 +840,7 @@ export default function LanternFeedItem({
                     if (isGridLayout) {
                       openPost('post');
                     } else {
+                      if (!expandedBody) onPostOpen?.();
                       setExpandedBody(true);
                     }
                   } else {
@@ -953,6 +986,7 @@ export default function LanternFeedItem({
             )}
           </div>
         </div>
+        <InteractionErrors state={interactionState} onLike={onLike} onSave={onSave} />
 
       </article>
       {!isGridLayout && inlineComments}
@@ -995,13 +1029,13 @@ export default function LanternFeedItem({
           onClose={() => navigate(-1)}
           onLike={onLike}
           onSave={onSave}
+          interactionState={interactionState}
           openAtComments={modalSection === 'comments'}
           onReplyAdded={onReplyAdded}
           onShare={handleShareClick}
           onStartEdit={onStartEdit}
           onStartDelete={onStartDelete}
           onStartConvert={onStartConvert}
-          onSynthesizeKnowledge={createKnowledge}
           isOwner={isOwner}
         />
       )}
