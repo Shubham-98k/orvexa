@@ -1,3 +1,4 @@
+
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -2046,4 +2047,123 @@ button.reply-stem:hover {
 /* Discussion stems start in the body row, below the avatar row. */
 button.reply-stem {
   top: .25rem;
+}
+
+/* ---------- People Suggestions Sidebar ---------- */
+
+.people-suggestions-sidebar {
+  position: sticky;
+  top: 66px;
+  align-self: flex-start;
+  flex: 0 0 280px;
+  width: 280px;
+  max-height: calc(100vh - 66px);
+  overflow-y: auto;
+  padding: 22px 14px 32px;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.people-suggestions-heading {
+  margin-bottom: 18px;
+}
+
+.people-suggestions-heading h2 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.people-suggestions-heading > p {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.people-suggestions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.people-suggestion-item {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.people-suggestion-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.people-suggestion-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people-suggestion-username {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.people-suggestion-reason {
+  margin-top: 9px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.people-suggestion-follow {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.people-suggestion-follow:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.people-suggestions-message {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.people-suggestions-message button {
+  margin-top: 8px;
+  color: var(--accent-ink);
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 1100px) {
+  .people-suggestions-sidebar {
+    flex-basis: 240px;
+    width: 240px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .people-suggestions-sidebar {
+    display: none;
+  }
 }
