@@ -1,6 +1,7 @@
+import { usePageState } from '../hooks/usePageHistory';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useOutletContext, useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Settings, LayoutGrid, Rows3 } from 'lucide-react';
+import { ChevronDown, Settings, LayoutGrid, Rows3, X } from 'lucide-react';
 import PostCard from '../components/discover/PostCard';
 import DiscussionCard from '../components/discover/DiscussionCard';
 import KnowledgeCard from '../components/discover/KnowledgeCard';
@@ -21,6 +22,7 @@ export default function DiscoverView() {
   const outletCtx = useOutletContext?.() || {};
   const {
     searchQuery = '',
+    setSearchQuery,
     searchScope,
     setSearchScope,
     feedLayout = 'single',
@@ -31,16 +33,16 @@ export default function DiscoverView() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState('For you');
+  const [activeTab, setActiveTab] = usePageState('activeTab', 'For you');
   const [localTypeFilter, setLocalTypeFilter] = useState('All');
   const contentTypeFilter = searchScope || localTypeFilter;
   const setContentTypeFilter = setSearchScope || setLocalTypeFilter;
 
-  const [sortBy, setSortBy] = useState(null);
+  const [sortBy, setSortBy] = usePageState('sortBy', null);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
 
-  const [feedState, setFeedState] = useState({
+  const [feedState, setFeedState] = usePageState('feedState', {
     key: null,
     items: [],
     error: null,
@@ -50,8 +52,8 @@ export default function DiscoverView() {
   });
   const [loadingMore, setLoadingMore] = useState(false);
   const [dismissedError, setDismissedError] = useState(false);
-  const [focusedPostId, setFocusedPostId] = useState(null);
-  const [pinnedPost, setPinnedPost] = useState(null);
+  const [focusedPostId, setFocusedPostId] = usePageState('focusedPostId', null);
+  const [pinnedPost, setPinnedPost] = usePageState('pinnedPost', null);
 
   const filterMenuRef = useRef(null);
   const settingsMenuRef = useRef(null);
@@ -116,7 +118,7 @@ export default function DiscoverView() {
     return () => {
       active = false;
     };
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, setFeedState, setFocusedPostId, setPinnedPost]);
 
   // Fetch unified feed items
   useEffect(() => {
@@ -125,7 +127,7 @@ export default function DiscoverView() {
   }, [requestKey]);
 
   useEffect(() => {
-    if (isFollowingGuest) return undefined;
+    if (isFollowingGuest || feedState.key === requestKey) return undefined;
     let isMounted = true;
     const modeParam = activeTab.toLowerCase().replace(' ', '-');
     const limit = activeTab === 'Following' ? 10 : 50;
@@ -160,7 +162,7 @@ export default function DiscoverView() {
     return () => {
       isMounted = false;
     };
-  }, [activeTab, isFollowingGuest, requestKey]);
+  }, [activeTab, isFollowingGuest, requestKey, feedState.key, setFeedState]);
 
   const handleLoadMore = useCallback(async () => {
     if (loadingMore || !feedState.hasMore || feedState.key !== requestKey) return;
@@ -196,7 +198,7 @@ export default function DiscoverView() {
         setLoadingMore(false);
       }
     }
-  }, [activeTab, feedState.hasMore, feedState.key, feedState.page, loadingMore, requestKey]);
+  }, [activeTab, feedState.hasMore, feedState.key, feedState.page, loadingMore, requestKey, setFeedState]);
 
   const handlePostUpdated = useCallback((updatedPost) => {
     if (updatedPost?.status === 'deleted') {
@@ -213,7 +215,7 @@ export default function DiscoverView() {
         feedItem.id === updatedPost.id ? { ...feedItem, ...updatedPost } : feedItem
       ),
     }));
-  }, []);
+  }, [setFeedState, setPinnedPost]);
 
   const handlePostDeleted = useCallback((postId) => {
     setFeedState((prev) => ({
@@ -221,7 +223,7 @@ export default function DiscoverView() {
       items: prev.items.filter((item) => item.id !== postId),
     }));
     setPinnedPost((prev) => (prev?.id === postId ? null : prev));
-  }, []);
+  }, [setFeedState, setPinnedPost]);
 
   // Filter items based on content-type and search query
   const filteredItems = useMemo(() => {
@@ -442,6 +444,18 @@ export default function DiscoverView() {
         </div>
       </div>
 
+      {searchQuery.trim() && (
+        <button
+          type="button"
+          className="min-[901px]:hidden mb-3 inline-flex max-w-full items-center gap-2 rounded-xl bg-(--accent-soft) px-3 py-2.5 text-sm text-(--accent-ink)"
+          onClick={() => setSearchQuery('')}
+          aria-label="Clear search"
+        >
+          <span className="truncate">Results for “{searchQuery.trim()}”</span>
+          <X size={16} className="shrink-0" />
+        </button>
+      )}
+
       {/* Central Stream or Multi-Column Grid */}
       {loading ? (
         <FeedSkeleton
@@ -492,7 +506,9 @@ export default function DiscoverView() {
                   No items found
                 </h3>
                 <p className="text-sm" style={{ color: 'var(--muted)' }}>
-                  Share a post or start a discussion to kick things off!
+                  {searchQuery.trim()
+                    ? 'Try another search or change the content filter.'
+                    : 'Share a post or start a discussion to kick things off!'}
                 </p>
               </div>
             )

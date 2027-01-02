@@ -1,11 +1,18 @@
+import GoogleButton from '../../components/auth/GoogleButton';
 import AuthThemeToggle from '../../components/auth/AuthThemeToggle';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { apiGet } from '../../api/client';
+
+import { useDispatch } from 'react-redux';
+import { loginUser } from '../../store/slices/authSlice';
+
+const LocalAccounts = import.meta.env.DEV && import.meta.env.MODE === 'development'
+  ? lazy(() => import('./LocalAccounts')) : null;
 
 export default function LoginPage() {
+  const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const { login } = useAuth();
@@ -15,19 +22,6 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [demoAccounts, setDemoAccounts] = useState([]);
-
-  useEffect(() => {
-    let active = true;
-    apiGet('/public/demo-accounts')
-      .then((response) => {
-        if (active && response?.enabled) setDemoAccounts(response.accounts || []);
-      })
-      .catch((requestError) => {
-        console.warn('Demo account list is unavailable:', requestError.message);
-      });
-    return () => { active = false; };
-  }, []);
 
   const fromLocation = location.state?.from;
   const from = fromLocation
@@ -41,10 +35,15 @@ export default function LoginPage() {
       return;
     }
 
+    await signIn();
+  };
+
+  const signIn = async (demoId) => {
     try {
       setError('');
       setSubmitting(true);
-      await login(emailOrUsername.trim(), password);
+      if (demoId) await dispatch(loginUser({ demoId })).unwrap();
+      else await login(emailOrUsername.trim(), password);
       navigate(from, { replace: true });
     } catch (err) {
       setError(err.message || 'Invalid email/username or password. Please try again.');
@@ -74,6 +73,7 @@ export default function LoginPage() {
           </div>
         )}
 
+        <GoogleButton />
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-[#17213f] dark:text-(--ink) mb-1.5" htmlFor="identifier">
@@ -131,46 +131,10 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {demoAccounts.length > 0 && (
-          <details className="mt-4 rounded-xl border border-[#e9e9ed] dark:border-(--border-strong) bg-[#fafafc] dark:bg-(--surface-2) px-3 py-2.5">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-bold text-[#17213f] dark:text-(--ink)">
-              <span>Test accounts and roles</span>
-              <span className="text-[10px] font-medium text-[#737b8d] dark:text-(--ink-2)">{demoAccounts.length} accounts</span>
-            </summary>
-            <p className="mt-2 text-[10px] leading-relaxed text-[#737b8d] dark:text-(--ink-2)">
-              Shared test credentials. Elevated Circle roles are listed by Circle name.
-            </p>
-            <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-[#e9e9ed] dark:border-(--border-strong) bg-white dark:bg-(--surface)">
-              <table className="w-full min-w-[560px] border-collapse text-left text-[10px]">
-                <thead className="sticky top-0 bg-slate-50 dark:bg-(--surface-2) text-[#737b8d] dark:text-(--ink-2)">
-                  <tr>
-                    <th className="px-2.5 py-2 font-semibold">Username / email</th>
-                    <th className="px-2.5 py-2 font-semibold">Password</th>
-                    <th className="px-2.5 py-2 font-semibold">Roles</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f0f0f2] dark:divide-(--border)">
-                  {demoAccounts.map((account) => (
-                    <tr key={account.username} className="align-top text-[#17213f] dark:text-(--ink)">
-                      <td className="px-2.5 py-2">
-                        <div className="font-bold">{account.username}</div>
-                        <div className="mt-0.5 text-[#737b8d] dark:text-(--ink-2)">{account.email}</div>
-                      </td>
-                      <td className="whitespace-nowrap px-2.5 py-2 font-mono">{account.password}</td>
-                      <td className="px-2.5 py-2">
-                        <div className="font-semibold">Platform {account.platformRole}</div>
-                        {account.circleRoles?.map((circleRole) => (
-                          <div key={`${circleRole.circleName}-${circleRole.role}`} className="mt-0.5 text-[#737b8d] dark:text-(--ink-2)">
-                            Circle {circleRole.role} · {circleRole.circleName}
-                          </div>
-                        ))}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
+        {LocalAccounts && (
+          <Suspense fallback={null}>
+            <LocalAccounts disabled={submitting} onLogin={signIn} />
+          </Suspense>
         )}
 
         <div className="mt-6 pt-5 border-t border-[#f0f0f2] dark:border-(--border) text-center">

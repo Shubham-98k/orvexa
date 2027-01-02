@@ -1,10 +1,12 @@
+import { publishCommentEvents } from './commentEvents.js';
 import {
   findUserById,
   getPublicProfileByUsername,
   searchUsers as searchUsersRepo,
-  toggleUserFollow,
+  toggleUserFollowWithNotifications,
   updateUserPrivacy,
   updateUserProfile,
+  setProfilePin,
 } from '../repositories/userRepo.js';
 
 /**
@@ -72,10 +74,10 @@ export async function toggleFollowUser(req, res) {
       return res.status(400).json({ error: 'You cannot follow yourself' });
     }
 
-    const result = await toggleUserFollow(currentUserId, targetUserId);
+    const result = await toggleUserFollowWithNotifications(currentUserId, targetUserId);
     if (!result) return res.status(404).json({ error: 'User not found' });
 
-    res.json(result);
+    res.json(publishCommentEvents(req, result));
   } catch (err) {
     res.status(500).json({ error: 'Failed to toggle follow', details: err.message });
   }
@@ -111,16 +113,19 @@ export async function searchUsers(req, res) {
 
 const MAX_INTERESTS = 20;
 const MAX_INTEREST_LENGTH = 50;
-const INTEREST_ALLOWED_CHARS = /^[a-zA-Z0-9\s+#./&-]+$/;
+const INTEREST_ALLOWED_CHARS = /^[\p{L}\p{N}\s+#./&-]+$/u;
+const SHORT_ALLOWED_INTERESTS = new Set(['c', 'r', 'c++', 'c#', '2d', '3d', 'f1']);
+const YEAR_SUFFIX_TECH = /^[\p{L}]{2,}(?:19|20)\d{2}$/u;
 
 function isValidInterestLabel(interest) {
   if (!INTEREST_ALLOWED_CHARS.test(interest)) return false;
-  if (/^(c\+\+|c#)$/i.test(interest)) return true;
-  const letterCount = (interest.match(/[a-zA-Z]/g) || []).length;
-  const digitCount = (interest.match(/\d/g) || []).length;
-  // Require real words/topics (at least 2 letters) and block numeric-heavy strings like "489389383" or "fwf5555".
+  if (SHORT_ALLOWED_INTERESTS.has(interest.toLowerCase())) return true;
+  const letterCount = (interest.match(/\p{L}/gu) || []).length;
+  const digitCount = (interest.match(/\p{N}/gu) || []).length;
+  // Require real words/topics (at least 2 letters) and block pure numbers or spam like "489389383" or "fwf5555".
   if (letterCount < 2) return false;
-  if (digitCount > letterCount || /\d{3,}/.test(interest)) return false;
+  if (YEAR_SUFFIX_TECH.test(interest)) return true;
+  if (digitCount > letterCount || /\p{N}{3,}/u.test(interest)) return false;
   return true;
 }
 
@@ -158,6 +163,11 @@ export async function updateProfile(req, res) {
     }
 
     if (avatar !== undefined) {
+      const prefix = `/media/avatar/${req.user.id}/`;
+      if (avatar !== '' && (typeof avatar !== 'string' || !avatar.startsWith(prefix) ||
+          !/^[a-f0-9-]{36}\.(jpeg|png|webp)$/.test(avatar.slice(prefix.length)))) {
+        return res.status(400).json({ error: 'Upload your profile photo to media storage first.' });
+      }
       updates.avatar = avatar;
     }
 
@@ -166,6 +176,12 @@ export async function updateProfile(req, res) {
       if (!Array.isArray(interests)) {
         return res.status(400).json({
           error: 'Interests must be an array',
+        });
+      }
+
+      if (interests.length > MAX_INTERESTS * 2) {
+        return res.status(400).json({
+          error: `Too many interests provided (maximum ${MAX_INTERESTS}).`,
         });
       }
 
@@ -262,5 +278,17 @@ export async function updateAccountPrivacy(req, res, next) {
     res.json({ privacy: user.privacy });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function updateProfilePin(req, res) {
+  try {
+    const { type, id } = req.body;
+    if (!await setProfilePin(req.user.id, type, id)) {
+      return res.status(400).json({ error: 'Choose an available contribution of your own.' });
+    }
+    res.json({ type, id });
+  } catch (err) {
+    res.status(400).json({ error: 'Could not update your pin.' });
   }
 }

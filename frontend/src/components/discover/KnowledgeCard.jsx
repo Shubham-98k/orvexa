@@ -1,8 +1,10 @@
+import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import LanternFeedItem from './LanternFeedItem';
 import { apiPost } from '../../api/client';
 
-export default function KnowledgeCard({ article, onOpenReader }) {
+export default function KnowledgeCard({ article, onOpenReader, circleActions }) {
+  const navigate = useNavigate();
   const [override, setOverride] = useState(null);
   const activeOverride = override?.id === article.id ? override : null;
 
@@ -13,21 +15,9 @@ export default function KnowledgeCard({ article, onOpenReader }) {
   const handleHelpful = async () => {
     try {
       const res = await apiPost(`/knowledge/${article.id}/helpful`, {});
-      const nextHelpful =
-        res?.helpfulCount !== undefined
-          ? res.helpfulCount
-          : res?.helpfulVotes !== undefined
-          ? res.helpfulVotes
-          : helpful;
-      const nextVoted = res?.helpful !== undefined ? Boolean(res.helpful) : !voted;
-      setOverride({ id: article.id, helpful: nextHelpful, voted: nextVoted, saved });
+      setOverride({ id: article.id, helpful: res.helpfulCount, voted: res.helpful, saved });
     } catch {
-      setOverride({
-        id: article.id,
-        helpful: voted ? Math.max(0, helpful - 1) : helpful + 1,
-        voted: !voted,
-        saved,
-      });
+      // A failed request leaves the last confirmed vote and count unchanged.
     }
   };
 
@@ -40,10 +30,11 @@ export default function KnowledgeCard({ article, onOpenReader }) {
     }
   };
 
-  const readLabel = article.readTime || (article.readTimeMinutes ? `${article.readTimeMinutes} min` : '5 min');
+  const readLabel = article.readTime || (article.readTimeMinutes ? `${article.readTimeMinutes} min` : '');
 
   return (
     <LanternFeedItem
+      circleActions={circleActions}
       itemId={article.id}
       targetType="knowledge"
       circleId={article.circleId}
@@ -59,10 +50,10 @@ export default function KnowledgeCard({ article, onOpenReader }) {
       body={article.summary || article.excerpt || (typeof article.body === 'string' ? article.body : '')}
       likeCount={helpful}
       isLiked={voted}
-      showComment={false}
+      commentCount={article.commentCount ?? 0}
       isSaved={saved}
       onOpenDetail={() => onOpenReader?.(article)}
-      onComment={() => onOpenReader?.(article)}
+      onComment={() => navigate(`/knowledge/${article.id}#comments`)}
       onLike={handleHelpful}
       onSave={handleSave}
     />

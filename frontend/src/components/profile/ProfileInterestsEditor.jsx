@@ -1,14 +1,17 @@
 import { useState } from 'react';
 
-const INTEREST_ALLOWED_CHARS = /^[a-zA-Z0-9\s+#./&-]+$/;
+const INTEREST_ALLOWED_CHARS = /^[\p{L}\p{N}\s+#./&-]+$/u;
+const SHORT_ALLOWED_INTERESTS = new Set(['c', 'r', 'c++', 'c#', '2d', '3d', 'f1']);
+const YEAR_SUFFIX_TECH = /^[\p{L}]{2,}(?:19|20)\d{2}$/u;
 
 function isValidInterestLabel(interest) {
   if (!INTEREST_ALLOWED_CHARS.test(interest)) return false;
-  if (/^(c\+\+|c#)$/i.test(interest)) return true;
-  const letterCount = (interest.match(/[a-zA-Z]/g) || []).length;
-  const digitCount = (interest.match(/\d/g) || []).length;
+  if (SHORT_ALLOWED_INTERESTS.has(interest.toLowerCase())) return true;
+  const letterCount = (interest.match(/\p{L}/gu) || []).length;
+  const digitCount = (interest.match(/\p{N}/gu) || []).length;
   if (letterCount < 2) return false;
-  if (digitCount > letterCount || /\d{3,}/.test(interest)) return false;
+  if (YEAR_SUFFIX_TECH.test(interest)) return true;
+  if (digitCount > letterCount || /\p{N}{3,}/u.test(interest)) return false;
   return true;
 }
 

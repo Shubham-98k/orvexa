@@ -1,24 +1,22 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { apiGet, apiPost, setAuthToken, getAuthToken } from '../../api/client';
+import { apiGet, apiPost } from '../../api/client';
 
 export const checkAuth = createAsyncThunk('auth/checkAuth', async (_, { rejectWithValue }) => {
-  const token = getAuthToken();
-  if (!token) return null;
   try {
     const res = await apiGet('/auth/me');
     return res.user;
   } catch (err) {
-    setAuthToken(null);
     return rejectWithValue(err.message || 'Session expired');
   }
 });
 
-export const loginUser = createAsyncThunk('auth/loginUser', async ({ emailOrUsername, password }, { rejectWithValue }) => {
+export const loginUser = createAsyncThunk('auth/loginUser', async ({ emailOrUsername, password, demoId }, { rejectWithValue }) => {
   try {
-    const res = await apiPost('/auth/login', { emailOrUsername, password });
-    if (res?.token && res?.user) {
-      setAuthToken(res.token);
-      return { token: res.token, user: res.user };
+    const res = import.meta.env.DEV && demoId
+      ? await apiPost('/local/login', { id: demoId })
+      : await apiPost('/auth/login', { emailOrUsername, password });
+    if (res?.user) {
+      return { user: res.user };
     }
     return rejectWithValue('Invalid server response');
   } catch (err) {
@@ -29,9 +27,8 @@ export const loginUser = createAsyncThunk('auth/loginUser', async ({ emailOrUser
 export const registerUser = createAsyncThunk('auth/registerUser', async (formData, { rejectWithValue }) => {
   try {
     const res = await apiPost('/auth/register', formData);
-    if (res?.token && res?.user) {
-      setAuthToken(res.token);
-      return { token: res.token, user: res.user };
+    if (res?.user) {
+      return { user: res.user };
     }
     return rejectWithValue('Invalid server response');
   } catch (err) {
@@ -39,25 +36,18 @@ export const registerUser = createAsyncThunk('auth/registerUser', async (formDat
   }
 });
 
-export const logoutUser = createAsyncThunk('auth/logoutUser', async (_, { getState }) => {
+export const logoutUser = createAsyncThunk('auth/logoutUser', async () => {
   try {
-    const token = getState().auth.token;
-    if (token) {
-      await apiPost('/auth/logout', {});
-    }
-  } catch {
-    // Best effort
-  } finally {
-    setAuthToken(null);
+    await apiPost('/auth/logout', {});
+  } catch (err) {
+    if (err.status !== 401) throw err;
   }
-  return null;
 });
 
 const authSlice = createSlice({
   name: 'auth',
   initialState: {
     user: null,
-    token: getAuthToken(),
     loading: true,
     error: null,
   },
@@ -84,7 +74,6 @@ const authSlice = createSlice({
       .addCase(checkAuth.rejected, (state) => {
         state.loading = false;
         state.user = null;
-        state.token = null;
       });
 
     // loginUser
@@ -96,7 +85,6 @@ const authSlice = createSlice({
       .addCase(loginUser.fulfilled, (state, action) => {
         state.loading = false;
         state.user = action.payload.user;
-        state.token = action.payload.token;
         state.error = null;
       })
       .addCase(loginUser.rejected, (state, action) => {
@@ -113,7 +101,6 @@ const authSlice = createSlice({
       .addCase(registerUser.fulfilled, (state, action) => {
         state.loading = false;
         state.user = action.payload.user;
-        state.token = action.payload.token;
         state.error = null;
       })
       .addCase(registerUser.rejected, (state, action) => {
@@ -124,7 +111,6 @@ const authSlice = createSlice({
     // logoutUser
     builder.addCase(logoutUser.fulfilled, (state) => {
       state.user = null;
-      state.token = null;
       state.loading = false;
       state.error = null;
     });

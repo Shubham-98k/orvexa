@@ -1,32 +1,23 @@
+import { notificationLink, notificationLabel } from '../utils/notificationLink';
 import { useState, useEffect } from 'react';
-import { useOutletContext } from 'react-router-dom';
-import { Bell, CheckCheck, AlertTriangle } from 'lucide-react';
+import { Link, useOutletContext } from 'react-router-dom';
+import { Bell, CheckCheck, AlertTriangle, ArrowRight } from 'lucide-react';
 import Avatar from '../components/common/Avatar';
-import { apiGet, apiPatch, apiPost } from '../api/client';
+import { apiGet, apiPost } from '../api/client';
 
 export default function ActivityView() {
-  const { showToast } = useOutletContext?.() || { showToast: () => {} };
+  const { showToast, notificationRevision, setUnreadCount } = useOutletContext?.() || { showToast: () => {} };
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [preferences, setPreferences] = useState({
-    replies: true,
-    likes: true,
-    follows: true,
-    mentions: true,
-  });
-  const [savingPreferences, setSavingPreferences] = useState(false);
-
   useEffect(() => {
     let active = true;
     const loadNotifications = async () => {
       try {
-        const [notificationsRes, preferencesRes] = await Promise.all([
-          apiGet('/notifications'),
-          apiGet('/notifications/preferences'),
-        ]);
+        const notificationsRes = await apiGet('/notifications');
         let nextNotifications = notificationsRes?.notifications || [];
         if (notificationsRes?.unreadCount > 0) {
           await apiPost('/notifications/read-all', {});
+          if (active) setUnreadCount?.(0);
           nextNotifications = nextNotifications.map((notification) => ({
             ...notification,
             isRead: true,
@@ -34,12 +25,6 @@ export default function ActivityView() {
         }
         if (!active) return;
         setNotifications(nextNotifications);
-        setPreferences(preferencesRes?.preferences || {
-          replies: true,
-          likes: true,
-          follows: true,
-          mentions: true,
-        });
       } catch (err) {
         if (active) {
           showToast?.(err.message || 'Unable to load notifications');
@@ -52,27 +37,12 @@ export default function ActivityView() {
     return () => {
       active = false;
     };
-  }, []);
-
-  const updatePreference = async (key) => {
-    const nextPreferences = { ...preferences, [key]: !preferences[key] };
-    setPreferences(nextPreferences);
-    setSavingPreferences(true);
-    try {
-      const res = await apiPatch('/notifications/preferences', nextPreferences);
-      setPreferences(res.preferences);
-      showToast?.(`${key === 'replies' ? 'Reply' : key[0].toUpperCase() + key.slice(1)} notifications ${nextPreferences[key] ? 'enabled' : 'disabled'}`);
-    } catch (err) {
-      setPreferences(preferences);
-      showToast?.(err.message || 'Unable to update notification settings');
-    } finally {
-      setSavingPreferences(false);
-    }
-  };
+  }, [notificationRevision, setUnreadCount, showToast]);
 
   const handleMarkAllRead = async () => {
     try {
       await apiPost('/notifications/read-all', {});
+      setUnreadCount?.(0);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       showToast?.('All notifications marked as read');
     } catch (err) {
@@ -83,7 +53,7 @@ export default function ActivityView() {
   return (
     <div className="space-y-6 font-sans">
       <div
-        className="flex items-center justify-between rounded-2xl border p-5 sm:p-6"
+        className="flex max-sm:flex-col max-sm:items-start items-center justify-between rounded-2xl border p-5 sm:p-6"
         style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
       >
         <div>
@@ -101,48 +71,12 @@ export default function ActivityView() {
         {notifications.length > 0 && (
           <button
             onClick={handleMarkAllRead}
-            className="text-xs font-bold text-[#3f5ce8] dark:text-blue-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+            className="max-sm:min-h-11 max-sm:-mb-3 whitespace-nowrap text-xs font-bold text-[#3f5ce8] dark:text-blue-400 hover:underline flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCheck className="w-4 h-4" />
             <span>Mark all read</span>
           </button>
         )}
-      </div>
-
-      <div className="border border-[#e9e9ed] dark:border-slate-800 rounded-3xl bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3 shadow-2xs">
-        <div>
-          <h2 className="text-sm font-bold text-[#17213f] dark:text-white">Notification preferences</h2>
-          <p className="text-xs text-[#737b8d] dark:text-slate-400 mt-0.5">Customize what you receive updates for.</p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {[
-            ['replies', 'Replies and contributions'],
-            ['likes', 'Likes and upvotes'],
-            ['follows', 'New followers'],
-            ['mentions', 'Mentions and staff notes'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              disabled={savingPreferences}
-              onClick={() => updatePreference(key)}
-              className="flex items-center justify-between rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 px-3.5 py-3 text-xs font-semibold text-[#38425b] dark:text-slate-300 hover:bg-[#fafafb] dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <span>{label}</span>
-              <span
-                className={`relative h-5 w-9 rounded-none transition-colors ${
-                  preferences[key] ? 'bg-[#3f5ce8]' : 'bg-[#d8dae3] dark:bg-slate-600'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 h-4 w-4 rounded-none bg-white shadow-sm transition-transform ${
-                    preferences[key] ? 'left-[18px]' : 'left-0.5'
-                  }`}
-                />
-              </span>
-            </button>
-          ))}
-        </div>
       </div>
 
       {loading ? (
@@ -166,11 +100,15 @@ export default function ActivityView() {
       ) : (
         <div className="space-y-2.5">
           {notifications.map((n) => {
+            const to = notificationLink(n);
+            const Row = to ? Link : 'div';
             const isModeration = n.type === 'content_deleted' || n.type === 'moderation';
             return (
-              <div
+              <Row
+                {...(to ? { to } : {})}
                 key={n.id}
-                className={`border rounded-2xl p-4 flex items-start gap-3.5 transition-colors ${
+                data-feed-item={n.id}
+                className={`border rounded-2xl p-4 flex items-start gap-3.5 transition-colors ${to ? 'hover:ring-1 hover:ring-sky-500' : ''} ${
                   isModeration
                     ? 'border-red-200 bg-red-50/60 dark:border-red-900/60 dark:bg-red-950/20'
                     : n.isRead
@@ -193,16 +131,26 @@ export default function ActivityView() {
                   <div className="font-bold text-[#17213f] dark:text-white">
                     {n.title || `${n.actorName} interacted with your content`}
                   </div>
-                  {(n.message || n.reason) && (
+                  {isModeration && (n.reason || n.message) ? (
                     <div className="mt-1 text-xs text-red-700 dark:text-red-300 bg-white/70 dark:bg-slate-900/60 p-2 rounded-xl border border-red-200 dark:border-red-900/40">
-                      Reason: {n.message || n.reason}
+                      Reason: {n.reason || n.message}
                     </div>
+                  ) : n.message && (
+                    <p className="mt-1 break-words text-[var(--muted)]">{n.message}</p>
                   )}
                   <div className="text-[10px] text-[#9298a7] dark:text-slate-500 mt-1">
-                    {n.timeText || new Date(n.createdAt).toLocaleDateString()}
+                    {to ? (
+                      <span className="flex items-center flex-wrap gap-2">
+                        <time dateTime={n.createdAt}>{new Date(n.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time>
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-ink)]">
+                          {notificationLabel(n)}
+                          <ArrowRight size={13} />
+                        </span>
+                      </span>
+                    ) : n.timeText || new Date(n.createdAt).toLocaleDateString()}
                   </div>
                 </div>
-              </div>
+              </Row>
             );
           })}
         </div>

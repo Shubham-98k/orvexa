@@ -1,3 +1,7 @@
+import './Dashboards.css';
+import DashboardEmpty from '../components/common/DashboardEmpty';
+import DashboardFrame from '../components/dashboard/DashboardFrame';
+import { notificationLink } from '../utils/notificationLink';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
@@ -6,18 +10,16 @@ import {
   DraftingCompass,
   ShieldAlert,
   Layers,
-  Settings,
   Plus,
   MessageSquare,
   BookOpen,
-  Heart,
+  ArrowUpRight,
   Users,
   Trash2,
   ExternalLink,
   Pencil,
   Bell,
-  TrendingUp,
-  ArrowUpRight,
+  BarChart3,
   Clock3,
   ArrowRight,
   CircleAlert,
@@ -30,14 +32,25 @@ import CreateModal from '../components/common/CreateModal';
 import { PostModal } from '../components/discover/LanternFeedItem';
 import { useAuth } from '../hooks/useAuth';
 
-const TABS = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'content', label: 'My Content', icon: FileText },
-  { id: 'drafts', label: 'Drafts', icon: DraftingCompass },
-  { id: 'moderation', label: 'Moderation & Appeals', icon: ShieldAlert },
-  { id: 'circles', label: 'My Circles', icon: Layers },
-  { id: 'settings', label: 'Account Settings', icon: Settings },
+const NAV_GROUPS = [
+  {
+    title: 'Your work',
+    items: [
+      { id: 'overview', label: 'Overview', description: 'Track your content, engagement and community activity.', icon: LayoutDashboard },
+      { id: 'content', description: 'Browse your work, check engagement and edit published items.', label: 'My Content', icon: FileText },
+      { id: 'drafts', description: 'Continue writing or start a new draft.', label: 'Drafts', icon: DraftingCompass },
+    ],
+  },
+  {
+    title: 'Community',
+    items: [
+      { id: 'moderation', description: 'Review decisions about your content and track appeals.', label: 'Moderation & Appeals', icon: ShieldAlert },
+      { id: 'circles', description: 'Visit your communities and manage circles you lead.', label: 'My Circles', icon: Layers },
+    ],
+  },
 ];
+
+const TABS = NAV_GROUPS.flatMap((group) => group.items);
 
 const formatDate = (value) => {
   if (!value) return '';
@@ -73,28 +86,9 @@ export default function DashboardView() {
   const [moderation, setModeration] = useState({ decisions: [], appeals: [] });
   const [circles, setCircles] = useState([]);
   const [account, setAccount] = useState(null);
-  const [privacy, setPrivacy] = useState({
-    profileVisibility: 'public',
-    whoCanMessageMe: 'everyone',
-    readReceipts: true,
-  });
-  const [privacySaving, setPrivacySaving] = useState(false);
-  const [passwordFields, setPasswordFields] = useState({
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  });
-  const [passwordSaving, setPasswordSaving] = useState(false);
-  const [preferences, setPreferences] = useState({
-    replies: true,
-    likes: true,
-    follows: true,
-    mentions: true,
-  });
   const [appealTarget, setAppealTarget] = useState(null);
   const [appealReason, setAppealReason] = useState('');
   const [submittingAppeal, setSubmittingAppeal] = useState(false);
-  const [savingPreferences, setSavingPreferences] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -105,10 +99,9 @@ export default function DashboardView() {
       apiGet('/knowledge/drafts'),
       apiGet('/dashboard/moderation'),
       apiGet('/circles/joined'),
-      apiGet('/notifications/preferences'),
       apiGet('/users/me'),
     ])
-      .then(([overviewRes, contentRes, genericDraftsRes, draftsRes, moderationRes, circlesRes, preferencesRes, accountRes]) => {
+      .then(([overviewRes, contentRes, genericDraftsRes, draftsRes, moderationRes, circlesRes, accountRes]) => {
         if (!active) return;
         setOverview(overviewRes);
         setContent(contentRes?.content || []);
@@ -117,19 +110,8 @@ export default function DashboardView() {
         setDrafts(draftsRes?.drafts || []);
         setModeration(moderationRes || { decisions: [], appeals: [] });
         setCircles(circlesRes?.circles || []);
-        setPreferences(preferencesRes?.preferences || {
-          replies: true,
-          likes: true,
-          follows: true,
-          mentions: true,
-        });
         const accountData = accountRes?.user || accountRes;
         setAccount(accountData);
-        setPrivacy(accountData?.privacy || {
-          profileVisibility: 'public',
-          whoCanMessageMe: 'everyone',
-          readReceipts: true,
-        });
       })
       .catch((err) => showToastRef.current?.(err.message || 'Unable to load dashboard'))
       .finally(() => {
@@ -307,44 +289,6 @@ export default function DashboardView() {
     }
   };
 
-  const updatePrivacySetting = async (key, value) => {
-    const previous = privacy;
-    const next = { ...privacy, [key]: value };
-    setPrivacy(next);
-    setPrivacySaving(true);
-    try {
-      const response = await apiPatch('/users/me/privacy', { [key]: value });
-      setPrivacy((current) => ({ ...current, ...response.privacy }));
-      showToast?.('Privacy settings saved');
-    } catch (err) {
-      setPrivacy(previous);
-      showToast?.(err.message || 'Unable to save privacy settings');
-    } finally {
-      setPrivacySaving(false);
-    }
-  };
-
-  const submitPasswordChange = async (event) => {
-    event.preventDefault();
-    if (passwordFields.newPassword !== passwordFields.confirmPassword) {
-      showToast?.('New passwords do not match');
-      return;
-    }
-    setPasswordSaving(true);
-    try {
-      await apiPatch('/auth/password', {
-        currentPassword: passwordFields.currentPassword,
-        newPassword: passwordFields.newPassword,
-      });
-      setPasswordFields({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      showToast?.('Password updated');
-    } catch (err) {
-      showToast?.(err.message || 'Unable to update password');
-    } finally {
-      setPasswordSaving(false);
-    }
-  };
-
   const deleteContent = async (item) => {
     if (!window.confirm(`Delete this ${item.type}? This cannot be undone.`)) return;
     try {
@@ -391,195 +335,154 @@ export default function DashboardView() {
     }
   };
 
-  const updatePreference = async (key) => {
-    const next = { ...preferences, [key]: !preferences[key] };
-    setPreferences(next);
-    setSavingPreferences(true);
-    try {
-      const res = await apiPatch('/notifications/preferences', next);
-      setPreferences(res.preferences);
-    } catch (err) {
-      setPreferences(preferences);
-      showToast?.(err.message || 'Unable to update preferences');
-    } finally {
-      setSavingPreferences(false);
-    }
-  };
-
+  const section = TABS.find((tab) => tab.id === activeTab);
   const stats = overview?.stats;
   const role = account?.platformRole || account?.role || user?.platformRole || user?.role || 'user';
   const isStandardUser = !['admin', 'moderator'].includes(role);
-  const performanceColors = {
-    post: '#625bd4',
-    discussion: '#ed8377',
-    knowledge: '#46a58c',
-  };
   const engagementByType = (overview?.topContent || []).reduce((totals, item) => {
     const type = item.type || 'other';
     totals[type] = (totals[type] || 0) + (Number(item.engagement) || 0);
     return totals;
   }, {});
   const performanceTotal = Object.values(engagementByType).reduce((total, value) => total + value, 0);
-  let chartOffset = 0;
-  const donutStops = Object.entries(engagementByType)
-    .filter(([, value]) => value > 0)
-    .map(([type, value]) => {
-      const start = (chartOffset / performanceTotal) * 100;
-      chartOffset += value;
-      const end = (chartOffset / performanceTotal) * 100;
-      return `${performanceColors[type] || '#9b8aca'} ${start}% ${end}%`;
-    });
-  const donutBackground = performanceTotal
-    ? `conic-gradient(${donutStops.join(', ')})`
-    : 'conic-gradient(var(--border) 0deg 360deg)';
+  const allDrafts = [
+    ...genericDrafts.map((draft) => ({ ...draft, type: draft.contentType })),
+    ...drafts.map((draft) => ({ ...draft, type: 'knowledge' })),
+  ].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+  const visibleDrafts = allDrafts.filter((draft) => draftFilter === 'all' || draft.type === draftFilter);
+  const resumeDraft = (draft) => draft.type === 'knowledge'
+    ? navigate(`/knowledge/studio/${draft.id}`)
+    : editDashboardDraft(draft);
 
   return (
-    <div className={`dashboard-shell ${isStandardUser ? 'is-standard-user' : 'is-staff-user'} pb-20 w-full max-w-[1180px] mx-auto space-y-5`}>
-      <div className="dashboard-heading">
-        <div>
-          <h1 style={{ color: 'var(--ink)' }}>
-            User Dashboard
-          </h1>
-        </div>
-      </div>
-
-      <div className="dashboard-tabs" role="tablist">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === id}
-            onClick={() => setActiveTab(id)}
-            className={`dashboard-tab ${activeTab === id ? 'is-active' : ''}`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            {label}
+    <div className={`user-dashboard dashboard-shell ${isStandardUser ? 'is-standard-user' : 'is-staff-user'} w-full space-y-5 pb-20`}>
+      <DashboardFrame
+        title={activeTab === 'overview' ? 'User Dashboard' : section.label}
+        description={section.description}
+        navigationLabel="User dashboard sections"
+        groups={NAV_GROUPS}
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        actions={
+          <button type="button" aria-label="Create post" title="Create post" onClick={() => onOpenCreate?.('Post')}>
+            <Plus /> <span>Create post</span>
           </button>
-        ))}
-      </div>
-
+        }
+      >
       {loading ? (
         <div className="rounded-2xl border p-8 lantern-skeleton h-64" style={{ borderColor: 'var(--border)' }} />
       ) : (
         <>
           {activeTab === 'overview' && (
-            <div className="dashboard-overview">
-              <div className="dashboard-stat-grid">
+            <div className="dashboard-overview member-home">
+              <div className="dashboard-stats">
                 {[
-                  ['Posts', stats?.publishedPosts || 0, FileText, 'Published', 'content'],
-                  ['Discussions', stats?.discussionsCreated || 0, MessageSquare, 'Started', 'content'],
-                  ['Knowledge', stats?.publishedKnowledge || 0, BookOpen, 'Resources', 'knowledge'],
-                  ['Followers', stats?.followers || 0, Users, 'Community', 'followers'],
-                ].map(([label, value, Icon, caption, tone]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    className="dashboard-stat-card"
-                    onClick={() => {
-                      if (tone === 'knowledge') setActiveTab('content');
-                      if (tone === 'followers') navigate('/people');
-                      if (tone === 'content') setActiveTab('content');
-                    }}
-                  >
-                    <div className={`dashboard-stat-icon ${tone}`}>
-                      <Icon />
-                    </div>
-                    <div>
-                      <span className="dashboard-stat-label">{label}</span>
-                      <strong>{value}</strong>
-                      <span className="dashboard-stat-caption">{caption}</span>
-                    </div>
-                    <ArrowUpRight className="dashboard-stat-arrow" />
+                  ['Posts', stats?.publishedPosts, 'posts', FileText],
+                  ['Discussions', stats?.discussionsCreated, 'discussions', MessageSquare],
+                  ['Knowledge', stats?.publishedKnowledge, 'knowledge', BookOpen],
+                ].map(([label, value, type, Icon]) => (
+                  <button key={type} type="button" onClick={() => {
+                    setActiveTab('content');
+                    loadContent(type, 1);
+                  }}>
+                    <Icon className={`stat-${type}`} /> {label}
+                    <strong>{(value ?? 0).toLocaleString()}</strong>
+                    <ArrowUpRight />
                   </button>
                 ))}
+                <button type="button" onClick={() => navigate('/people')}>
+                  <Users className="stat-users" /> Followers
+                  <strong>{(stats?.followers ?? 0).toLocaleString()}</strong>
+                  <ArrowUpRight />
+                </button>
               </div>
 
-              <div className="dashboard-primary-grid">
-                <section className="dashboard-panel performance-panel">
-                  <div className="dashboard-panel-heading">
+              <div className="member-insights">
+                <section className="member-performance">
+                  <div className="member-title">
                     <div>
-                      <span className="dashboard-panel-kicker"><TrendingUp /> Content performance</span>
-                      <h2 style={{ color: 'var(--ink)' }}>Content Performance</h2>
+                      <span className="dashboard-kicker"><BarChart3 /> Engagement</span>
+                      <h2>Top content</h2>
                     </div>
-                    <button type="button" onClick={() => setActiveTab('content')} className="dashboard-text-action">
-                      View all <ArrowRight />
-                    </button>
+                    <button type="button" onClick={() => setActiveTab('content')}>All content <ArrowRight /></button>
                   </div>
                   {overview?.topContent?.length ? (
                     <>
-                      <div className="dashboard-donut-panel">
-                        <div
-                          className="dashboard-donut"
-                          role="img"
-                          aria-label={`Top content engagement: ${performanceTotal.toLocaleString()} total`}
-                          style={{ background: donutBackground }}
-                          title="Engagement split by content type"
-                        >
-                          <div className="dashboard-donut-center">
-                            <strong>{performanceTotal.toLocaleString()}</strong>
-                            <span>Total engagement</span>
+                      <div className="engagement-summary">
+                        <strong>{performanceTotal.toLocaleString()}</strong>
+                        <span>Total engagements on top content</span>
+                      </div>
+                      {Object.entries(engagementByType).map(([type, value]) => {
+                        const share = performanceTotal ? value / performanceTotal * 100 : 0;
+                        return (
+                          <div key={type} className="engagement-bar">
+                            <span>{type}</span>
+                            <div aria-hidden="true"><i style={{ width: `${share}%` }} /></div>
+                            <b>{value.toLocaleString()}</b>
+                            <small>{Math.round(share)}%</small>
                           </div>
-                        </div>
-                        <div className="dashboard-donut-legend">
-                          {Object.entries(engagementByType).map(([type, value]) => (
-                            <div className="dashboard-donut-legend-row" key={type}>
-                              <span className="dashboard-donut-legend-label">
-                                <span className="dashboard-donut-swatch" style={{ backgroundColor: performanceColors[type] || '#9b8aca' }} />
-                                <span>{type}</span>
-                              </span>
-                              <strong>{value.toLocaleString()}</strong>
-                              <small>{performanceTotal ? `${Math.round((value / performanceTotal) * 100)}%` : '0%'}</small>
-                            </div>
-                          ))}
-                          <p>Engagement across your top content</p>
-                        </div>
-                      </div>
-                      <div className="dashboard-performance-list">
-                        {overview.topContent.slice(0, 4).map((item) => {
-                          const ContentIcon = item.type === 'knowledge'
-                            ? BookOpen
-                            : item.type === 'discussion'
-                              ? MessageSquare
-                              : FileText;
-                          return (
-                            <button
-                              key={`${item.type}-${item.id}`}
-                              type="button"
-                              onClick={() => openContent(item)}
-                              className="dashboard-content-row"
-                            >
-                              <span className={`dashboard-content-icon ${item.type}`}><ContentIcon /></span>
-                              <span className="dashboard-content-row-copy">
-                                <span className="dashboard-performance-type">{item.type}</span>
-                                <strong style={{ color: 'var(--ink)' }}>{item.title}</strong>
-                              </span>
-                              <span className="dashboard-content-row-count">
-                                <Heart />
-                                {item.engagement}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                        );
+                      })}
                     </>
                   ) : (
-                    <div className="dashboard-empty">
-                      <TrendingUp />
-                      <p style={{ color: 'var(--muted)' }}>Publish content to see performance here.</p>
+                    <DashboardEmpty icon={BarChart3} title="No engagement data yet">
+                      <p>Publish something to see your top content here.</p>
+                    </DashboardEmpty>
+                  )}
+                </section>
+                <section className="draft-pad">
+                  <div className="member-title">
+                    <h2>Drafts <small>{allDrafts.length}</small></h2>
+                    <button type="button" onClick={() => setActiveTab('drafts')}>View all <ArrowRight /></button>
+                  </div>
+                  {allDrafts.length ? allDrafts.slice(0, 3).map((draft) => (
+                    <button type="button" className="resume-draft" key={`${draft.type}-${draft.id}`} onClick={() => resumeDraft(draft)}>
+                      <span>
+                        <strong>{draft.title || 'Untitled draft'}</strong>
+                        <small>{draft.type} · {formatDate(draft.updatedAt)}</small>
+                      </span>
+                      <Pencil />
+                    </button>
+                  )) : (
+                    <div className="draft-start">
+                      <p>Save an idea here and finish it later.</p>
+                      <button type="button" onClick={() => startDraft('post')}><Plus /> Start a draft</button>
                     </div>
                   )}
                 </section>
+              </div>
 
-                <section className="dashboard-panel activity-panel">
-                  <div className="dashboard-panel-heading">
-                    <div>
-                      <span className="dashboard-panel-kicker"><Clock3 /> Live updates</span>
-                      <h2 style={{ color: 'var(--ink)' }}>Recent activity</h2>
-                    </div>
-                    <button type="button" onClick={() => navigate('/notifications')} className="dashboard-text-action">
-                      View all <ArrowRight />
+              <div className="member-insights">
+                <section>
+                  <div className="member-title">
+                    <h2>Content ranking</h2>
+                    <span>Engagements</span>
+                  </div>
+                  {overview?.topContent?.length ? overview.topContent.map((item, index) => (
+                    <button key={`${item.type}-${item.id}`} type="button" className="work-row" onClick={() => openContent(item)}>
+                      <span>{String(index + 1).padStart(2, '0')}</span>
+                      <strong>{item.title || 'Untitled'}</strong>
+                      <small>{item.type}</small>
+                      <b>{item.engagement}</b>
+                      <ArrowUpRight />
                     </button>
+                  )) : <p className="dashboard-empty compact">No published content yet.</p>}
+                </section>
+                <section>
+                  <div className="member-title"><h2>Quick actions</h2></div>
+                  <div className="dashboard-shortcuts">
+                    <button type="button" onClick={() => onOpenCreate?.('Post')}><Pencil /> Create post</button>
+                    <button type="button" onClick={() => onOpenCreate?.('Discussion')}><MessageSquare /> Start discussion</button>
+                    <button type="button" onClick={() => navigate('/knowledge/studio')}><BookOpen /> Write knowledge</button>
+                  </div>
+                </section>
+              </div>
+
+              <div className="member-updates dashboard-secondary-grid">
+                <section>
+                  <div className="member-title">
+                    <h2>Recent activity</h2>
+                    <button type="button" onClick={() => navigate('/notifications')}>View all <ArrowRight /></button>
                   </div>
                   {overview?.recentActivity?.length ? (
                     <div className="dashboard-activity-list">
@@ -591,7 +494,7 @@ export default function DashboardView() {
                           <button
                             type="button"
                             key={activity.id}
-                            onClick={() => navigate('/notifications')}
+                            onClick={() => navigate(notificationLink(activity) || '/notifications')}
                             className="dashboard-activity-row"
                           >
                             <span className={`dashboard-activity-icon ${tone}`}><Icon /></span>
@@ -611,18 +514,10 @@ export default function DashboardView() {
                     </div>
                   )}
                 </section>
-              </div>
-
-              <div className="dashboard-secondary-grid">
-                <section className="dashboard-panel circles-panel">
-                  <div className="dashboard-panel-heading">
-                    <div>
-                      <span className="dashboard-panel-kicker"><Users /> Community</span>
-                      <h2 style={{ color: 'var(--ink)' }}>Your Circles</h2>
-                    </div>
-                    <button type="button" onClick={() => setActiveTab('circles')} className="dashboard-text-action">
-                      View all <ArrowRight />
-                    </button>
+                <section>
+                  <div className="member-title">
+                    <h2>Your circles</h2>
+                    <button type="button" onClick={() => setActiveTab('circles')}>View all <ArrowRight /></button>
                   </div>
                   {circles.length ? (
                     <div className="dashboard-circles-list">
@@ -645,26 +540,12 @@ export default function DashboardView() {
                     </div>
                   )}
                 </section>
-
-                <section className="dashboard-panel quick-actions-panel">
-                  <div className="dashboard-panel-heading">
-                    <div>
-                      <span className="dashboard-panel-kicker"><Plus /> Shortcuts</span>
-                      <h2 style={{ color: 'var(--ink)' }}>Quick actions</h2>
-                    </div>
-                  </div>
-                  <div className="dashboard-quick-grid">
-                    <button type="button" onClick={() => onOpenCreate?.('Post')} className="dashboard-action"><Pencil /> <span>Create Post</span></button>
-                    <button type="button" onClick={() => onOpenCreate?.('Discussion')} className="dashboard-action"><MessageSquare /> <span>Start Discussion</span></button>
-                    <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-action"><BookOpen /> <span>Write Knowledge</span></button>
-                  </div>
-                </section>
               </div>
             </div>
           )}
 
           {activeTab === 'content' && (
-            <section className="space-y-3">
+            <section className="dashboard-library">
               <div className="dashboard-tabs">
                 {[
                   ['all', 'All'],
@@ -726,11 +607,9 @@ export default function DashboardView() {
                   );
                 })
               ) : (
-                <div className="rounded-2xl border p-10 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
-                  No content in this category.
-                </div>
+                <DashboardEmpty icon={FileText} title="No content in this category" />
               )}
-              <div className="flex items-center justify-between pt-2">
+              <div className="dashboard-pagination">
                 <button
                   type="button"
                   disabled={contentPage <= 1 || contentLoading}
@@ -755,8 +634,8 @@ export default function DashboardView() {
           )}
 
           {activeTab === 'drafts' && (
-            <section className="space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <section className="dashboard-library">
+              <div className="draft-toolbar">
                 <div className="dashboard-tabs">
                   {[
                     ['all', 'All'],
@@ -774,33 +653,27 @@ export default function DashboardView() {
                     </button>
                   ))}
                 </div>
-                <div className="flex gap-2 shrink-0">
+                <div className="draft-create">
                   <button type="button" onClick={() => startDraft('post')} className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
-                    New Post draft
+                    <FileText /> New Post draft
                   </button>
                   <button type="button" onClick={() => startDraft('discussion')} className="px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
-                    New Discussion draft
+                    <MessageSquare /> New Discussion draft
                   </button>
-                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="dashboard-tab is-active">
-                    New Knowledge
+                  <button type="button" onClick={() => navigate('/knowledge/studio')} className="px-3 py-2 border text-xs font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }}>
+                    <BookOpen /> New Knowledge
                   </button>
                 </div>
               </div>
-              {[
-                ...genericDrafts.map((draft) => ({ ...draft, type: draft.contentType })),
-                ...drafts.map((draft) => ({ ...draft, type: 'knowledge' })),
-              ]
-                .filter((draft) => draftFilter === 'all' || draft.type === draftFilter)
-                .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-                .map((draft) => (
-                <article key={draft.id} className="rounded-2xl border bg-white dark:bg-slate-900 p-4 flex items-center justify-between gap-3" style={{ borderColor: 'var(--border)' }}>
-                  <button type="button" onClick={() => draft.type === 'knowledge' ? navigate(`/knowledge/studio/${draft.id}`) : editDashboardDraft(draft)} className="text-left min-w-0 cursor-pointer">
+              {visibleDrafts.map((draft) => (
+                <article key={`${draft.type}-${draft.id}`} className={`draft-entry ${draft.type}`}>
+                  <button type="button" onClick={() => resumeDraft(draft)} className="text-left min-w-0 cursor-pointer">
                     <span className="text-[10px] font-extrabold uppercase" style={{ color: 'var(--accent)' }}>{draft.type}</span>
                     <h2 className="text-sm font-bold truncate" style={{ color: 'var(--ink)' }}>{draft.title || 'Untitled draft'}</h2>
                     <p className="text-[10px] mt-1" style={{ color: 'var(--muted)' }}>Updated {formatDate(draft.updatedAt)}</p>
                   </button>
                   <div className="flex gap-1 shrink-0">
-                    <button type="button" onClick={() => draft.type === 'knowledge' ? navigate(`/knowledge/studio/${draft.id}`) : editDashboardDraft(draft)} className="w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer" style={{ borderColor: 'var(--border)' }} title="Continue"><Pencil className="w-3.5 h-3.5" /></button>
+                    <button type="button" onClick={() => resumeDraft(draft)} className="w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer" style={{ borderColor: 'var(--border)' }} title="Continue"><Pencil className="w-3.5 h-3.5" /></button>
                     {draft.type !== 'knowledge' && (
                       <button type="button" onClick={() => publishDashboardDraft(draft)} className="px-2.5 h-8 rounded-lg border text-[10px] font-bold cursor-pointer" style={{ borderColor: 'var(--border)' }} title="Publish draft">Publish</button>
                     )}
@@ -822,26 +695,19 @@ export default function DashboardView() {
                   </div>
                 </article>
               ))}
-              {draftFilter === 'all' && drafts.length + genericDrafts.length === 0 && (
-                <div className="rounded-2xl border p-10 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
-                  You have no unfinished drafts.
-                </div>
+              {draftFilter === 'all' && !allDrafts.length && (
+                <DashboardEmpty icon={DraftingCompass} title="No unfinished drafts"><p>Start a draft above to save your work here.</p></DashboardEmpty>
               )}
-              {draftFilter !== 'all' && ![
-                ...genericDrafts.map((draft) => draft.contentType),
-                ...drafts.map(() => 'knowledge'),
-              ].includes(draftFilter) && (
-                <div className="rounded-2xl border p-8 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
-                  No {draftFilter} drafts.
-                </div>
+              {draftFilter !== 'all' && !visibleDrafts.length && (
+                <DashboardEmpty icon={DraftingCompass} title="No matching drafts" />
               )}
             </section>
           )}
 
           {activeTab === 'moderation' && (
-            <section className="space-y-4">
+            <section className="dashboard-secondary-grid dashboard-decisions">
               <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>Moderation decisions</h2>
+                <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}><ShieldAlert /> Moderation decisions</h2>
                 {moderation.decisions.length ? moderation.decisions.map((decision) => {
                   const appeal = moderation.appeals.find((item) => item.contentType === decision.contentType && item.contentId === decision.contentId);
                   return (
@@ -874,7 +740,7 @@ export default function DashboardView() {
               </div>
 
               <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}>Appeal history</h2>
+                <h2 className="text-sm font-bold mb-3" style={{ color: 'var(--ink)' }}><Clock3 /> Appeal history</h2>
                 {moderation.appeals.length ? moderation.appeals.map((appeal) => (
                   <div key={appeal.id} className="rounded-xl border p-3 mb-2" style={{ borderColor: 'var(--border)' }}>
                     <div className="flex items-center justify-between gap-3">
@@ -894,7 +760,7 @@ export default function DashboardView() {
           )}
 
           {activeTab === 'circles' && (
-            <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <section className="dashboard-library dashboard-memberships">
               {circles.length ? circles.map((circle) => (
                 <article key={circle.id} className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
                   <div className="flex items-start gap-3">
@@ -910,7 +776,7 @@ export default function DashboardView() {
                         {circle.membersCount || 0} members · {circle.role || 'member'}
                       </p>
                     </div>
-                    <div className="ml-auto flex flex-col items-end gap-1">
+                    <div className="circle-access">
                       <button type="button" onClick={() => navigate(`/circles/${circle.id}`)} className="px-3 py-1.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer" style={{ borderColor: 'var(--border)' }}>
                         {['owner', 'admin', 'moderator'].includes(circle.role) ? 'Manage Circle' : 'Open Circle'}
                       </button>
@@ -921,145 +787,14 @@ export default function DashboardView() {
                   </div>
                 </article>
               )) : (
-                <div className="sm:col-span-2 rounded-2xl border p-10 text-center text-xs" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
-                  You have not joined any Circles.
-                </div>
+                <DashboardEmpty icon={Layers} title="You haven’t joined a circle yet"><button type="button" onClick={() => navigate('/circles')}>Explore circles <ArrowRight /></button></DashboardEmpty>
               )}
             </section>
           )}
 
-          {activeTab === 'settings' && (
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Account information</h2>
-                <div className="mt-3 space-y-2 text-xs">
-                  <p><span className="font-bold" style={{ color: 'var(--muted)' }}>Username: </span><span style={{ color: 'var(--ink)' }}>@{account?.username || '—'}</span></p>
-                  <p><span className="font-bold" style={{ color: 'var(--muted)' }}>Email: </span><span style={{ color: 'var(--ink)' }}>{account?.email || '—'}</span></p>
-                  <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                    Email {account?.emailVerifiedAt ? 'verified' : 'not verified'}
-                  </p>
-                </div>
-                <button type="button" onClick={() => navigate('/profile')} className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer" style={{ borderColor: 'var(--border)' }}>
-                  <Pencil className="w-3.5 h-3.5" /> Edit Profile
-                </button>
-              </div>
-
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Privacy</h2>
-                <div className="mt-3 space-y-3">
-                  <label className="block text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-                    Profile visibility
-                    <select
-                      value={privacy.profileVisibility}
-                      disabled={privacySaving}
-                      onChange={(event) => updatePrivacySetting('profileVisibility', event.target.value)}
-                      className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <option value="public">Public</option>
-                      <option value="followers">Followers only</option>
-                      <option value="private">Private</option>
-                    </select>
-                  </label>
-                  <label className="block text-xs font-semibold" style={{ color: 'var(--ink)' }}>
-                    Who can message me
-                    <select
-                      value={privacy.whoCanMessageMe}
-                      disabled={privacySaving}
-                      onChange={(event) => updatePrivacySetting('whoCanMessageMe', event.target.value)}
-                      className="mt-1 w-full rounded-lg border bg-transparent px-3 py-2"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <option value="everyone">Everyone</option>
-                      <option value="peopleIFollow">People I follow</option>
-                      <option value="nobody">Nobody</option>
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    disabled={privacySaving}
-                    onClick={() => updatePrivacySetting('readReceipts', !privacy.readReceipts)}
-                    className="w-full flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer"
-                    style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-                  >
-                    <span>Read receipts</span>
-                    <span className={`w-8 h-4 rounded-full p-0.5 ${privacy.readReceipts ? 'bg-[#3f5ce8]' : 'bg-slate-300'}`}>
-                      <span className={`block w-3 h-3 rounded-full bg-white transition-transform ${privacy.readReceipts ? 'translate-x-4' : ''}`} />
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Password and security</h2>
-                <p className="text-xs mt-1 mb-3" style={{ color: 'var(--muted)' }}>Change your password using your current password.</p>
-                <form onSubmit={submitPasswordChange} className="space-y-2">
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={passwordFields.currentPassword}
-                    onChange={(event) => setPasswordFields((current) => ({ ...current, currentPassword: event.target.value }))}
-                    placeholder="Current password"
-                    required
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-xs"
-                    style={{ borderColor: 'var(--border)' }}
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={128}
-                    value={passwordFields.newPassword}
-                    onChange={(event) => setPasswordFields((current) => ({ ...current, newPassword: event.target.value }))}
-                    placeholder="New password (at least 8 characters)"
-                    required
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-xs"
-                    style={{ borderColor: 'var(--border)' }}
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={128}
-                    value={passwordFields.confirmPassword}
-                    onChange={(event) => setPasswordFields((current) => ({ ...current, confirmPassword: event.target.value }))}
-                    placeholder="Confirm new password"
-                    required
-                    className="w-full rounded-lg border bg-transparent px-3 py-2 text-xs"
-                    style={{ borderColor: 'var(--border)' }}
-                  />
-                  <button type="submit" disabled={passwordSaving} className="px-3.5 py-2 rounded-xl bg-[#3f5ce8] text-white text-xs font-bold cursor-pointer disabled:opacity-50">
-                    {passwordSaving ? 'Updating…' : 'Update password'}
-                  </button>
-                </form>
-              </div>
-
-              <div className="rounded-2xl border bg-white dark:bg-slate-900 p-4" style={{ borderColor: 'var(--border)' }}>
-                <h2 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Notification preferences</h2>
-                <p className="text-xs mt-1" style={{ color: 'var(--muted)' }}>These preferences are saved to your account.</p>
-                <div className="mt-3 space-y-2">
-                  {[
-                    ['replies', 'Replies and contributions'],
-                    ['likes', 'Likes and upvotes'],
-                    ['follows', 'New followers'],
-                    ['mentions', 'Mentions'],
-                  ].map(([key, label]) => (
-                    <button key={key} type="button" disabled={savingPreferences} onClick={() => updatePreference(key)} className="w-full flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-semibold cursor-pointer" style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}>
-                      <span>{label}</span>
-                      <span className={`w-8 h-4 rounded-full p-0.5 ${preferences[key] ? 'bg-[#3f5ce8]' : 'bg-slate-300'}`}>
-                        <span className={`block w-3 h-3 rounded-full bg-white transition-transform ${preferences[key] ? 'translate-x-4' : ''}`} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <button type="button" onClick={() => navigate('/notifications')} className="mt-3 text-xs font-bold text-[#3f5ce8] cursor-pointer hover:underline">
-                  Open Notifications
-                </button>
-              </div>
-            </section>
-          )}
         </>
       )}
+      </DashboardFrame>
 
       {viewingPost && (
         <PostModal

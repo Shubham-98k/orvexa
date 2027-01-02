@@ -1,5 +1,9 @@
+import GoogleButton from '../../components/auth/GoogleButton';
 import AuthThemeToggle from '../../components/auth/AuthThemeToggle';
-import { useState } from 'react';
+import { useDispatch } from 'react-redux';
+import { updateCurrentUser } from '../../store/slices/authSlice';
+import { uploadProfilePhoto } from '../../utils/imageUpload';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -8,6 +12,24 @@ export default function SignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { register } = useAuth();
+  const dispatch = useDispatch();
+  const [photo, setPhoto] = useState(null);
+  const [registered, setRegistered] = useState(false);
+  useEffect(() => () => {
+    if (photo) URL.revokeObjectURL(photo.preview);
+  }, [photo]);
+
+  function selectPhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      setError('Choose a JPG, PNG or WebP photo up to 8 MiB.');
+      return;
+    }
+    setError('');
+    setPhoto({ file, preview: URL.createObjectURL(file) });
+  }
 
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -38,12 +60,19 @@ export default function SignupPage() {
     try {
       setError('');
       setSubmitting(true);
-      await register({
-        displayName: displayName.trim(),
-        username: username.trim(),
-        email: email.trim(),
-        password,
-      });
+      if (!registered) {
+        await register({ displayName: displayName.trim(), username: username.trim(), email: email.trim(), password });
+        setRegistered(true);
+      }
+      if (photo) {
+        try {
+          const { avatar } = await uploadProfilePhoto(photo.file);
+          dispatch(updateCurrentUser({ avatar }));
+        } catch {
+          setError('Your account is ready, but the photo upload failed. Retry or remove the photo to continue.');
+          return;
+        }
+      }
       const from = location.state?.from;
       navigate(
         from ? `${from.pathname || '/app'}${from.search || ''}${from.hash || ''}` : '/app',
@@ -77,7 +106,23 @@ export default function SignupPage() {
           </div>
         )}
 
+        <GoogleButton signup />
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
+            {photo ? <img src={photo.preview} alt="Profile preview" className="size-14 rounded-full object-cover" /> :
+              <span className="grid size-14 place-items-center rounded-full bg-[var(--surface-2)] font-bold text-base">
+                {displayName.trim().slice(0, 1).toUpperCase() || '+'}
+              </span>}
+            <div>
+              <p className="font-bold mb-1">Profile photo <span className="font-normal text-[var(--muted)]">(optional)</span></p>
+              <label className="cursor-pointer text-[var(--accent-ink)] font-semibold focus-within:underline">
+                {photo ? 'Change photo' : 'Choose photo'}
+                <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={submitting} onChange={selectPhoto} />
+              </label>
+              {photo && <button type="button" disabled={submitting} className="ml-3" onClick={() => { setPhoto(null); setError(''); }}>Remove</button>}
+            </div>
+          </div>
+          <fieldset disabled={registered || submitting} className="space-y-3.5">
           <div>
             <label className="block text-xs font-bold text-[#17213f] dark:text-(--ink) mb-1" htmlFor="displayName">
               Full / Display Name
@@ -151,12 +196,13 @@ export default function SignupPage() {
             <span className="text-[10px] text-[#8b92a1] dark:text-slate-400 mt-0.5 block">Must be at least 8 characters.</span>
           </div>
 
+          </fieldset>
           <button
             type="submit"
             disabled={submitting}
             className="w-full mt-3 bg-[#3f5ce8] hover:bg-[#324ecc] text-white py-2.5 px-4 rounded-xl font-bold text-xs shadow-[0_4px_12px_rgba(63,92,232,0.24)] flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer disabled:opacity-60"
           >
-            <span>{submitting ? 'Creating account...' : 'Create Account'}</span>
+            <span>{submitting ? 'Saving…' : registered ? (photo ? 'Retry upload' : 'Continue') : 'Create Account'}</span>
             {!submitting && <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />}
           </button>
         </form>

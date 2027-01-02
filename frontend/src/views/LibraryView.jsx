@@ -1,5 +1,6 @@
+import { usePageState } from '../hooks/usePageHistory';
 import MediaImage from '../components/common/MediaImage';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   Bookmark,
@@ -15,8 +16,6 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch, apiPost, apiRequest } from '../api/client';
-import DiscussionDetailModal from '../components/discussion/DiscussionDetailModal';
-import PostCard from '../components/discover/PostCard';
 
 const tabs = [
   ['all', 'All'],
@@ -43,16 +42,14 @@ export default function LibraryView() {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [collections, setCollections] = useState([]);
-  const [activeTab, setActiveTab] = useState('all');
-  const [activeCollection, setActiveCollection] = useState(null);
-  const [collectionIds, setCollectionIds] = useState([]);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState('recent');
-  const [status, setStatus] = useState('all');
+  const [activeTab, setActiveTab] = usePageState('activeTab', 'all');
+  const [activeCollection, setActiveCollection] = usePageState('activeCollection', null);
+  const [collectionIds, setCollectionIds] = usePageState('collectionIds', []);
+  const [search, setSearch] = usePageState('search', '');
+  const [sort, setSort] = usePageState('sort', 'recent');
+  const [status, setStatus] = usePageState('status', 'all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeDiscussion, setActiveDiscussion] = useState(null);
-  const [activePost, setActivePost] = useState(null);
   const [noteEditor, setNoteEditor] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [itemMenuId, setItemMenuId] = useState(null);
@@ -63,7 +60,7 @@ export default function LibraryView() {
   const [renameCollectionOpen, setRenameCollectionOpen] = useState(null);
   const [renameName, setRenameName] = useState('');
 
-  const loadLibrary = async () => {
+  const loadLibrary = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -79,12 +76,12 @@ export default function LibraryView() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, sort, status]);
 
   useEffect(() => {
     const timer = window.setTimeout(loadLibrary, 250);
     return () => window.clearTimeout(timer);
-  }, [search, sort, status]);
+  }, [loadLibrary]);
 
   const selectCollection = async (collection) => {
     setActiveCollection(collection);
@@ -97,21 +94,13 @@ export default function LibraryView() {
     }
   };
 
-  const openItem = async (item) => {
+  const openItem = (item) => {
     if (item.unavailable) {
       showToast('This saved item is no longer available');
       return;
     }
-    if (item.itemType === 'knowledge') navigate(`/knowledge/${item.itemId}`);
-    if (item.itemType === 'post') {
-      try {
-        const result = await apiGet(`/posts/${item.itemId}`);
-        setActivePost(result.post);
-      } catch (err) {
-        showToast(err.message || 'Unable to open post');
-      }
-    }
-    if (item.itemType === 'discussion') setActiveDiscussion(item.content);
+    const route = { knowledge: 'knowledge', post: 'posts', discussion: 'discussions' }[item.itemType];
+    if (route) navigate(`/${route}/${item.itemId}`);
   };
 
   const removeSaved = async (item) => {
@@ -219,7 +208,7 @@ export default function LibraryView() {
 
   return (
     <div className="w-full max-w-[1180px] mx-auto min-w-0 pb-12">
-      <button type="button" onClick={() => navigate('/app')} className="mt-1 mb-8 text-xs font-semibold text-[#5369ce] flex items-center gap-2">
+      <button type="button" onClick={() => navigate('/app')} className="mt-1 mb-8 text-xs font-semibold text-[#5369ce] hidden min-[901px]:flex items-center gap-2">
         <ArrowLeft className="w-3.5 h-3.5" /> Back to home
       </button>
 
@@ -256,6 +245,13 @@ export default function LibraryView() {
 
       {collectionsView ? (
         <section className="space-y-4">
+          <button
+            type="button"
+            onClick={() => setCreateCollectionOpen(true)}
+            className="sm:hidden flex w-full justify-center items-center gap-2 py-3 rounded-lg bg-[#5369ce] text-white text-xs font-bold"
+          >
+            <FolderPlus size={16} /> Create Collection
+          </button>
           {collections.length ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {collections.map((collection, index) => {
@@ -342,11 +338,11 @@ export default function LibraryView() {
                 {visibleItems.map((item) => {
                   const image = item.content?.imageUrl || item.content?.coverImage;
                   return (
-                    <article key={item.id} className="border border-[#e7e8ed] dark:border-slate-800 rounded-xl p-3 sm:p-4 bg-white dark:bg-slate-900 flex gap-3 sm:gap-4">
+                    <article key={item.id} data-feed-item={item.id} className="border border-[#e7e8ed] dark:border-slate-800 rounded-xl p-3 sm:p-4 bg-white dark:bg-slate-900 flex max-sm:flex-col gap-3 sm:gap-4">
                       {image ? (
-                        <MediaImage src={image} alt="" className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
+                        <MediaImage src={image} alt="" className="w-full h-32 sm:w-28 sm:h-28 object-cover rounded-lg shrink-0" />
                       ) : (
-                        <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg shrink-0 bg-gradient-to-br from-[#eef1ff] to-[#d9dcff] flex items-center justify-center">
+                        <div className="max-sm:hidden sm:w-28 sm:h-28 rounded-lg shrink-0 bg-gradient-to-br from-[#eef1ff] to-[#d9dcff] flex items-center justify-center">
                           <Library className="w-8 h-8 text-[#5369ce]" />
                         </div>
                       )}
@@ -357,7 +353,7 @@ export default function LibraryView() {
                             <h3 className="mt-1 text-sm sm:text-base font-bold text-[#17213f] dark:text-white leading-tight">{toText(item.title)}</h3>
                             <p className="text-[11px] text-[#737b8d] mt-1">By {toText(item.author) || 'Unknown author'} · Saved {new Date(item.savedAt).toLocaleDateString()}</p>
                           </div>
-                          <div className="relative flex items-center gap-1 shrink-0">
+                          <div className="relative flex items-center gap-1 shrink-0 max-sm:[&>button]:p-2.5">
                             <button
                               type="button"
                               onClick={() => removeSaved(item)}
@@ -371,7 +367,7 @@ export default function LibraryView() {
                               <MoreVertical className="w-4 h-4 text-[#737b8d]" />
                             </button>
                             {itemMenuId === item.id && (
-                              <div className="absolute right-0 top-7 z-20 w-44 rounded-xl border border-[#e2e4ea] bg-white dark:bg-slate-900 shadow-xl py-1 text-left">
+                              <div className="absolute right-0 top-7 max-sm:top-full z-20 w-44 max-sm:[&>button]:min-h-11 rounded-xl border border-[#e2e4ea] bg-white dark:bg-slate-900 shadow-xl py-1 text-left">
                                 <button type="button" onClick={() => { setItemMenuId(null); openItem(item); }} className="block w-full px-3 py-2 text-xs hover:bg-[#f5f6fa] dark:hover:bg-slate-800">Open original</button>
                                 <button type="button" onClick={() => { setCollectionPickerItem(item); setItemMenuId(null); }} className="block w-full px-3 py-2 text-xs hover:bg-[#f5f6fa] dark:hover:bg-slate-800">Add to collection</button>
                                 <button type="button" onClick={() => { setNoteEditor(item.id); setNoteDraft(toText(item.personalNote) || ''); setItemMenuId(null); }} className="block w-full px-3 py-2 text-xs hover:bg-[#f5f6fa] dark:hover:bg-slate-800">Edit private note</button>
@@ -384,21 +380,21 @@ export default function LibraryView() {
                           </div>
                         </div>
                         <p className="text-xs text-[#737b8d] line-clamp-2 mt-2">{toText(item.description)}</p>
-                        <div className="flex items-end justify-between gap-2 mt-3">
-                          <div className="flex items-center gap-2">
+                        <div className="flex max-sm:flex-wrap items-end justify-between gap-2 mt-3 max-sm:[&_button]:h-10 max-sm:[&_select]:h-10">
+                          <div className="flex items-center gap-2 max-sm:min-w-0 max-sm:flex-1">
                             <select value={item.readingStatus} onChange={(event) => updatePersonal(item.id, { readingStatus: event.target.value })} className="h-8 px-2 rounded-lg border border-[#e0e2e8] text-[11px]" aria-label={`Reading status for ${toText(item.title)}`}>
                               <option>Unread</option><option>Reading</option><option>Completed</option>
                             </select>
-                            <button type="button" onClick={() => { setNoteEditor(item.id); setNoteDraft(toText(item.personalNote) || ''); }} className="h-8 px-2 rounded-lg border border-[#e0e2e8] text-[11px] max-w-32 truncate">{toText(item.personalNote) || 'Add note'}</button>
+                            <button type="button" onClick={() => { setNoteEditor(item.id); setNoteDraft(toText(item.personalNote) || ''); }} className="h-8 px-2 rounded-lg border border-[#e0e2e8] text-[11px] max-w-32 max-sm:min-w-0 max-sm:flex-1 truncate">{toText(item.personalNote) || 'Add note'}</button>
                           </div>
-                          <button type="button" onClick={() => openItem(item)} className="shrink-0 px-4 py-2 border border-[#5369ce] text-[#5369ce] rounded-lg text-xs font-bold">Open</button>
+                          <button type="button" onClick={() => openItem(item)} className="shrink-0 max-sm:px-2.5 px-4 py-2 border border-[#5369ce] text-[#5369ce] rounded-lg text-xs font-bold">Open</button>
                         </div>
                         {activeTab !== 'collections' && <button type="button" onClick={() => addToCollection(item)} className="text-[11px] underline mt-2">Add to collection</button>}
                         {activeTab === 'collections' && activeCollection && <button type="button" onClick={() => removeFromCollection(item)} className="text-[11px] underline mt-2">Remove from collection</button>}
                         {noteEditor === item.id && (
                           <div className="mt-3 space-y-2">
                             <textarea value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} maxLength={5000} className="w-full min-h-20 rounded-lg border p-2 text-sm" aria-label="Private note" />
-                            <div className="flex gap-3 text-xs">
+                            <div className="flex flex-wrap gap-3 text-xs max-sm:[&>button]:min-h-10">
                               <button type="button" onClick={async () => { await updatePersonal(item.id, { personalNote: noteDraft }); setNoteEditor(null); }} className="font-bold">Save note</button>
                               <button type="button" onClick={() => { setNoteDraft(''); setNoteEditor(null); updatePersonal(item.id, { personalNote: '' }); }}>Delete note</button>
                               <button type="button" onClick={() => setNoteEditor(null)}>Cancel</button>
@@ -417,7 +413,7 @@ export default function LibraryView() {
 
       {collectionPickerItem && (
         <div className="fixed inset-0 z-[60] bg-[#17213f]/35 flex items-center justify-center p-4" onClick={(event) => event.target === event.currentTarget && setCollectionPickerItem(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="collection-picker-title" className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-[#e2e4ea] dark:border-slate-700 shadow-2xl p-5">
+          <div role="dialog" aria-modal="true" aria-labelledby="collection-picker-title" className="max-h-[90dvh] overflow-y-auto w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-[#e2e4ea] dark:border-slate-700 shadow-2xl p-5">
             <h2 id="collection-picker-title" className="text-lg font-bold text-[#17213f] dark:text-white">Add to collection</h2>
             <p className="text-xs text-[#737b8d] mt-1 line-clamp-2">{toText(collectionPickerItem.title)}</p>
             <div className="mt-4 space-y-2 max-h-72 overflow-y-auto">
@@ -463,24 +459,6 @@ export default function LibraryView() {
         </div>
       )}
 
-      {activeDiscussion && <DiscussionDetailModal discussion={activeDiscussion} onClose={() => setActiveDiscussion(null)} />}
-      {activePost && (
-        <div className="fixed inset-0 z-50 bg-black/50 p-4 overflow-y-auto" onClick={(event) => event.target === event.currentTarget && setActivePost(null)}>
-          <div className="max-w-[596px] mx-auto">
-            <PostCard
-              post={activePost}
-              initialCommentsOpen={true}
-              onPostUpdated={(updated) =>
-                setActivePost((prev) =>
-                  prev?.id === updated.id
-                    ? { ...prev, ...updated }
-                    : prev
-                )
-              }
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

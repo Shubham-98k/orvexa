@@ -1,7 +1,7 @@
 import MediaImage from '../components/common/MediaImage';
 import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
-import { LockKeyhole, Plus, Search, Users } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Compass, Heart, MessageCircle, Sparkles, LockKeyhole, Plus, Search, Users } from 'lucide-react';
 import { apiGet, apiPost } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 
@@ -88,53 +88,58 @@ export default function CirclesView() {
   };
 
   return (
-    <div className="space-y-6">
-      <header
-        className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 rounded-2xl border p-5 sm:p-6"
-        style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div>
-          <div className="text-[11px] font-extrabold uppercase tracking-[1.1px] text-[#e66c68] mb-1">ORVEXA COMMUNITIES</div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-[-1.2px]" style={{ color: 'var(--ink)' }}>Find your people</h1>
-          <p className="text-xs sm:text-[13.5px] mt-1" style={{ color: 'var(--muted)' }}>
-            Interest-based communities, shared content, and group conversations.
-          </p>
+    <div className="@container space-y-5 text-(--ink)">
+      <header className="relative isolate overflow-hidden rounded-3xl bg-[#12244c] p-6 @2xl:px-9 @2xl:py-8 text-white">
+        <div aria-hidden="true" className="absolute -z-10 inset-y-0 right-0 w-[44%] hidden @2xl:grid place-items-center bg-[radial-gradient(ellipse_at_center,#3059ac,transparent_70%)]">
+          <div className="relative size-40 -rotate-12">
+            {[160, 248, 336, 424].map(size => (
+              <span key={size} style={{ width: size, height: size }}
+                className="absolute left-1/2 top-1/2 -translate-1/2 rounded-full border border-blue-200/25" />
+            ))}
+            <MessageCircle className="absolute top-7 left-5 size-28 fill-sky-400 stroke-sky-400 drop-shadow-xl" />
+            <Heart className="absolute top-16 left-14 size-10 fill-white stroke-white" />
+            <MessageCircle className="absolute -right-6 top-1 size-20 rotate-25 -scale-x-100 fill-[#ff845f] stroke-[#ff845f]" />
+            <span className="absolute -right-1 top-5 text-2xl font-black rotate-25">•••</span>
+            <Sparkles className="absolute -left-10 top-4 size-9 text-amber-300 fill-amber-300" />
+            <Sparkles className="absolute -right-8 bottom-2 size-7 text-sky-200 fill-sky-200" />
+          </div>
         </div>
-        <button
-          onClick={() => onOpenCreate('Circle')}
-          className="bg-[#3f5ce8] hover:bg-[#324ecc] text-white px-4 py-2.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[3]" />
-          Create Circle
-        </button>
+        <div className="@2xl:w-[58%]">
+          <h1 className="text-3xl @2xl:text-4xl font-extrabold tracking-tight">Find your people<span className="text-sky-400">.</span></h1>
+          <p className="text-sm mt-2 text-blue-100">Explore Circles where people share your interests.</p>
+          <button onClick={() => onOpenCreate('Circle')}
+            className="mt-5 inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-[13px] font-bold text-[#12244c] hover:bg-blue-100 transition-colors cursor-pointer">
+            <Plus size={16} strokeWidth={2.5} /> Create Circle
+          </button>
+        </div>
       </header>
 
-      <div className="flex flex-col md:flex-row gap-3">
-        <label className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search Circles by name, topic, or tag"
-            className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white"
-          />
-        </label>
-        <select
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          className="px-3 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white"
-        >
-          <option value="All">All categories</option>
-          {categories.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <select
-          value={scope}
-          onChange={(event) => setScope(event.target.value)}
-          className="px-3 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white"
-        >
-          <option value="all">Discover</option>
-          <option value="joined">Joined Circles</option>
-        </select>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex gap-5 mr-auto" role="group" aria-label="Circle membership">
+          {['all', 'joined'].map(value => (
+            <button key={value} aria-pressed={scope === value} onClick={() => setScope(value)}
+              className="flex items-center gap-1.5 py-2.5 border-b-2 border-transparent text-[13px] font-bold text-(--muted) hover:text-(--ink) aria-pressed:text-(--accent-ink) aria-pressed:border-current cursor-pointer">
+              {value === 'all' ? <><Compass size={16} /> Discover</> : <><Users size={16} /> Joined Circles</>}
+            </button>
+          ))}
+        </div>
+        <div className="flex max-[400px]:flex-col gap-2 w-full @3xl:w-auto">
+          <label className="relative flex-1 min-w-0 @3xl:w-64">
+            <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-(--muted)" />
+            <input type="search" aria-label="Search Circles by name, topic, or tag"
+              value={search} onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search Circles"
+              className="w-full h-10 pl-9 pr-3 rounded-xl border border-(--border) bg-(--surface) text-[13px]" />
+          </label>
+          <label className="relative min-[400px]:max-w-[48%]">
+            <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)}
+              className="appearance-none max-[400px]:w-full max-w-full pl-3 pr-8 h-10 rounded-xl border border-(--border) bg-(--surface) text-[13px] cursor-pointer">
+              <option value="All">All categories</option>
+              {categories.map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-3 size-4" />
+          </label>
+        </div>
       </div>
 
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">{error}</p>}
@@ -153,11 +158,11 @@ export default function CirclesView() {
         </section>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3 gap-5">
         {loading ? (
-          [1, 2, 3, 4].map((idx) => (
+          [1, 2, 3, 4, 5, 6].map((idx) => (
             <div key={idx} className="border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900" aria-busy="true">
-              <div className="lantern-skeleton h-24 w-full" />
+              <div className="lantern-skeleton h-32 w-full" />
               <div className="p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-2 flex-1">
@@ -177,33 +182,32 @@ export default function CirclesView() {
             <p className="mt-1">Try another search or create the first community.</p>
           </div>
         ) : circles.map((circle) => (
-          <article key={circle.id} className="border border-[#e9e9ed] dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-slate-900">
-            <Link to={`/circles/${circle.slug || circle.id}`} className="block">
-              <div className="h-24 flex items-center justify-between px-5 bg-gradient-to-r from-[#e9a49a] to-[#536be0] text-white">
+          <article key={circle.id} className="group flex flex-col min-w-0 overflow-hidden rounded-2xl border border-(--border) bg-(--surface) transition-shadow hover:shadow-lg">
+            <Link to={`/circles/${circle.slug || circle.id}`} className="block flex-1">
+              <div className="relative grid place-items-center overflow-hidden h-32 bg-linear-to-br from-sky-500 to-indigo-800 text-white">
                 {circle.coverImage
-                  ? <MediaImage src={circle.coverImage} alt="" className="w-full h-full object-cover" />
-                  : <span className="text-3xl font-extrabold">{circle.icon || '✧'}</span>}
-                {circle.visibility !== 'public' && <LockKeyhole className="w-4 h-4" aria-label="Private Circle" />}
+                  ? <MediaImage src={circle.coverImage} alt="" className="absolute inset-0 size-full object-cover motion-safe:transition-transform duration-500 group-hover:scale-105" />
+                  : <span className="text-4xl font-extrabold">{circle.icon || '✧'}</span>}
+                <span className="absolute left-3 top-3 flex items-center gap-1.5 bg-black/65 backdrop-blur-md rounded-full px-2.5 py-1 text-[11px] font-semibold">
+                  {circle.visibility !== 'public' && <LockKeyhole size={12} aria-label="Private Circle" />}
+                  {circle.category}
+                </span>
               </div>
-              <div className="p-5 pb-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-bold text-[#17213f] dark:text-white">{circle.name}</h2>
-                    <p className="text-[10px] text-[#737b8d] dark:text-slate-400 mt-0.5">{circle.category}</p>
-                  </div>
-                  <span className="flex items-center gap-1 text-[10px] font-semibold text-[#8b92a1] dark:text-slate-400">
-                    <Users className="w-3.5 h-3.5" /> {circle.membersCount || 0}
-                  </span>
+              <div className="p-4">
+                <h2 className="text-lg font-bold tracking-tight leading-tight wrap-anywhere">{circle.name}</h2>
+                <div className="mt-2 flex items-center gap-1.5 text-xs text-(--ink-2)">
+                  <Users size={14} /> {circle.membersCount || 0} {Number(circle.membersCount) === 1 ? 'member' : 'members'}
                 </div>
-                <p className="text-xs text-[#737b8d] dark:text-slate-400 mt-2 leading-relaxed line-clamp-2">{circle.description}</p>
+                <p className="mt-3 text-[13px] leading-5 text-(--ink-2) line-clamp-3 wrap-anywhere">{circle.description}</p>
               </div>
             </Link>
-            <div className="px-5 pb-4 flex items-center justify-between gap-3">
-              <span className="text-[10px] text-[#8b92a1] dark:text-slate-500">
-                {circle.membershipStatus === 'pending' ? 'Request pending' : circle.joinPolicy === 'invite_only' ? 'Invite only' : circle.joinPolicy === 'approval_required' ? 'Approval required' : 'Open to join'}
+            <div className="mx-4 py-3 border-t border-(--border) flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1 text-xs text-(--ink-2)">
+                {circle.joined ? <><Check size={15} className="text-emerald-500" /> Joined</>
+                  : circle.membershipStatus === 'pending' ? 'Request pending' : circle.joinPolicy === 'invite_only' ? 'Invite only' : circle.joinPolicy === 'approval_required' ? 'Approval required' : 'Open to join'}
               </span>
               {circle.joined ? (
-                <Link to={`/circles/${circle.slug || circle.id}`} className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#f0f1f4] dark:bg-slate-800 text-[#737b8d] dark:text-slate-300">View Circle</Link>
+                <Link to={`/circles/${circle.slug || circle.id}`} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-bold bg-(--accent-soft) text-(--accent-ink) hover:underline">View Circle <ArrowRight size={14} /></Link>
               ) : circle.membershipStatus === 'pending' ? (
                 <button disabled className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">Requested</button>
               ) : (

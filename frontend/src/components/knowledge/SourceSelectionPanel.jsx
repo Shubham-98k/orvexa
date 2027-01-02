@@ -44,12 +44,12 @@ export default function SourceSelectionPanel({
           <a
             href={snapshot.sourceType === 'discussion'
               ? `/discussions/${snapshot.sourceId}`
-              : `/discover?postId=${snapshot.sourceId}`}
+              : snapshot.sourceType === 'knowledge' ? `/knowledge/${snapshot.sourceId}` : `/posts/${snapshot.sourceId}`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-[10px] font-bold text-[#3f5ce8] dark:text-indigo-400 hover:underline"
           >
-            Open original {snapshot.sourceType === 'discussion' ? 'discussion' : 'Post'} <ExternalLink className="w-3 h-3" />
+            Open original {snapshot.sourceType === 'knowledge' ? 'article' : snapshot.sourceType} <ExternalLink className="w-3 h-3" />
           </a>
         )}
         <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#d6e2ff]/60 dark:border-indigo-900/50 text-[11px] text-[#556987] dark:text-slate-300">
@@ -71,7 +71,7 @@ export default function SourceSelectionPanel({
             />
             <span>Include this source snapshot in AI requests. Turning this off keeps provenance but excludes source text.</span>
           </label>
-          {onRefreshSources && (
+          {onRefreshSources && snapshot.sourceType !== 'knowledge' && (
             <button
               type="button"
               onClick={onRefreshSources}

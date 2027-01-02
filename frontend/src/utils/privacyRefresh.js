@@ -17,7 +17,7 @@ export function buildFollowingMap(users = []) {
  */
 export function redactProfileOnUnfollow(profile) {
   if (!profile) return profile;
-  return { ...profile, headline: null, bio: null };
+  return { ...profile, headline: null, bio: null, interests: null };
 }
 
 /**

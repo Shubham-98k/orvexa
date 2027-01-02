@@ -1,3 +1,6 @@
+import formatCommentTime from '../../utils/formatCommentTime';
+import { ThreadList, ReportAction, useThreads } from '../common/ThreadActions';
+import VoteControls from './VoteControls';
 import { useState, useEffect, useRef } from 'react';
 import { X, Bot, Send, Pencil, Trash2, Flag, Check, XCircle, Bookmark } from 'lucide-react';
 import Avatar from '../common/Avatar';
@@ -18,20 +21,17 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
   const [discussionData, setDiscussionData] = useState(discussion);
   const [contributions, setContributions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [replyBody, setReplyBody] = useState('');
   const [inputBody, setInputBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [editingContributionId, setEditingContributionId] = useState(null);
   const [editBody, setEditBody] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingContributionId, setDeletingContributionId] = useState(null);
-  const [reportingContributionId, setReportingContributionId] = useState(null);
+  const threads = useThreads(contributions);
   const [reportingDiscussion, setReportingDiscussion] = useState(false);
   const [replyingToContribution, setReplyingToContribution] = useState(null);
   const contributionInputRef = useRef(null);
-  const [votes, setVotes] = useState(
-    discussion.voteCount !== undefined ? discussion.voteCount : (discussion.votes || 0)
-  );
-  const [voted, setVoted] = useState(Boolean(discussion.hasUpvoted || discussion.viewerVote === 1));
   const [isSaved, setIsSaved] = useState(Boolean(discussion.isSaved || discussion.saved));
 
   useEffect(() => {
@@ -42,9 +42,6 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
           if (res?.discussion) {
             setDiscussionData(res.discussion);
             onDiscussionUpdate?.(res.discussion);
-            const vCount = res.discussion.voteCount !== undefined ? res.discussion.voteCount : res.discussion.votes;
-            setVotes(vCount);
-            setVoted(Boolean(res.discussion.hasUpvoted || res.discussion.viewerVote === 1));
             setIsSaved(Boolean(res.discussion.isSaved || res.discussion.saved));
           }
           if (res?.contributions) {
@@ -62,27 +59,6 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
     }
   }, [discussion?.id]);
 
-  const handleUpvote = async () => {
-    try {
-      const res = await apiPost(`/discussions/${discussion.id}/upvote`, {});
-      const newVotes = res.voteCount !== undefined ? res.voteCount : res.votes;
-      const hasUpvoted = Boolean(res.hasUpvoted || res.viewerVote === 1);
-      const updatedDiscussion = {
-        ...discussionData,
-        votes: newVotes,
-        voteCount: newVotes,
-        hasUpvoted,
-        viewerVote: hasUpvoted ? 1 : 0,
-      };
-      setVotes(newVotes);
-      setVoted(hasUpvoted);
-      setDiscussionData(updatedDiscussion);
-      onDiscussionUpdate?.(updatedDiscussion);
-    } catch {
-      // rollback or handle error
-    }
-  };
-
   const handleSave = async () => {
     try {
       const res = await apiPost(`/discussions/${discussion.id}/save`, {});
@@ -97,20 +73,24 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
     }
   };
 
-  const handleAddContribution = async (e) => {
+  const handleAddContribution = async (e, parent = null) => {
     e.preventDefault();
-    if (!inputBody.trim()) return;
+    const body = (parent ? replyBody : inputBody).trim();
+    if (!body || submitting) return;
 
     try {
       setSubmitting(true);
       const res = await apiPost(`/discussions/${discussion.id}/contributions`, {
-        body: inputBody.trim(),
-        parentContributionId: replyingToContribution?.id || null,
+        body,
+        parentContributionId: parent?.id || null,
       });
       if (res?.contribution) {
+        threads.reveal(res.contribution.id);
         setContributions((prev) => [...prev, res.contribution]);
-        setInputBody('');
-        setReplyingToContribution(null);
+        if (parent) {
+          setReplyBody('');
+          setReplyingToContribution(null);
+        } else setInputBody('');
         const updatedDiscussion = {
           ...discussionData,
           contributionCount: res.contributionCount ?? res.commentsCount ?? discussionData.contributionCount + 1,
@@ -181,27 +161,21 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
     ? discussionData.contributorCount
     : new Set(contributions.map((c) => c.authorName)).size;
 
-  const ContributionThread = ({ contribution, depth = 0 }) => {
-    const childContributions = contributions.filter((candidate) => {
-      const parentId = candidate.parentContributionId?.id || candidate.parentContributionId;
-      return parentId?.toString() === contribution.id.toString();
-    });
-
-    return (
-      <div style={{ marginLeft: depth > 0 ? `${Math.min(depth, 3) * 18}px` : 0 }} className="space-y-2">
-        <div className="border border-[#e9e9ed] dark:border-slate-700 rounded-xl p-3.5 bg-[#fcfcfd] dark:bg-slate-800/70 space-y-1.5">
+  const renderContribution = (contribution, parent, mention) => (
+        <div key={contribution.id} className="space-y-1.5 [overflow-wrap:anywhere]">
           <div className="flex items-center justify-between text-xs">
             <div className="flex items-center gap-2 font-bold text-[#17213f] dark:text-white">
               <Avatar
+                src={contribution.authorAvatar}
                 initials={contribution.authorInitials || contribution.authorName?.slice(0, 2).toUpperCase() || 'OP'}
                 color={contribution.authorColor || 'blue'}
-                size="w-5 h-5 text-[9px]"
+                size="size-8 text-xs"
               />
               <span>{contribution.authorName}</span>
-            </div>
             <span className="text-[10px] text-[#9298a7] dark:text-slate-400">
-              {new Date(contribution.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {formatCommentTime(contribution.createdAt)}
             </span>
+            </div>
           </div>
           {isSameUser(contribution.authorId, user) ? (
             <div className="flex items-center justify-end gap-3">
@@ -227,20 +201,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
                 {deletingContributionId === contribution.id ? 'Deleting…' : 'Delete'}
               </button>
             </div>
-          ) : (
-            user && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setReportingContributionId(contribution.id)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#737b8d] dark:text-slate-400 hover:text-[#c65d59] dark:hover:text-red-400"
-                  aria-label="Report contribution"
-                >
-                  <Flag className="h-3 w-3" /> Report
-                </button>
-              </div>
-            )
-          )}
+          ) : null}
           {editingContributionId === contribution.id ? (
             <form onSubmit={(e) => handleUpdateContribution(e, contribution.id)} className="space-y-2">
               <textarea
@@ -272,26 +233,36 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               </div>
             </form>
           ) : (
-            <p className="text-xs text-[#38425b] dark:text-slate-300 leading-relaxed whitespace-pre-line">{contribution.body}</p>
+            <p className="text-sm text-[var(--ink-2)] leading-relaxed whitespace-pre-line">{mention && <strong className="text-[var(--accent-ink)]">@{parent.authorName} </strong>}{contribution.body}</p>
           )}
+          <div className="flex flex-wrap items-center gap-x-3">
+          <VoteControls discussionId={discussion.id} item={contribution} comment compact
+            onChange={update => setContributions(items => items.map(item =>
+              item.id === contribution.id ? { ...item, ...update } : item
+            ))} />
           <button
             type="button"
             onClick={() => {
               setReplyingToContribution(contribution);
-              setInputBody('');
-              requestAnimationFrame(() => contributionInputRef.current?.focus());
+              setReplyBody('');
             }}
             className="text-[10.5px] font-bold text-[#3f5ce8] dark:text-indigo-400 hover:text-[#324ecc]"
           >
             Reply
           </button>
+          <ReportAction item={contribution} circleId={discussionData.circleId} />
+          </div>
+          {replyingToContribution?.id === contribution.id && (
+            <form onSubmit={e => handleAddContribution(e, contribution)} className="flex gap-3 items-center text-xs">
+              <input autoFocus required className="min-w-0 flex-1 p-2 rounded-lg bg-[var(--surface-2)]"
+                placeholder={'Reply to ' + contribution.authorName} value={replyBody}
+                onChange={e => setReplyBody(e.target.value)} />
+              <button type="button" onClick={() => setReplyingToContribution(null)}>Cancel</button>
+              <button disabled={submitting || !replyBody.trim()} className="text-[var(--accent-ink)]">Send</button>
+            </form>
+          )}
         </div>
-        {childContributions.map((child) => (
-          <ContributionThread key={child.id} contribution={child} depth={depth + 1} />
-        ))}
-      </div>
-    );
-  };
+  );
 
   return (
     <div
@@ -355,15 +326,10 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
         </div>
 
         <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#f0f0f2] dark:border-slate-800">
-          <button
-            onClick={handleUpvote}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-              voted ? 'bg-[#fddedb] dark:bg-red-950/60 text-[#c65d59] dark:text-red-300' : 'bg-[#fff0ee] dark:bg-red-950/40 hover:bg-[#fddedb] dark:hover:bg-red-950/60 text-[#c65d59] dark:text-red-300'
-            }`}
-          >
-            <span>↑ Upvote</span>
-            <b>{votes}</b>
-          </button>
+          <VoteControls discussionId={discussion.id} item={discussionData} onChange={update => {
+            setDiscussionData(current => ({ ...current, ...update }));
+            onDiscussionUpdate?.({ ...discussionData, ...update });
+          }} />
 
           <button
             type="button"
@@ -390,40 +356,15 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
         <div className="space-y-3 pt-3 border-t border-[#f0f0f2] dark:border-slate-800">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-[#17213f] dark:text-white uppercase tracking-wider">
-              Contributions ({totalContributions})
+              Perspectives ({totalContributions})
             </h4>
             <span className="text-[11px] text-[#737b8d] dark:text-slate-400">
               {totalContributors} {totalContributors === 1 ? 'contributor' : 'contributors'}
             </span>
           </div>
 
-          {loading ? (
-            <div className="py-4 text-center text-xs text-[#8b92a1] dark:text-slate-400">Loading contributions...</div>
-          ) : contributions.length === 0 ? (
-            <div className="py-6 text-center text-xs text-[#8b92a1] dark:text-slate-400 border border-dashed border-[#e9e9ed] dark:border-slate-700 rounded-xl">
-              No contributions yet. Be the first to share a perspective!
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {contributions
-                .filter((contribution) => !(contribution.parentContributionId?.id || contribution.parentContributionId))
-                .map((contribution) => (
-                  <ContributionThread key={contribution.id} contribution={contribution} />
-                ))}
-            </div>
-          )}
-
-          {replyingToContribution && (
-            <div className="flex items-center justify-between rounded-lg bg-[#f7f7f8] dark:bg-slate-800 px-3 py-2 text-[10.5px] text-[#737b8d] dark:text-slate-300">
-              <span>Replying to <b className="text-[#17213f] dark:text-white">{replyingToContribution.authorName}</b></span>
-              <button type="button" onClick={() => setReplyingToContribution(null)} className="text-[#737b8d] dark:text-slate-400 hover:text-[#17213f] dark:hover:text-white">
-                Cancel
-              </button>
-            </div>
-          )}
-
           {/* Contribution Composer */}
-          <form onSubmit={handleAddContribution} className="pt-2 flex items-center gap-2">
+          <form onSubmit={e => handleAddContribution(e)} className="pt-2 flex items-center gap-2">
             <input
               ref={contributionInputRef}
               type="text"
@@ -431,7 +372,7 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               value={inputBody}
               onChange={(e) => setInputBody(e.target.value)}
               placeholder="Add your perspective to this discussion..."
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#3f5ce8]"
+              className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl border border-[#e9e9ed] dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-[#17213f] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#3f5ce8]"
             />
             <button
               type="submit"
@@ -442,16 +383,17 @@ export default function DiscussionDetailModal({ discussion, onClose, onOpenAiStu
               <span>{submitting ? '...' : 'Contribute'}</span>
             </button>
           </form>
+          {loading ? (
+            <div className="py-4 text-center text-xs text-[#8b92a1] dark:text-slate-400">Loading contributions...</div>
+          ) : contributions.length === 0 ? (
+            <div className="py-6 text-center text-xs text-[#8b92a1] dark:text-slate-400 border border-dashed border-[#e9e9ed] dark:border-slate-700 rounded-xl">
+              No contributions yet. Be the first to share a perspective!
+            </div>
+          ) : (
+            <ThreadList threads={threads}>{renderContribution}</ThreadList>
+          )}
         </div>
       </div>
-      {reportingContributionId && (
-        <ReportModal
-          targetType="contribution"
-          targetId={reportingContributionId}
-          circleId={getId(discussionData.circleId)}
-          onClose={() => setReportingContributionId(null)}
-        />
-      )}
       {reportingDiscussion && (
         <ReportModal
           targetType="discussion"

@@ -11,7 +11,9 @@ mock.module(userRepoUrl, {
     getPublicProfileByUsername: async () => null,
     searchUsers: async () => [],
     toggleUserFollow: async () => null,
+    toggleUserFollowWithNotifications: async () => null,
     updateUserPrivacy: async () => null,
+    setProfilePin: async () => false,
     updateUserProfile: async (userId, updates) => {
       lastUpdateCall = { userId, updates };
       return { id: userId, ...updates };
@@ -108,8 +110,36 @@ test('updateProfile rejects numbers, symbol-only, and digit-heavy interests with
   }
 });
 
+test('updateProfile rejects oversized raw arrays before validating items', async () => {
+  lastUpdateCall = null;
+  const hugeList = Array.from({ length: 41 }, () => 123);
+  const res = createRes();
+  await updateProfile({ user: { id: 'user-1' }, body: { interests: hugeList } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.error, /Too many interests/i);
+  assert.equal(lastUpdateCall, null);
+});
+
 test('updateProfile allows valid tech and design topic names', async () => {
-  const validInterests = ['React', 'Node.js', 'C++', 'UI/UX', 'Web3', 'HTML5', 'React 19', 'AI & ML'];
+  const validInterests = [
+    'React',
+    'Node.js',
+    'C++',
+    'C#',
+    'C',
+    'R',
+    '3D',
+    '2D',
+    'F1',
+    'ES2025',
+    'ES2024',
+    'Café',
+    'UI/UX',
+    'Web3',
+    'HTML5',
+    'React 19',
+    'AI & ML',
+  ];
   lastUpdateCall = null;
   const res = createRes();
   await updateProfile({ user: { id: 'user-1' }, body: { interests: validInterests } }, res);
