@@ -25,42 +25,27 @@ import * as feedCtrl from '../controllers/feedController.js';
 import * as dashboardCtrl from '../controllers/dashboardController.js';
 
 const router = express.Router();
-
-const imageBody = express.raw({
-  type: ['image/jpeg', 'image/png', 'image/webp'],
-  limit: maxInput,
-  inflate: false
-});
-
-const imageLimit = createRateLimiter({
-  max: 20,
-  endpointName: 'media'
-});
-
+const imageBody = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: maxInput, inflate: false });
+const imageLimit = createRateLimiter({ max: 20, endpointName: 'media' });
 const contentImages = inlineMedia('content', 'imageUrl', 'body', 'coverImage', 'content');
 const circleImages = inlineMedia('circle', 'avatar', 'coverImage');
-
 router.post('/media/:kind', requireAuth, imageLimit, imageBody, uploadMedia);
 router.get('/media/:kind/:scope/:file', optionalAuth, serveMedia);
-
 const configuredAIRateLimit = Number.parseInt(process.env.AI_RATE_LIMIT_PER_MINUTE, 10);
-
 const aiGenerationRateLimiter = createRateLimiter({
   windowMs: 60000,
-  max: Number.isSafeInteger(configuredAIRateLimit) && configuredAIRateLimit > 0
-    ? configuredAIRateLimit
-    : 10,
+  max: Number.isSafeInteger(configuredAIRateLimit) && configuredAIRateLimit > 0 ? configuredAIRateLimit : 10,
   endpointName: 'knowledge-ai',
   message: 'Too many AI requests. Please wait a moment before trying again.',
 });
 
 // ==========================================
-// 1. UNIFIED FEED
+// 1. UNIFIED FEED (For you, Trending, Following, Latest)
 // ==========================================
 router.get('/feed', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, feedCtrl.getUnifiedFeed);
 
 // ==========================================
-// 2. PUBLIC READ-ONLY PREVIEW APIS
+// 2. PUBLIC READ-ONLY PREVIEW APIS (120s limit + rate limited)
 // ==========================================
 router.get('/public/session/preview-token', publicCtrl.getPreviewSession);
 
@@ -76,19 +61,11 @@ router.get('/public/circles/:slugOrId', optionalAuth, requireGuestPreviewOrAuth,
 // ==========================================
 router.post('/auth/register', authLimiter, authCtrl.register);
 router.post('/auth/login', authLimiter, authCtrl.login);
-
-if (
-  process.env.NODE_ENV === 'development' &&
-  process.env.APP_ENV === 'development' &&
-  !process.env.RENDER
-) {
-  const { localAccounts, localLogin, loopbackOnly } =
-    await import('../controllers/localAccounts.js');
-
+if (process.env.NODE_ENV === 'development' && process.env.APP_ENV === 'development' && !process.env.RENDER) {
+  const { localAccounts, localLogin, loopbackOnly } = await import('../controllers/localAccounts.js');
   router.get('/local/accounts', loopbackOnly, publicApiRateLimiter, localAccounts);
   router.post('/local/login', loopbackOnly, authLimiter, localLogin);
 }
-
 router.get('/auth/google/status', google.googleStatus);
 router.post('/auth/google/start', authLimiter, google.startGoogle);
 router.post('/auth/google/link', authLimiter, requireAuth, google.startGoogle);
@@ -101,7 +78,7 @@ router.post('/auth/reset-password', authLimiter, authCtrl.resetPassword);
 router.post('/auth/verify-email', authCtrl.verifyEmail);
 
 // ==========================================
-// 4. USERS & PROFILES
+// 4. USERS & PROFILES (People discovery, target profile vs own profile)
 // ==========================================
 router.get('/users/me', requireAuth, userCtrl.getMe);
 router.patch('/users/me/pin', requireAuth, userCtrl.updateProfilePin);
@@ -113,7 +90,6 @@ router.patch('/users/me/privacy', requireAuth, userCtrl.updateAccountPrivacy);
 // People Suggestions
 // Keep this before /users/:username.
 router.get('/users/suggestions', requireAuth, userCtrl.getPeopleSuggestions);
-
 router.get('/users/:username', optionalAuth, requireGuestPreviewOrAuth, publicApiRateLimiter, userCtrl.getUserByUsername);
 router.post('/users/:userId/follow', requireAuth, userCtrl.toggleFollowUser);
 router.get('/users', optionalAuth, requireGuestPreviewOrAuth, publicSearchRateLimiter, userCtrl.searchUsers);
@@ -233,10 +209,7 @@ router.post('/conversations', requireAuth, msgCtrl.startConversation);
 router.get('/conversations/:conversationId', requireAuth, msgCtrl.getConversation);
 router.get('/conversations/:conversationId/messages', requireAuth, msgCtrl.getMessages);
 router.post('/conversations/:conversationId/messages', requireAuth,
-  (req, res, next) => req.is('image/*') ? imageLimit(req, res, next) : next(),
-  imageBody,
-  msgCtrl.sendMessage
-);
+  (req, res, next) => req.is('image/*') ? imageLimit(req, res, next) : next(), imageBody, msgCtrl.sendMessage);
 router.patch('/conversations/:conversationId/messages/:messageId', requireAuth, msgCtrl.updateMessage);
 router.delete('/conversations/:conversationId/messages/:messageId', requireAuth, msgCtrl.deleteMessage);
 router.post('/conversations/:conversationId/read', requireAuth, msgCtrl.markConversationRead);
