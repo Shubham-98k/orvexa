@@ -1,5 +1,6 @@
 import GoogleButton from '../../components/auth/GoogleButton';
 import AuthThemeToggle from '../../components/auth/AuthThemeToggle';
+import SignupInterestsStep from '../../components/auth/SignupInterestsStep';
 import { useDispatch } from 'react-redux';
 import { updateCurrentUser } from '../../store/slices/authSlice';
 import { uploadProfilePhoto } from '../../utils/imageUpload';
@@ -15,6 +16,7 @@ export default function SignupPage() {
   const dispatch = useDispatch();
   const [photo, setPhoto] = useState(null);
   const [registered, setRegistered] = useState(false);
+  const [showInterestsStep, setShowInterestsStep] = useState(false);
   useEffect(() => () => {
     if (photo) URL.revokeObjectURL(photo.preview);
   }, [photo]);
@@ -38,6 +40,14 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const navigateToDiscover = () => {
+    const from = location.state?.from;
+    navigate(
+      from ? `${from.pathname || '/app'}${from.search || ''}${from.hash || ''}` : '/app',
+      { replace: true }
+    );
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -73,11 +83,7 @@ export default function SignupPage() {
           return;
         }
       }
-      const from = location.state?.from;
-      navigate(
-        from ? `${from.pathname || '/app'}${from.search || ''}${from.hash || ''}` : '/app',
-        { replace: true }
-      );
+      setShowInterestsStep(true);
     } catch (err) {
       setError(err.message || 'Registration failed. Please check your details.');
     } finally {
@@ -106,8 +112,12 @@ export default function SignupPage() {
           </div>
         )}
 
-        <GoogleButton signup />
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        {showInterestsStep ? (
+          <SignupInterestsStep onComplete={navigateToDiscover} onSkip={navigateToDiscover} />
+        ) : (
+          <>
+            <GoogleButton signup />
+            <form onSubmit={handleSubmit} className="space-y-3.5">
           <div className="flex items-center gap-3 text-xs text-[var(--ink)]">
             {photo ? <img src={photo.preview} alt="Profile preview" className="size-14 rounded-full object-cover" /> :
               <span className="grid size-14 place-items-center rounded-full bg-[var(--surface-2)] font-bold text-base">
@@ -215,6 +225,8 @@ export default function SignupPage() {
             </Link>
           </p>
         </div>
+          </>
+        )}
       </div>
     </div>
   );
