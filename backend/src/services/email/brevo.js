@@ -1,3 +1,5 @@
+import { createMailpitSender } from './mailpit.js';
+
 const endpoint = 'https://api.brevo.com/v3/smtp/email';
 const address = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
@@ -10,6 +12,7 @@ function validAddress(value) {
 export function createEmailSender(sendLocal, env = process.env, request = globalThis.fetch) {
   const provider = env.EMAIL_PROVIDER?.trim() || 'local';
   if (provider === 'local') return sendLocal;
+  if (provider === 'mailpit') return createMailpitSender(env, request);
   if (provider !== 'brevo') throw new Error('Unknown EMAIL_PROVIDER');
 
   const staging = env.APP_ENV === 'staging';
