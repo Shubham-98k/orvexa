@@ -11,7 +11,8 @@
     "db:status": "dbmate --env-file .env --env DIRECT_URL --migrations-dir migrations --no-dump-schema status",
     "db:new": "dbmate --migrations-dir migrations new",
     "seed:demo": "SEED_DEMO_DATA=true node src/seeds/seedSql.js",
-    "seed:demo:dry-run": "SEED_DEMO_DATA=true node src/seeds/seedSql.js --dry-run"
+    "seed:demo:dry-run": "SEED_DEMO_DATA=true node src/seeds/seedSql.js --dry-run",
+    "test:review": "node tests/reviewSuggestions.test.js"
   },
   "keywords": [],
   "author": "",

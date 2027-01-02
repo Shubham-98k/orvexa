@@ -33,6 +33,8 @@ export default function KnowledgeStudioView() {
   const [aiStatus, setAIStatus] = useState(null);
   const [aiBusy, setAIBusy] = useState('');
   const [aiError, setAIError] = useState('');
+  const [lastFailedAIAction, setLastFailedAIAction] = useState('');
+  const [reviewSourceStatus, setReviewSourceStatus] = useState(null);
   const [proposal, setProposal] = useState(null);
   const [selectedText, setSelectedText] = useState(null);
   const [assistantInput, setAssistantInput] = useState('');
@@ -344,10 +346,12 @@ export default function KnowledgeStudioView() {
     if (aiBusy) return null;
     setAIBusy(action);
     setAIError('');
+    setLastFailedAIAction('');
     try {
       await flushAutosave();
       return await apiPost(endpoint, { ...payload, draftId: draft.id });
     } catch (err) {
+      setLastFailedAIAction(action);
       setAIError(err.message || 'The AI request failed. Your draft was not changed.');
       return null;
     } finally {
@@ -406,12 +410,13 @@ export default function KnowledgeStudioView() {
   };
 
   const handleReviewDraft = async () => {
-    const reviewedContent = new Map((draft.body || []).map((block) => [block.id, block.content]));
+    const reviewedContent = new Map((draft.body || []).map((block) => [String(block.id), block.content]));
     const result = await requestAI('review', '/ai/knowledge/review', {});
     if (result) {
+      setReviewSourceStatus(result.sourceStatus || null);
       setReviewSuggestions((result.suggestions || []).map((suggestion) => ({
         ...suggestion,
-        reviewedContent: reviewedContent.get(suggestion.blockId),
+        reviewedContent: suggestion.blockId ? reviewedContent.get(String(suggestion.blockId)) : undefined,
         status: 'pending',
       })));
       setSideTab('assistant');
@@ -513,8 +518,11 @@ export default function KnowledgeStudioView() {
   const handleApplyReviewSuggestion = (index) => {
     const suggestion = reviewSuggestions[index];
     if (!suggestion?.replacementText || !suggestion.blockId) return;
-    const currentBlock = draft.body.find((block) => block.id === suggestion.blockId);
-    if (!currentBlock || currentBlock.content !== suggestion.reviewedContent) {
+    const currentBlock = (draft.body || []).find((block) => String(block.id) === String(suggestion.blockId));
+    if (typeof suggestion.reviewedContent !== 'string' || !currentBlock || currentBlock.content !== suggestion.reviewedContent) {
+      setReviewSuggestions((items) => items.map((item, itemIndex) => (
+        itemIndex === index ? { ...item, status: 'stale' } : item
+      )));
       setAIError('This paragraph changed after review. Run the review again before applying its suggestion.');
       return;
     }
@@ -730,7 +738,14 @@ export default function KnowledgeStudioView() {
       {aiError && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-[#f2c7c3] dark:border-red-900/60 bg-[#fff4f3] dark:bg-red-950/30 px-4 py-2.5 text-xs text-[#a8433d] dark:text-red-300">
           <span>{aiError}</span>
-          <button type="button" onClick={() => setAIError('')} aria-label="Dismiss AI error"><X className="w-4 h-4" /></button>
+          <div className="flex items-center gap-3 shrink-0">
+            {lastFailedAIAction === 'review' && aiStatus?.available && (
+              <button type="button" onClick={handleReviewDraft} disabled={Boolean(aiBusy)} className="font-bold underline">
+                Retry review
+              </button>
+            )}
+            <button type="button" onClick={() => { setAIError(''); setLastFailedAIAction(''); }} aria-label="Dismiss AI error"><X className="w-4 h-4" /></button>
+          </div>
         </div>
       )}
       {aiStatus && !aiStatus.available && (
@@ -1058,21 +1073,48 @@ export default function KnowledgeStudioView() {
                       {aiBusy === 'review' ? 'Reviewing...' : 'Review article'}
                     </button>
                   </div>
-                  {reviewSuggestions.map((suggestion, index) => (
+                  {reviewSourceStatus?.warning && (
+                    <p className="mt-2 rounded-lg bg-[#f8f9fa] dark:bg-slate-800/60 px-2.5 py-2 text-[11px] text-[#737b8d] dark:text-slate-300">
+                      {reviewSourceStatus.warning}
+                    </p>
+                  )}
+                  {reviewSuggestions.map((suggestion, index) => {
+                    const blockIndex = (draft.body || []).findIndex((block) => String(block.id) === String(suggestion.blockId));
+                    const currentBlock = blockIndex >= 0 ? draft.body[blockIndex] : null;
+                    const isStale = Boolean(
+                      suggestion.status === 'stale'
+                      || (suggestion.status === 'pending' && suggestion.blockId && (
+                        typeof suggestion.reviewedContent !== 'string'
+                        || !currentBlock
+                        || currentBlock.content !== suggestion.reviewedContent
+                      ))
+                    );
+                    return (
                     <div key={`${suggestion.blockId}-${index}`} className="mt-3 rounded-xl border border-[#e9e9ed] dark:border-slate-700 dark:bg-slate-800/40 p-3 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#3f5ce8] dark:text-indigo-400">{suggestion.category}</span>
-                        {suggestion.status === 'applied' && <span className="text-[10px] text-[#3aa76d] dark:text-emerald-400">Applied</span>}
+                        <span className="font-bold text-[#3f5ce8] dark:text-indigo-400">{suggestion.categoryLabel || suggestion.category}</span>
+                        {suggestion.status === 'applied' && <span className="text-[10px] font-semibold text-[#3aa76d] dark:text-emerald-400">Applied</span>}
+                        {isStale && suggestion.status !== 'applied' && <span className="text-[10px] font-semibold text-[#a86a00] dark:text-amber-400">Stale — re-run review</span>}
                       </div>
-                      <p className="mt-1 text-[#17213f] dark:text-white">{suggestion.finding}</p>
+                      <p className="mt-1 text-[10px] text-[#737b8d] dark:text-slate-400">
+                        {blockIndex >= 0 ? `Paragraph ${blockIndex + 1} (${suggestion.blockId})` : 'Article-level note'}
+                        {suggestion.verdictLabel ? ` · ${suggestion.verdictLabel}` : ''}
+                      </p>
+                      <p className="mt-1.5 text-[#17213f] dark:text-white">{suggestion.finding}</p>
                       <p className="mt-1 text-[#737b8d] dark:text-slate-400">{suggestion.recommendation}</p>
+                      {Array.isArray(suggestion.sourceIds) && suggestion.sourceIds.length > 0 && (
+                        <p className="mt-1 text-[10px] text-[#737b8d] dark:text-slate-400">
+                          Sources: {suggestion.sourceIds.join(', ')}
+                        </p>
+                      )}
                       {suggestion.status === 'pending' && suggestion.replacementText && suggestion.blockId && (
                         <button
                           type="button"
+                          disabled={isStale}
                           onClick={() => handleApplyReviewSuggestion(index)}
-                          className="mt-2 font-bold text-[#3f5ce8] dark:text-indigo-400 hover:underline"
+                          className="mt-2 font-bold text-[#3f5ce8] dark:text-indigo-400 hover:underline disabled:opacity-40 disabled:no-underline"
                         >
-                          Apply replacement
+                          {isStale ? 'Paragraph changed (re-run review)' : 'Apply replacement'}
                         </button>
                       )}
                       {suggestion.status === 'pending' && (
@@ -1087,7 +1129,8 @@ export default function KnowledgeStudioView() {
                         </button>
                       )}
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
             )}

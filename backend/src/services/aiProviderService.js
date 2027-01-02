@@ -1,4 +1,5 @@
 import { query } from '../db/client.js';
+import { validateReviewPayload } from './reviewQualityService.js';
 
 const positiveInt = (value, fallback) => {
   const parsed = Number.parseInt(value, 10);
@@ -180,30 +181,9 @@ const validateDraft = (value) => {
   };
 };
 
-const validateReview = (value, allowedBlockIds) => {
-  if (!Array.isArray(value?.suggestions) || value.suggestions.length > 10) {
-    throw new AIServiceError('Gemini returned an invalid review. Please retry.', { code: 'AI_INVALID_RESPONSE' });
-  }
-  return {
-    suggestions: value.suggestions.map((suggestion) => {
-      const blockId = suggestion.blockId ?? null;
-      if (blockId !== null && (typeof blockId !== 'string' || !allowedBlockIds.has(blockId))) {
-        throw new AIServiceError('Gemini returned a review for an unknown article block. Please retry.', {
-          code: 'AI_INVALID_RESPONSE',
-        });
-      }
-      return {
-        blockId,
-        category: requiredString(suggestion.category, 'review category', 80),
-        finding: requiredString(suggestion.finding, 'review finding', 500),
-        recommendation: requiredString(suggestion.recommendation, 'review recommendation', 600),
-        replacementText: typeof suggestion.replacementText === 'string'
-          ? suggestion.replacementText.slice(0, 6000)
-          : '',
-      };
-    }),
-  };
-};
+const validateReview = (value, reviewContext) => (
+  validateReviewPayload(value, reviewContext, AIServiceError)
+);
 
 const validateByOperation = (operation, result, context) => {
   if (operation === 'outline') return validateOutline(result);
@@ -222,7 +202,7 @@ const validateByOperation = (operation, result, context) => {
       })),
     };
   }
-  if (operation === 'review') return validateReview(result, context.allowedBlockIds);
+  if (operation === 'review') return validateReview(result, context);
   throw new AIServiceError('Unsupported AI operation.', { code: 'AI_OPERATION_UNSUPPORTED', status: 400 });
 };
 
