@@ -21,6 +21,8 @@ const circleId = '00000000-0000-4000-8000-000000000003';
 const ownershipTransferClient = ({
   circleOwnerId = ownerId,
   targetStatus = 'active',
+  previousOwnerMembership = { role: 'owner', status: 'active' },
+  ownerUpdateRowCount = 1,
   failAt = null,
 } = {}) => {
   const queries = [];
@@ -36,9 +38,14 @@ const ownershipTransferClient = ({
         return { rows: [{ role: 'member', status: targetStatus }] };
       }
       if (text.includes('FROM circle_memberships') && params[1] === ownerId) {
-        return { rows: [{ role: 'owner', status: 'active' }] };
+        return { rows: previousOwnerMembership ? [previousOwnerMembership] : [] };
       }
-      if (text.includes("SET owner_id = $2")) return { rows: [{ id: circleId }], rowCount: 1 };
+      if (text.includes("SET owner_id = $2")) {
+        return {
+          rows: ownerUpdateRowCount === 0 ? [] : [{ id: circleId }],
+          rowCount: ownerUpdateRowCount,
+        };
+      }
       if (text.includes("SET role = 'owner'")) return { rows: [], rowCount: 1 };
       if (text.includes("SET role = 'admin'")) return { rows: [], rowCount: 1 };
       if (text.includes('INSERT INTO circle_moderation_actions')) return { rows: [], rowCount: 1 };
@@ -406,6 +413,63 @@ const runTests = async () => {
   });
   assert.equal(
     selfTransferClient.queries.some(({ text }) => text.includes('SET owner_id')),
+    false
+  );
+
+  const invalidPreviousOwnerClient = ownershipTransferClient({
+    previousOwnerMembership: null,
+  });
+  const invalidPreviousOwnerTransaction = {};
+  const invalidPreviousOwnerResult = await transferCircleOwnershipWithTransaction(
+    circleId,
+    ownerId,
+    targetOwnerId,
+    transactionRunner(invalidPreviousOwnerClient, invalidPreviousOwnerTransaction)
+  );
+  assert.deepEqual(invalidPreviousOwnerResult, {
+    error: 'Current owner membership is invalid',
+    status: 409,
+  });
+  assert.equal(invalidPreviousOwnerTransaction.committed, true);
+  assert.equal(invalidPreviousOwnerTransaction.rolledBack, undefined);
+  assert.equal(
+    invalidPreviousOwnerClient.queries.some(({ text }) => text.includes('UPDATE circles')),
+    false
+  );
+  assert.equal(
+    invalidPreviousOwnerClient.queries.some(({ text }) =>
+      text.includes('UPDATE circle_memberships') ||
+      text.includes('INSERT INTO circle_moderation_actions')
+    ),
+    false
+  );
+
+  const conflictingOwnerClient = ownershipTransferClient({
+    ownerUpdateRowCount: 0,
+  });
+  const conflictingOwnerTransaction = {};
+  const conflictingOwnerResult = await transferCircleOwnershipWithTransaction(
+    circleId,
+    ownerId,
+    targetOwnerId,
+    transactionRunner(conflictingOwnerClient, conflictingOwnerTransaction)
+  );
+  assert.deepEqual(conflictingOwnerResult, {
+    error: 'Circle ownership changed before the transfer completed',
+    status: 409,
+  });
+  assert.equal(conflictingOwnerTransaction.committed, true);
+  assert.equal(conflictingOwnerTransaction.rolledBack, undefined);
+  assert.ok(conflictingOwnerClient.queries.some(({ text }) =>
+    text.includes('UPDATE circles') &&
+    text.includes('SET owner_id = $2') &&
+    text.includes('WHERE id = $1 AND owner_id = $3')
+  ));
+  assert.equal(
+    conflictingOwnerClient.queries.some(({ text }) =>
+      text.includes('UPDATE circle_memberships') ||
+      text.includes('INSERT INTO circle_moderation_actions')
+    ),
     false
   );
 
